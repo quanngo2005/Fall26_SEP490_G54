@@ -48,16 +48,15 @@ public sealed partial class TargetPlanVersionService
     private async Task<List<TargetPlanVersionEmployeeImpactDto>> EmployeeImpactAsync(
         PlanRows plan, TargetPlanVersionLine line, TargetAssignment row, KpiDefinition kpi, PeriodInfo period, CancellationToken ct)
     {
-        var deptYear = plan.Rows.FirstOrDefault(r => r.KpiDefinitionId == kpi.Id && r.DepartmentId == line.DepartmentId
-            && r.SplitDimension == TargetSplitDimension.Org);
-        if (deptYear is null)
+        if (plan.Find(kpi.Id, line.DepartmentId, plan.YearPeriod.Id) is not { } deptYear)
         {
             return [];
         }
 
-        // every ORG row below the department-year (teams, then employees), then their rows of the period
+        // every ORG row below the department-year (teams, then employees), then their rows of the period; a level may hang
+        // from the department's row of that period
         var all = new List<TargetAssignment>();
-        var parentIds = new List<Guid> { deptYear.Id };
+        var parentIds = new List<Guid> { deptYear.Id, row.Id };
         while (parentIds.Count > 0)
         {
             var level = await uow.TargetAssignments.Query(false).AsNoTracking()
@@ -82,7 +81,7 @@ public sealed partial class TargetPlanVersionService
             r.TargetValue, value, actual, additive ? Percent(actual, r.TargetValue) : null, additive ? Percent(actual, value) : null,
             additive && value < actual);
 
-        if (kpi.AggregationType != KpiAggregationType.Sum)
+        if (!kpi.AggregationType.IsSplit())
         {
             return employeeRows.Select(r => Impact(r, Follow(kpi.Direction, r.TargetValue, row.TargetValue, line.TargetValue), 0m, false))
                 .Where(e => e.OldValue != e.NewValue).ToList();
@@ -116,7 +115,7 @@ public sealed partial class TargetPlanVersionService
             }
         }
 
-        return employeeRows.Select((r, i) => Impact(r, newValues[i], achievedByEmployee.GetValueOrDefault(r.EmployeeId!.Value), true))
+        return employeeRows.Select((r, i) => Impact(r, newValues[i], achievedByEmployee.GetValueOrDefault(r.EmployeeId!.Value), kpi.AggregationType == KpiAggregationType.Sum))
             .Where(e => e.OldValue != e.NewValue).ToList();
     }
 

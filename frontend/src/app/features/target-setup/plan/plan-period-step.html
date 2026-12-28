@@ -5,6 +5,9 @@
   [note]="summary()"
   [legend]="grid.wide() ? legend() : []"
 >
+  @if (hasLinks()) {
+    <span class="linked" tools><app-action-icon name="link" /> {{linkText()}}</span>
+  }
   <app-plan-grid
     #grid
     [columns]="columns()"
@@ -51,6 +54,15 @@
               [text]="countText(t.split.kpis, done, total)"
               [state]="{ done: done === total, note: '' }"
             />
+          </div>
+        }
+        @case ('actions') {
+          <div class="row-actions">
+            @for (action of actionsOf(refOf(row)); track action.icon) {
+              <button type="button" class="act" (click)="action.run()">
+                <app-action-icon [name]="action.icon" /> {{action.label}}
+              </button>
+            }
           </div>
         }
         @case ('chart') {

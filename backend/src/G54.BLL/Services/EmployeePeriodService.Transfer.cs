@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -60,9 +61,10 @@ public sealed partial class EmployeePeriodService
         if (leaver is not null)
         {
             var secondary = await LoadSecondaryTargetsAsync(m, false, cancellationToken);
+            var balances = await MonthBalancesAsync(m, cancellationToken);
             foreach (var deptYear in m.DeptYears.Where(d => m.HeldUnder(d, leaver.Id) is not null))
             {
-                kpis.Add(TransferKpi(m, deptYear, leaver.Id, months, quarters, secondary, reason));
+                kpis.Add(TransferKpi(m, deptYear, leaver.Id, months, quarters, secondary, balances, reason));
             }
         }
 
@@ -83,7 +85,8 @@ public sealed partial class EmployeePeriodService
     }
 
     private static EmployeeTransferKpiDto TransferKpi(
-        PeriodModel m, TargetAssignment deptYear, Guid leaver, List<int> months, List<int> quarters, SecondaryTargets secondary, string reason)
+        PeriodModel m, TargetAssignment deptYear, Guid leaver, List<int> months, List<int> quarters, SecondaryTargets secondary,
+        List<Dictionary<(Guid EmployeeId, Guid KpiId), decimal>> balances, string reason)
     {
         var plan = PlanTransfer(m, deptYear, leaver, months, reason, null);
         var kpi = plan.Kpi;
@@ -92,9 +95,9 @@ public sealed partial class EmployeePeriodService
         var hasSecondary = own.Any(v => v != 0);
         var people = m.EmployeesOf(kpi.Id)
             .Where(e => m.HeldUnder(deptYear, e) is not null || receivers.Contains(e))
-            .Select(e => NumbersOf(m, secondary, deptYear, e)).ToList();
+            .Select(e => NumbersOf(m, secondary, balances, deptYear, e)).ToList();
         return new EmployeeTransferKpiDto(
-            kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.KpiGroup.Name, kpi.AggregationType == KpiAggregationType.Sum, kpi.Direction.ToEnumString(),
+            kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.KpiGroup.Name, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
             plan.Current, plan.Achieved, plan.Keeps, plan.Transfer,
             receivers.Select(r => new EmployeeTransferReceiverDto(
                 r, months.Select(j => m.Target(kpi, r, PeriodScope.Month(j), out _) ?? 0m).ToList())).ToList(),
@@ -279,8 +282,9 @@ public sealed partial class EmployeePeriodService
         new(j + 1, $"M{j + 1}", StateOf(m.Months[j].StartDate, m.Months[j].EndDate, m.Today));
 
     /// <summary>
-    /// Leaving: the running month keeps what was achieved (never more than the target), later months move whole. Staying:
-    /// what the manager typed moves (<paramref name="typed"/>, nothing before that).
+    /// Leaving: the running month keeps what was achieved (never more than the target), later months move whole; a balance
+    /// moves whole at once, it is the one at the end of the month. Staying: what the manager typed moves
+    /// (<paramref name="typed"/>, nothing before that).
     /// </summary>
     private static TransferPlan PlanTransfer(
         PeriodModel m, TargetAssignment deptYear, Guid employee, List<int> months, string reason, IReadOnlyList<decimal>? typed)
@@ -288,11 +292,11 @@ public sealed partial class EmployeePeriodService
         var kpi = deptYear.KpiDefinition;
         var current = months.Select(j => m.Target(kpi, employee, PeriodScope.Month(j), out _) ?? 0m).ToArray();
         var achieved = months.Select(j => m.Actual(kpi, employee, m.Months[j].StartDate, m.Months[j].EndDate) ?? 0m).ToArray();
-        var keeps = months.Select((j, k) => kpi.AggregationType != KpiAggregationType.Sum
+        var keeps = months.Select((j, k) => !kpi.AggregationType.IsSplit()
             ? current[k]
             : reason == EmployeeTransferReasons.Reassign
                 ? current[k] - (typed?[k] ?? 0m)
-                : m.Months[j].StartDate <= m.Today ? Math.Min(current[k], achieved[k]) : 0m).ToArray();
+                : kpi.AggregationType == KpiAggregationType.Sum && m.Months[j].StartDate <= m.Today ? Math.Min(current[k], achieved[k]) : 0m).ToArray();
         return new TransferPlan(kpi, deptYear, months, current, achieved, keeps, current.Select((c, k) => c - keeps[k]).ToArray());
     }
 
@@ -304,9 +308,9 @@ public sealed partial class EmployeePeriodService
         var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == input.KpiId)
             ?? throw new NotFoundException($"KPI {input.KpiId} không có chỉ tiêu phòng năm {request.Year}.");
         var kpi = deptYear.KpiDefinition;
-        if (kpi.AggregationType != KpiAggregationType.Sum)
+        if (!kpi.AggregationType.IsSplit())
         {
-            throw new ValidationException($"KPI {kpi.Code} không cộng dồn: không chuyển được.");
+            throw new ValidationException($"KPI {kpi.Code} là KPI tỷ lệ: không chuyển được.");
         }
 
         if (m.HeldUnder(deptYear, from) is not { Status: TargetAssignmentStatus.Active })
@@ -354,7 +358,7 @@ public sealed partial class EmployeePeriodService
         return (plan, input, secondaryMoves);
     }
 
-    /// <summary>Someone who leaves hands over every KPI that adds up, as long as a colleague can take it.</summary>
+    /// <summary>Someone who leaves hands over every KPI that is shared out, as long as a colleague can take it.</summary>
     private static void CheckNothingLeft(
         PeriodModel m, SaveEmployeeTransferRequest request, List<int> months, List<int> quarters, SecondaryTargets secondary)
     {
@@ -365,7 +369,7 @@ public sealed partial class EmployeePeriodService
 
         var given = request.Kpis.Select(k => k.KpiId).ToHashSet();
         var left = m.DeptYears
-            .Where(d => d.KpiDefinition.AggregationType == KpiAggregationType.Sum
+            .Where(d => d.KpiDefinition.AggregationType.IsSplit()
                 && !given.Contains(d.KpiDefinitionId)
                 && m.HeldUnder(d, request.FromEmployeeId) is { Status: TargetAssignmentStatus.Active }
                 && ReceiversOf(m, d, request.FromEmployeeId).Count > 0
@@ -466,7 +470,7 @@ public sealed partial class EmployeePeriodService
             }
 
             changes.Add(new NumberChange(plan.Kpi, from, $"Q{q + 1}*", row.TargetValue, row.TargetValue - moves[k]));
-            leaverYear.TargetValue -= moves[k];
+            leaverYear.TargetValue -= YearPart(plan.Kpi, q, moves[k]);
             row.TargetValue -= moves[k];
             row.UpdatedAt = now;
             foreach (var receiver in split.Where(r => r.Values[k] != 0))
@@ -476,12 +480,17 @@ public sealed partial class EmployeePeriodService
         }
 
         leaverYear.UpdatedAt = now;
-        if (leaverYear.TargetValue == 0)
+        var own = secondary.Quarters.Where(r => r.ParentAssignmentId == leaverYear.Id).ToList();
+        if (own.All(r => r.TargetValue == 0))
         {
-            uow.TargetAssignments.RemoveRange(secondary.Quarters.Where(r => r.ParentAssignmentId == leaverYear.Id));
+            uow.TargetAssignments.RemoveRange(own);
             uow.TargetAssignments.Remove(leaverYear);
         }
     }
+
+    /// <summary>What a change of a quarter (0-3) does to the year: all of it, but only the last quarter of a balance.</summary>
+    private static decimal YearPart(KpiDefinition kpi, int quarter, decimal amount) =>
+        kpi.AggregationType == KpiAggregationType.Balance && quarter < 3 ? 0m : amount;
 
     /// <summary>Adds to an employee's secondary quarter (0-3) and year.</summary>
     private async Task AddSecondaryAsync(
@@ -493,7 +502,7 @@ public sealed partial class EmployeePeriodService
         changes.Add(new NumberChange(deptYear.KpiDefinition, employee, $"Q{quarter + 1}*", row.TargetValue, row.TargetValue + amount));
         row.TargetValue += amount;
         row.UpdatedAt = now;
-        year.TargetValue += amount;
+        year.TargetValue += YearPart(deptYear.KpiDefinition, quarter, amount);
         year.UpdatedAt = now;
     }
 

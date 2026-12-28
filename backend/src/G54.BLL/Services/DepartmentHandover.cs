@@ -26,7 +26,7 @@ internal static class DepartmentHandover
     }
 
     /// <summary>
-    /// How many KPIs that add up each employee still has a sent target of in the open months from the day on, given by the
+    /// How many KPIs that are shared out each employee still has a sent target of in the open months from the day on, given by the
     /// department they leave (<paramref name="units"/>, by employee); what the new one gives stays with them.
     /// </summary>
     public static async Task<Dictionary<Guid, int>> KpisLeftAsync(
@@ -36,7 +36,7 @@ internal static class DepartmentHandover
         var rows = await db.TargetAssignments.IgnoreQueryFilters().AsNoTracking()
             .Where(t => t.EmployeeId != null && employeeIds.Contains(t.EmployeeId.Value)
                 && t.Status == TargetAssignmentStatus.Active
-                && t.KpiDefinition.AggregationType == KpiAggregationType.Sum
+                && (t.KpiDefinition.AggregationType == KpiAggregationType.Sum || t.KpiDefinition.AggregationType == KpiAggregationType.Balance)
                 && (t.EvaluationPeriod.PeriodType == PeriodType.Month || t.EvaluationPeriod.PeriodType == PeriodType.Quarter)
                 && t.EvaluationPeriod.EndDate >= from)
             .Select(t => new
@@ -49,8 +49,9 @@ internal static class DepartmentHandover
                 t.EvaluationPeriod.PeriodType,
                 t.EvaluationPeriod.StartDate,
                 t.EvaluationPeriod.Status,
-                // month, quarter, year, then the department's row
-                GivenBy = t.EvaluationPeriod.PeriodType == PeriodType.Month
+                // month, quarter, year, then the department's row; a row of its own period hangs from the department's at once
+                GivenBy = t.SplitDimension == TargetSplitDimension.Org ? t.ParentAssignment!.DepartmentId
+                    : t.EvaluationPeriod.PeriodType == PeriodType.Month
                     ? t.ParentAssignment!.ParentAssignment!.ParentAssignment!.DepartmentId
                     : t.ParentAssignment!.ParentAssignment!.DepartmentId,
             })

@@ -37,6 +37,14 @@
   gap: 2px 4px;
   margin-left: auto;
 }
+/* what the link icon of a balance means, at the end of the title row */
+.linked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  --action-size: 13px;
+}
 .row-actions {
   padding: 4px 8px 4px 26px;
 }

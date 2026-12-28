@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { switchMap } from 'rxjs';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import {
@@ -40,6 +41,7 @@ import { hasResults, isYearInEffect, planSections } from '../../target-setup/lis
 })
 export class EmployeePlanListPageComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(EmployeePlanService);
+  private readonly date = inject(BusinessDateService);
   private readonly employeeApi = inject(EmployeeService);
   private readonly router = inject(Router);
   private readonly notifications = inject(NotificationService);
@@ -51,7 +53,7 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   protected readonly departmentId = signal<string | null>(null);
   protected readonly departmentName = signal('');
   protected readonly plans = signal<EmployeePlanSummary[]>([]);
-  protected readonly sections = computed(() => planSections(this.plans()));
+  protected readonly sections = computed(() => planSections(this.plans(), this.date.today()));
   protected readonly handoverTone = { NONE: null, DRAFT: 'draft', SENT: 'done' } as const;
   /** The year whose versions are open under its row. */
   protected readonly expanded = signal<number | null>(null);
@@ -123,11 +125,11 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   }
 
   protected hasResults(plan: EmployeePlanSummary): boolean {
-    return hasResults(plan.year, this.canOpen(plan));
+    return hasResults(plan.year, this.canOpen(plan), this.date.today());
   }
 
   protected inEffect(plan: EmployeePlanSummary): boolean {
-    return isYearInEffect(plan.year, plan.departmentStatus === 'ACTIVE');
+    return isYearInEffect(plan.year, plan.departmentStatus === 'ACTIVE', this.date.today());
   }
 
   protected tone(plan: EmployeePlanSummary): string | null {

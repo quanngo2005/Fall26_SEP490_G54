@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { switchMap, throwError } from 'rxjs';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { ApiResponse } from '../../../core/api-response.model';
 import { DepartmentService } from '../../../core/department.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
@@ -53,6 +54,7 @@ const YEARS_AHEAD = 3;
 })
 export class TargetPlanListPageComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(TargetPlanService);
+  private readonly date = inject(BusinessDateService);
   private readonly changes = inject(TargetChangeService);
   private readonly departmentApi = inject(DepartmentService);
   private readonly router = inject(Router);
@@ -64,7 +66,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   protected readonly noAccess = signal(false);
   protected readonly branchId = signal<string | null>(null);
   protected readonly plans = signal<YearPlanSummary[]>([]);
-  protected readonly sections = computed(() => planSections(this.plans()));
+  protected readonly sections = computed(() => planSections(this.plans(), this.date.today()));
   /** Requests of the departments nobody answered yet. */
   protected readonly waiting = signal<number | null>(null);
   protected readonly versionTone: Record<PlanVersion['status'], string | null> = {
@@ -82,7 +84,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
 
   /** Years with a plan (not selectable) plus this year and the next ones, oldest first. */
   protected readonly yearOptions = computed<YearOption[]>(() => {
-    const thisYear = new Date().getFullYear();
+    const thisYear = this.date.today().getFullYear();
     const byYear = new Map(this.plans().map((p) => [p.year, p.status]));
     const years = new Set([...byYear.keys()]);
     for (let i = 0; i <= YEARS_AHEAD; i++) {
@@ -96,7 +98,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   /** The plan year of today when it is free, else the first free year after it. */
   protected readonly createYear = computed(() => {
     const free = this.yearOptions().filter((o) => o.status === null);
-    const target = defaultPlanYear(new Date());
+    const target = defaultPlanYear(this.date.today());
     return (free.find((o) => o.year >= target) ?? free[0])?.year ?? target;
   });
 
@@ -282,11 +284,11 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   }
 
   protected hasResults(plan: YearPlanSummary): boolean {
-    return hasResults(plan.year, plan.status !== 'DRAFT');
+    return hasResults(plan.year, plan.status !== 'DRAFT', this.date.today());
   }
 
   protected inEffect(plan: YearPlanSummary): boolean {
-    return isYearInEffect(plan.year, plan.status === 'ACTIVE');
+    return isYearInEffect(plan.year, plan.status === 'ACTIVE', this.date.today());
   }
 
   protected tone(plan: YearPlanSummary): string | null {

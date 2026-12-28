@@ -1,5 +1,14 @@
 import { formatDate } from '@angular/common';
-import { ChangeDetectionStrategy, Component, input, model, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  model,
+  output,
+  signal,
+} from '@angular/core';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { VersionDocument } from '../../../core/target-plan.models';
 import { ActionIconComponent } from '../../../shared/ui';
@@ -42,7 +51,7 @@ export class VersionDocumentComponent extends LocalizedComponent {
   readonly fileOpened = output<void>();
 
   protected readonly accepted = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg';
-  protected readonly today = formatDate(new Date(), 'yyyy-MM-dd', 'en');
+  protected readonly today = formatDate(inject(BusinessDateService).today(), 'yyyy-MM-dd', 'en');
   protected readonly over = signal(false);
 
   protected get text() {

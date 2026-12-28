@@ -6,13 +6,17 @@ namespace G54.BLL.Common;
 /// <summary>What a target may be, whether it is typed in a plan or read from the Excel file.</summary>
 public static class TargetValueRules
 {
-    private const decimal MaxPercent = 100m;
-
     public static bool IsPercent(string unit) => string.Equals(unit.Trim(), "%", StringComparison.Ordinal);
 
-    public static bool IsOverPercent(string unit, decimal value) => IsPercent(unit) && value > MaxPercent;
+    /// <summary>The highest value the unit allows: 100 percent, 5 of 5 points; null when it has no end.</summary>
+    public static decimal? MaxOf(string unit) => unit.Trim() switch
+    {
+        "%" => 100m,
+        "điểm/5" => 5m,
+        _ => null,
+    };
 
-    /// <summary>Refuses a negative target, and one above 100 for a KPI measured in percent. Null clears a target.</summary>
+    /// <summary>Refuses a negative target, and one above what the unit allows. Null clears a target.</summary>
     public static void EnsureValid(KpiDefinition kpi, decimal? value)
     {
         if (value is < 0)
@@ -20,9 +24,9 @@ public static class TargetValueRules
             throw new ValidationException("Số chỉ tiêu phải >= 0.");
         }
 
-        if (value is { } number && IsOverPercent(kpi.Unit, number))
+        if (MaxOf(kpi.Unit) is { } max && value > max)
         {
-            throw new ValidationException($"KPI {kpi.Code} tính theo %: chỉ tiêu tối đa 100.");
+            throw new ValidationException($"KPI {kpi.Code} tính theo {kpi.Unit}: chỉ tiêu tối đa {max:0}.");
         }
     }
 

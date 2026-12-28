@@ -7,7 +7,16 @@ import {
   AdjustRow,
 } from '../../target-setup/adjust/adjust-grid.component';
 import { banded, barsCell, MINUS, textCell as text } from '../../target-setup/adjust/adjust-cells';
-import { addUp, isMet, Outlook, outlookOf, rateOf, total } from '../../target-setup/adjust/outlook';
+import {
+  addUp,
+  isMet,
+  Outlook,
+  outlookOf,
+  paceOf,
+  rateOf,
+  total,
+} from '../../target-setup/adjust/outlook';
+import { isBalance, wholeOf } from '../../target-setup/plan/plan-engine';
 import { Scope } from '../../target-setup/plan/progress/plan-forecast';
 import { EmployeeTransferStore } from './employee-transfer.store';
 import { PersonCard } from './transfer-people.component';
@@ -109,7 +118,7 @@ export class TransferSheet {
         const near = { group, tint: 'near' as const };
         return [
           ...(running ? [{ id: `a${i}`, label: p.actual, width: 70, ...near }] : []),
-          { id: `t${i}`, label: p.target, width: 96, ...near },
+          { id: `t${i}`, label: p.target, width: 130, ...near },
           { id: `m${i}`, label: col.moves, width: 100, group, tint: 'edit' },
         ];
       }),
@@ -167,7 +176,7 @@ export class TransferSheet {
         longest: now.target,
       }),
       rate: this.rate(kpi, now, now.target, after.value),
-      given: picked ? this.givenCell(kpi, moves, (i) => store.taken(kpi, i)) : undefined,
+      given: picked ? this.givenCell(kpi, moves) : undefined,
     };
     for (const i of columns) {
       const month = (store.data()?.months[i].index ?? 1) - 1;
@@ -326,6 +335,7 @@ export class TransferSheet {
             store.data()?.year ?? 0,
             quarter as Scope,
             store.clock(),
+            paceOf(kpi.people),
           );
           const primary = now.target + this.changeIn(kpi, id, quarter as Scope);
           // the actual fills the primary target first
@@ -352,9 +362,7 @@ export class TransferSheet {
             moves: text(shown(kpi.secondaryMoves?.[i] ?? 0), 'strong'),
             next: text(shown(sum((l) => l.own + l.change)), 'strong'),
             actual: text(shown(sum((l) => l.done))),
-            given: drop
-              ? undefined
-              : this.givenCell(kpi, kpi.secondaryMoves ?? [], (q) => store.taken(kpi, q, true)),
+            given: drop ? undefined : this.givenCell(kpi, kpi.secondaryMoves ?? [], true),
           },
         };
         return [
@@ -412,6 +420,7 @@ export class TransferSheet {
       this.store.data()?.year ?? 0,
       this.scope,
       this.store.clock(),
+      paceOf(kpi.people, until),
     );
   }
 
@@ -419,6 +428,9 @@ export class TransferSheet {
   private changeIn(kpi: EmployeeTransferKpi, id: string, scope: Scope): number {
     const change = this.store.change(kpi, id);
     const months = this.store.data()?.months ?? [];
+    if (isBalance(kpi)) {
+      return change[months.findIndex((m) => m.index === (scope || 4) * 3)] ?? 0;
+    }
     return total(
       months.map((m, i) => (scope === 0 || Math.ceil(m.index / 3) === scope ? change[i] : 0)),
     );
@@ -430,10 +442,17 @@ export class TransferSheet {
 
   /**
    * Someone who leaves brings nothing more, someone who changes departments goes on until that day; everybody else
-   * brings what they do now.
+   * brings what they do now. A balance goes with its target, to whoever takes it.
    */
   private valueAfter(kpi: EmployeeTransferKpi, id: string, now: Outlook): number | null {
     const leaver = this.store.leaver();
+    if (isBalance(kpi)) {
+      const from = this.outlook(kpi, leaver?.id ?? '');
+      const moved = this.changeIn(kpi, id, this.scope);
+      return moved && from.value !== null && from.target > 0
+        ? (now.value ?? 0) + (moved * from.value) / from.target
+        : now.value;
+    }
     if (this.store.stays() || id !== leaver?.id) {
       return now.value;
     }
@@ -462,20 +481,23 @@ export class TransferSheet {
   private givenCell(
     kpi: EmployeeTransferKpi,
     moves: readonly number[],
-    taken: (i: number) => number,
+    secondary = false,
   ): AdjustCell | undefined {
     if (!moves.some((v) => v > 0)) {
       return undefined;
     }
-    const given = moves.map((_, i) => taken(i));
-    const done = moves.every((v, i) => Math.abs(v - given[i]) < 1e-6);
+    const sum = wholeOf(
+      kpi,
+      moves.map((_, i) => this.store.taken(kpi, i, secondary)),
+    );
+    const lefts = moves.map((_, i) => this.store.left(kpi, i, secondary));
+    const done = lefts.every((v) => v === 0);
     // one month short and another one over can add up: the first that is wrong is named
-    const left =
-      total(moves) - total(given) || moves.map((v, i) => v - given[i]).find((v) => v !== 0) || 0;
+    const left = wholeOf(kpi, lefts) || (lefts.find((v) => v !== 0) ?? 0);
     const shown = (v: number) => this.t.number(v, kpi.unit);
     return {
       kind: 'split',
-      text: shown(total(given)),
+      text: shown(sum ?? 0),
       state: {
         done,
         note: done

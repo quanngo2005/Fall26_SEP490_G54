@@ -26,7 +26,7 @@ class Host {
     { id: 'm', label: 'Chuyển', width: 90, group: 'Tháng 12', tint: 'edit' },
     { id: 't', label: 'Chỉ tiêu', width: 90, group: 'Tháng 12', tint: 'near' },
     { id: 'r', label: 'Tỷ lệ đạt', width: 90 },
-    { id: 'b', label: '', width: 90 },
+    { id: 'bars', label: '', width: 90 },
     { id: 'g', label: 'Đã chia', width: 90, split: true },
     { id: 's', label: 'Trưởng phòng', width: 90 },
   ];
@@ -55,7 +55,7 @@ class Host {
         m: { kind: 'input', value: '−4', label: 'Thảo chuyển đi', tone: 'out' },
         t: { kind: 'change', from: '8', to: '4' },
         r: { kind: 'rate', from: '75%', to: '100%', level: 'met' },
-        b: { kind: 'bars', actual: 50, forecast: 80, target: 60, before: 70 },
+        bars: { kind: 'bars', actual: 50, forecast: 80, target: 60, before: 70 },
         g: { kind: 'split', text: '3', state: { done: false, note: 'thiếu 1' } },
       },
     },
@@ -79,6 +79,9 @@ class Host {
 }
 
 describe('AdjustGridComponent', () => {
+  let screen: jasmine.Spy;
+  beforeEach(() => (screen = spyOnProperty(window, 'innerWidth').and.returnValue(1700)));
+
   it('draws every kind of cell and reports what is opened, picked and typed', () => {
     const fixture = TestBed.createComponent(Host);
     fixture.detectChanges();
@@ -106,11 +109,26 @@ describe('AdjustGridComponent', () => {
 
     (kpi.querySelector('.toggle') as HTMLElement).click();
     (kpi.querySelector('input') as HTMLElement).click();
-    expect(host.log).toEqual(['open k', 'pick k']);
+    (kpi.querySelector('th small') as HTMLElement).click();
+    (person.querySelector('th small') as HTMLElement).click();
+    expect(host.log).toEqual(['open k', 'pick k', 'open k']);
     const input = person.querySelector('input.number') as HTMLInputElement;
     input.value = '5';
     input.dispatchEvent(new Event('change'));
     expect(host.edited).toEqual({ row: 'k|a', column: 'm', input, before: '−4' });
+  });
+
+  it('leaves the chart out when the screen has no room for it', () => {
+    const fixture = TestBed.createComponent(Host);
+    const page = fixture.nativeElement as HTMLElement;
+    const headings = () => page.querySelectorAll('thead tr:last-child th').length;
+    fixture.detectChanges();
+    expect([headings(), page.querySelectorAll('.bars').length]).toEqual([7, 1]);
+
+    screen.and.returnValue(1600);
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+    expect([headings(), page.querySelectorAll('.bars').length]).toEqual([6, 0]);
   });
 
   it('goes up and down the column with Enter and the arrows, and Escape puts the number back', () => {

@@ -10,6 +10,7 @@ import {
   GridRow,
   PlanGridComponent,
 } from './plan-grid.component';
+import { isSplit } from './plan-engine';
 import { pctOf } from './plan-number';
 import { signedPercent, scopeRow, slotRow, sourceTone } from './plan-rows';
 import { PlanGiveKpiModalComponent } from './plan-give-kpi-modal.component';
@@ -311,7 +312,7 @@ export class PlanYearComponent extends PlanStep {
 
   /** What the departments have been given of a branch number, and what is left; null for an average or a ratio. */
   private given(kpi: PlanKpi): { given: number; left: number } | null {
-    if (!this.store.isSum(kpi) || !this.store.isShared(kpi) || kpi.year.value === null) {
+    if (!isSplit(kpi) || !this.store.isShared(kpi) || kpi.year.value === null) {
       return null;
     }
     const given = this.store.deptCells(kpi).reduce((s, d) => s + (d.year.value ?? 0), 0);

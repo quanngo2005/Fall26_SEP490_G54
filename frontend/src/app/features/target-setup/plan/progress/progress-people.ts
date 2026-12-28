@@ -8,7 +8,9 @@ import {
   Clock,
   Forecast,
   forecast,
+  isAdditive,
   Level,
+  monthPlan,
   NEAR_PERCENT,
   Row,
   Scope,
@@ -55,13 +57,19 @@ const QUARTER = 3;
 const total = (values: readonly (number | null)[]): number =>
   values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
 
-/** An employee's numbers in the form of a plan row; one of the `begun` months without a result counts as 0. */
+/**
+ * An employee's numbers in the form of a plan row. Of a total (`adds`) one of the `begun` months without a result counts as
+ * 0; a balance is the last one read.
+ */
 export function rowOf(
   employee: Pick<PlanEmployee, 'target' | 'targetQuarters' | 'targetMonths' | 'actualMonths'>,
   year: number,
   begun: number,
+  adds = true,
 ): Row {
-  const actualMonths = employee.actualMonths.map((v, i) => v ?? (i < begun ? 0 : null));
+  const actualMonths = employee.actualMonths.map((v, i) => v ?? (adds && i < begun ? 0 : null));
+  const made = (months: readonly (number | null)[]) =>
+    adds ? total(months) : (months.filter((v) => v !== null).at(-1) ?? null);
   const value = (v: number | null) => ({ value: v, source: null });
   return {
     year: value(employee.target),
@@ -70,9 +78,9 @@ export function rowOf(
     progress: {
       year,
       target: employee.target,
-      actual: total(actualMonths),
+      actual: made(actualMonths),
       actualQuarters: [0, 1, 2, 3].map((q) =>
-        total(actualMonths.slice(q * QUARTER, (q + 1) * QUARTER)),
+        made(actualMonths.slice(q * QUARTER, (q + 1) * QUARTER)),
       ),
       targetQuarters: employee.targetQuarters,
       actualMonths,
@@ -94,6 +102,7 @@ export function peopleOf(
   const begun = clock.done + (clock.share > 0 ? 1 : 0);
   return employees.flatMap((e): Person[] => {
     const kpi = kpis.get(e.kpiId);
+    const department = kpi?.departments.find((d) => d.departmentId === e.departmentId);
     return kpi
       ? [
           {
@@ -102,11 +111,12 @@ export function peopleOf(
             kpiId: e.kpiId,
             departmentId: e.departmentId,
             forecast: forecast(
-              rowOf(e, plan.year, measured.has(e.kpiId) ? begun : 0),
+              rowOf(e, plan.year, measured.has(e.kpiId) ? begun : 0, isAdditive(kpi)),
               kpi,
               plan.year,
               scope,
               clock,
+              department && monthPlan(department, kpi, plan.year),
             ),
             secondary: (scope === 0 ? e.secondary?.year : e.secondary?.quarters[scope - 1]) ?? 0,
           },

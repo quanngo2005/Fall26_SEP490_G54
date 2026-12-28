@@ -1,4 +1,5 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { BusinessDateService } from '../../../core/business-date.service';
 import {
   EmployeeTransfer,
   EmployeeTransferKpi,
@@ -6,8 +7,9 @@ import {
   EmployeeTransferPerson,
   EmployeeTransferSecondaryMode,
 } from '../../../core/employee-plan.models';
-import { outlookOf, total } from '../../target-setup/adjust/outlook';
-import { distribute, isMoneyUnit } from '../../target-setup/plan/plan-engine';
+import { outlookOf, paceOf, total } from '../../target-setup/adjust/outlook';
+import { leftOf, settled } from '../../target-setup/adjust/rounding';
+import { distribute, isBalance, isMoneyUnit, isSplit } from '../../target-setup/plan/plan-engine';
 import { Clock, clockOf } from '../../target-setup/plan/progress/plan-forecast';
 
 /** The money rounding step of the employee plan (10 triệu), as its default preference. */
@@ -36,29 +38,38 @@ const EMPTY: Split = {
   secondary: {},
   typed: new Set(),
 };
-const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
 
 /** The transfer being prepared: which KPIs leave the employee, how much, and who takes what. */
 @Injectable()
 export class EmployeeTransferStore {
+  private readonly date = inject(BusinessDateService);
+
   readonly data = signal<EmployeeTransfer | null>(null);
   readonly secondaryMode = signal<EmployeeTransferSecondaryMode>('MOVE');
   private readonly split = signal<Split>(EMPTY);
   private readonly past = signal<readonly Split[]>([]);
 
   readonly canUndo = computed(() => this.past().length > 0);
-  readonly clock = computed<Clock>(() => clockOf(this.data()?.year ?? 0, new Date()));
+  readonly clock = computed<Clock>(() => clockOf(this.data()?.year ?? 0, this.date.today()));
   readonly leaver = computed(() => this.person(this.data()?.fromEmployeeId ?? null));
   /** Stays in the department: gives what is typed, from a month that has not started. */
   readonly stays = computed(() => this.data()?.reasonType === 'REASSIGN');
-  /** The KPIs that add up and still have something with the employee. */
+  /** The KPIs that are shared out and still have something with the employee. */
   readonly kpis = computed(() =>
     (this.data()?.kpis ?? []).filter(
-      (k) => k.additive && (k.current.some((v) => v > 0) || k.secondary !== null),
+      (k) => isSplit(k) && (k.current.some((v) => v > 0) || k.secondary !== null),
     ),
   );
   readonly picked = computed(() => this.kpis().filter((k) => this.split().picked.has(k.kpiId)));
   readonly unfinished = computed(() => this.picked().filter((k) => !this.isDone(k)));
+  private readonly carriers = computed(
+    () =>
+      new Set(
+        this.kpis().flatMap((k) =>
+          k.receivers.filter((r) => r.current.some((v) => v > 0)).map((r) => r.employeeId),
+        ),
+      ),
+  );
   /** Who can receive; someone without targets (the manager) only shows once they are given some. */
   readonly receivers = computed(() => {
     const ids = new Set(
@@ -150,17 +161,28 @@ export class EmployeeTransferStore {
     return total(kpi.receivers.map((r) => of(r.employeeId)[i] ?? 0));
   }
 
+  /** What of a month (or of a quarter of the secondary target) still waits for a receiver; below 0 when too much is taken. */
+  left(kpi: EmployeeTransferKpi, i: number, secondary = false): number {
+    const of = (id: string) => (secondary ? this.givenSecondary(kpi, id) : this.given(kpi, id));
+    const moves = secondary ? (kpi.secondaryMoves ?? []) : this.moves(kpi);
+    return leftOf(
+      [moves[i]],
+      kpi.receivers.map((r) => of(r.employeeId)[i] ?? 0),
+      kpi.unit,
+    );
+  }
+
   /** Every month (and secondary quarter) that moves is given away in full. */
   isDone(kpi: EmployeeTransferKpi): boolean {
     const moves = this.moves(kpi);
     const some = moves.some((v) => v > 0) || this.leavesSecondary(kpi);
-    return some && moves.every((v, i) => same(v, this.taken(kpi, i))) && this.isSecondaryDone(kpi);
+    return some && moves.every((_, i) => this.left(kpi, i) === 0) && this.isSecondaryDone(kpi);
   }
 
   isSecondaryDone(kpi: EmployeeTransferKpi): boolean {
     return (
       this.secondaryMode() === 'DROP' ||
-      (kpi.secondaryMoves ?? []).every((v, i) => same(v, this.taken(kpi, i, true)))
+      (kpi.secondaryMoves ?? []).every((_, i) => this.left(kpi, i, true) === 0)
     );
   }
 
@@ -183,13 +205,18 @@ export class EmployeeTransferStore {
     });
   }
 
-  /** What leaves in a month; the receivers' parts of the KPI are suggested again. False when it is more than there is. */
+  /**
+   * What leaves in a month; the receivers' parts of the KPI are suggested again. False when it is more than there is. A
+   * balance that moves stays where it went, so the months after it move as much.
+   */
   setMove(kpi: EmployeeTransferKpi, i: number, value: number): boolean {
     if (value < 0 || value > kpi.current[i]) {
       return false;
     }
     this.apply((s) => {
-      const moves = this.moves(kpi).map((v, j) => (j === i ? value : v));
+      const moves = this.moves(kpi).map((v, j) =>
+        j === i ? value : isBalance(kpi) && j > i ? Math.min(value, kpi.current[j]) : v,
+      );
       return this.shared({ ...s, moves: { ...s.moves, [kpi.kpiId]: moves } }, kpi, 'speed');
     });
     return true;
@@ -201,7 +228,9 @@ export class EmployeeTransferStore {
       ...s,
       given: {
         ...s.given,
-        [key]: this.given(kpi, employeeId).map((v, j) => (j === i ? value : v)),
+        [key]: this.given(kpi, employeeId).map((v, j) =>
+          j === i || (isBalance(kpi) && j > i) ? value : v,
+        ),
       },
       typed: new Set(s.typed).add(`${key}|${i}`),
     }));
@@ -238,17 +267,24 @@ export class EmployeeTransferStore {
   request(): EmployeeTransferKpiInput[] {
     const some = (values: readonly number[]) => values.some((v) => v !== 0);
     return this.picked().map((kpi) => {
-      const parts = (of: (id: string) => readonly number[]) =>
-        kpi.receivers
-          .map((r) => ({ employeeId: r.employeeId, values: [...of(r.employeeId)] }))
+      const parts = (moves: readonly number[], of: (id: string) => readonly number[]) => {
+        const columns = moves.map((move, i) =>
+          settled(
+            move,
+            kpi.receivers.map((r) => of(r.employeeId)[i] ?? 0),
+          ),
+        );
+        return kpi.receivers
+          .map((r, j) => ({ employeeId: r.employeeId, values: columns.map((c) => c[j]) }))
           .filter((r) => some(r.values));
+      };
       return {
         kpiId: kpi.kpiId,
         moves: [...this.moves(kpi)],
-        receivers: parts((id) => this.given(kpi, id)),
+        receivers: parts(this.moves(kpi), (id) => this.given(kpi, id)),
         secondary:
           this.leavesSecondary(kpi) && this.secondaryMode() === 'MOVE'
-            ? parts((id) => this.givenSecondary(kpi, id))
+            ? parts(kpi.secondaryMoves ?? [], (id) => this.givenSecondary(kpi, id))
             : null,
       };
     });
@@ -277,10 +313,10 @@ export class EmployeeTransferStore {
     };
   }
 
-  /** Has targets of the year, or came during it: the ones a split is suggested for. */
+  /** Has targets that are shared out, or is new. The manager may only have averages and ratios: they receive by hand. */
   private isExpected(employeeId: string): boolean {
-    const person = this.person(employeeId);
-    return !!person && (person.holds || person.joinedMonth !== null);
+    const isNew = (this.person(employeeId)?.joinedMonth ?? null) !== null;
+    return isNew || this.carriers().has(employeeId);
   }
 
   /** The receivers' parts of each month in proportion to their speed; someone new counts like the slowest. */
@@ -319,7 +355,8 @@ export class EmployeeTransferStore {
 
   private speed(kpi: EmployeeTransferKpi, employeeId: string): number | null {
     const person = kpi.people.find((p) => p.employeeId === employeeId);
-    return outlookOf(kpi, person, this.data()?.year ?? 0, 0, this.clock()).speed;
+    return outlookOf(kpi, person, this.data()?.year ?? 0, 0, this.clock(), paceOf(kpi.people))
+      .speed;
   }
 
   private step(kpi: EmployeeTransferKpi, amount: number, people: number): number {

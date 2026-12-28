@@ -63,6 +63,14 @@ tr > .start:first-child {
   left: 0;
   z-index: 1;
 }
+/* so does what is short or over */
+@media (min-width: 900px) {
+  .pins tr:not(.band, .actions) > :last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+  }
+}
 .kpi {
   > td[data-tint='edit'] {
     background: #f1f4f8;
@@ -126,6 +134,9 @@ table:has(input[type='checkbox']) tr:not(.kpi) .name {
   tr:not(.kpi) .name {
     padding-left: 0;
   }
+}
+.opens {
+  cursor: pointer;
 }
 .toggle {
   display: inline-grid;

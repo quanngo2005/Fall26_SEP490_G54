@@ -68,6 +68,9 @@ export interface EmployeeRevisionEmployee {
   readonly employeeId: string;
   readonly code: string;
   readonly name: string;
+  readonly year: number;
+  /** The year an average or ratio gets with the version; the one of a split KPI follows from the numbers given. */
+  readonly newYear: number;
   readonly current: number[];
   /** Null for an average or ratio without a result yet. */
   readonly achieved: (number | null)[];
@@ -80,9 +83,12 @@ export interface EmployeeRevisionKpi {
   readonly code: string;
   readonly name: string;
   readonly unit: string;
-  /** Employees add up to the department for `SUM`; for the others nobody has it easier than the department. */
+  /** Employees add up to the department for `SUM` and `BALANCE`; for the others nobody has it easier than it. */
   readonly aggregationType: PlanAggregation;
   readonly direction: PlanDirection;
+  /** The year of the department. */
+  readonly oldYear: number;
+  readonly newYear: number;
   readonly quarters: EmployeeRevisionQuarter[];
   readonly employees: EmployeeRevisionEmployee[];
 }
@@ -350,7 +356,7 @@ export interface EmployeeTransferKpi {
   readonly name: string;
   readonly unit: string;
   readonly groupName: string;
-  readonly additive: boolean;
+  readonly aggregationType: PlanAggregation;
   readonly direction: PlanDirection;
   readonly current: number[];
   readonly achieved: number[];

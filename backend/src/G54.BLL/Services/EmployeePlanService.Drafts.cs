@@ -43,7 +43,7 @@ public sealed partial class EmployeePlanService
         {
             DepartmentId = request.DepartmentId,
             Year = request.Year,
-            Name = NormalizeDraftName(request.Name) ?? $"Bản nháp {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm}",
+            Name = NormalizeDraftName(request.Name) ?? TargetPlanDraftService.DefaultName(),
             Payload = NormalizePayload(request.Payload),
             CreatedBy = userId,
             UpdatedBy = userId,

@@ -2,12 +2,14 @@ import {
   evaluate,
   fromInput,
   isFormula,
+  maxExceeded,
   MONEY_UNITS,
   percentText,
   periodName,
   toInput,
   toShown,
   unitName,
+  wholeNumber,
 } from './plan-number';
 
 describe('plan-number', () => {
@@ -16,6 +18,15 @@ describe('plan-number', () => {
     expect(fromInput('2.681.855', 'VND', 'trieu')).toBe(2_681_855_000_000);
     expect(fromInput('2,5', 'VND', 'ty')).toBe(2_500_000_000);
     expect(fromInput('4,6', 'điểm', 'trieu')).toBe(4.6);
+    expect(fromInput('4.6', 'điểm/5', 'trieu')).toBe(4.6);
+    expect(fromInput('97.25', '%', 'trieu')).toBe(97.25);
+    expect(fromInput('1.5', 'VND', 'ty')).toBe(1_500_000_000);
+    expect(fromInput('1.5', 'VND', 'trieu')).toBeUndefined();
+    expect(fromInput('1.5', 'TK', 'trieu')).toBeUndefined();
+    expect(fromInput('4,6', 'TK', 'trieu')).toBeUndefined();
+    expect([wholeNumber(116.6, 'TK'), wholeNumber(4.65, 'điểm/5')]).toEqual([117, 4.65]);
+    expect(fromInput('1.000', 'TK', 'trieu')).toBe(1000);
+    expect(fromInput('1.0000', 'TK', 'trieu')).toBe(10_000);
     expect(fromInput('', 'VND', 'trieu')).toBeNull();
     expect(fromInput('-1', 'VND', 'trieu')).toBeUndefined();
     expect(fromInput('abc', 'VND', 'trieu')).toBeUndefined();
@@ -33,6 +44,12 @@ describe('plan-number', () => {
     expect(toShown(0, 'VND', 'trieu')).toBe('0');
     expect(toShown(300_000, 'VND', 'trieu')).toBe('0,3');
     expect(toShown(null, 'VND', 'trieu')).toBe('');
+  });
+
+  it('knows the highest target of a unit', () => {
+    expect([100, 100.1, null].map((v) => maxExceeded(v, '%'))).toEqual([null, 100, null]);
+    expect([5, 45].map((v) => maxExceeded(v, 'điểm/5'))).toEqual([null, 5]);
+    expect(maxExceeded(1000, 'TK')).toBeNull();
   });
 
   it('writes the units in full', () => {

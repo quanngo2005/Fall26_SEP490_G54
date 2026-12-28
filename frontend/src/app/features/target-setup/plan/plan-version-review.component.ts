@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { fromEvent, map } from 'rxjs';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { ApiResponse } from '../../../core/api-response.model';
 import { PlanVersionDetail, VersionReason } from '../../../core/target-plan.models';
 import { TargetOverviewService } from '../../../core/target-overview.service';
@@ -62,6 +63,7 @@ const OPEN_AT_FIRST = 3;
 })
 export class PlanVersionReviewComponent extends ProgressText implements OnInit {
   protected readonly store = inject(TargetPlanStore);
+  private readonly date = inject(BusinessDateService);
   private readonly api = inject(TargetPlanService);
   private readonly overview = inject(TargetOverviewService);
   private readonly reasonCard = viewChild<ElementRef<HTMLElement>>('reasonCard');
@@ -100,7 +102,7 @@ export class PlanVersionReviewComponent extends ProgressText implements OnInit {
           this.detail(),
           this.store.inEffect(),
           period,
-          clockOf(this.detail().year, new Date()),
+          clockOf(this.detail().year, this.date.today()),
           {
             plan: this.localization.targetPlan,
             change: this.localization.targetChange,
@@ -250,6 +252,9 @@ export class PlanVersionReviewComponent extends ProgressText implements OnInit {
   // ---------------------------------------------------------------- sending
 
   apply(): void {
+    if (this.busy()) {
+      return;
+    }
     const reasonType = this.reason() as VersionReason;
     const reason = this.note().trim();
     if (!reason || !this.detail().reasons.includes(reasonType)) {

@@ -48,6 +48,7 @@ const numbers = (employeeId: string, done: number, now: number): EmployeeNumbers
   months: Array.from({ length: 12 }, () => 8),
   actuals: Array.from({ length: 12 }, (_, i) => (i < 10 ? done : i === 10 ? now : null)),
   quarterActuals: [done * 3, done * 3, done * 3, done + now],
+  yearActual: done * 10 + now,
   secondary: [0, 0, 0, 0],
 });
 const newcomer: EmployeeNumbers = {
@@ -57,6 +58,7 @@ const newcomer: EmployeeNumbers = {
   months: Array.from({ length: 12 }, () => null),
   actuals: Array.from({ length: 12 }, (_, i) => (i < 11 ? 0 : null)),
   quarterActuals: [0, 0, 0, 0],
+  yearActual: 0,
   secondary: [0, 0, 0, 0],
 };
 
@@ -66,7 +68,7 @@ const kpi = (more: Partial<EmployeeTransferKpi> = {}): EmployeeTransferKpi => ({
   name: 'Khách hàng mới',
   unit: 'KH',
   groupName: 'Kinh doanh',
-  additive: true,
+  aggregationType: 'SUM',
   direction: 'HIGHER_BETTER',
   current: [8],
   achieved: [0],
@@ -92,7 +94,7 @@ const transfer = (more: Partial<EmployeeTransfer> = {}): EmployeeTransfer => ({
     person('b', 'NV2', 'Bình'),
     person('c', 'NV3', 'Chi'),
     person('n', 'NV4', 'Yến', { holds: false, joinedMonth: 11 }),
-    person('m', 'NV5', 'Minh', { holds: false }),
+    person('m', 'NV5', 'Minh'),
   ],
   fromEmployeeId: 'a',
   reasonType: 'REASSIGN',
@@ -101,7 +103,7 @@ const transfer = (more: Partial<EmployeeTransfer> = {}): EmployeeTransfer => ({
   quarters: [{ index: 4, code: 'Q4' }],
   kpis: [
     kpi(),
-    kpi({ kpiId: 'k2', code: 'KPI_CSAT', name: 'Hài lòng', unit: '%', additive: false }),
+    kpi({ kpiId: 'k2', code: 'KPI_CSAT', name: 'Hài lòng', unit: '%', aggregationType: 'AVG' }),
   ],
   ...more,
 });
@@ -342,6 +344,18 @@ describe('EmployeeTransferPageComponent', () => {
     expect(row('NV1')).toContain('24 → 13');
   });
 
+  it('says who has gone and who only changes departments', () => {
+    const data = moving();
+    create({
+      ...data,
+      employees: data.employees.map((e) =>
+        e.id === 'a' ? { ...e, reasons: ['DEPARTMENT_CHANGE'] } : e,
+      ),
+    });
+    expect(page.textContent).toContain('An (chuyển phòng)');
+    expect(page.textContent).not.toContain('đã nghỉ');
+  });
+
   it('hands over the months from the day someone changes departments, and says where they go', () => {
     create(moving());
     expect(button('Chuyển phòng').disabled).toBeFalse();
@@ -390,6 +404,48 @@ describe('EmployeeTransferPageComponent', () => {
     );
     press((tools.nativeElement as HTMLElement).querySelector('[aria-pressed]') as HTMLElement);
     expect(page.querySelectorAll('app-adjust-sheet').length).toBe(1);
+  });
+
+  it('moves a balance until the end of the year, and what it brings goes with it', () => {
+    const level = (employeeId: string, value: number, now: number) => ({
+      ...numbers(employeeId, 0, 0),
+      year: value,
+      quarters: [value, value, value, value],
+      months: Array.from({ length: 12 }, () => value),
+      actuals: Array.from({ length: 12 }, (_, i) => (i < 11 ? now : null)),
+      quarterActuals: [now, now, now, now],
+      yearActual: now,
+    });
+    const loans = kpi({
+      aggregationType: 'BALANCE',
+      current: [100, 100],
+      achieved: [0, 0],
+      keeps: [100, 100],
+      transfer: [0, 0],
+      receivers: ['b', 'c'].map((employeeId) => ({ employeeId, current: [100, 100] })),
+      people: [level('a', 100, 80), level('b', 100, 90), level('c', 100, 100)],
+    });
+    create({
+      ...leaving(),
+      reasonType: 'REASSIGN',
+      employees: transfer().employees,
+      kpis: [loans],
+    });
+    press(field('KPI_NEW_CUST'));
+    type('An chuyển đi, Tháng 11', '50');
+    // December moves as much, and the last month is the year
+    expect(field('An chuyển đi, Tháng 12').value).toBe('−50');
+    type('Bình nhận, Tháng 11', '30');
+    expect(field('Bình nhận, Tháng 12').value).toBe('30');
+    expect(row('KPI_NEW_CUST')).toContain('vượt 6');
+    type('Chi nhận, Tháng 11', '20');
+    expect(row('NV1')).toContain('100 → 50');
+    expect(row('NV2')).toContain('100 → 130');
+    // An has 80 of 100: half of it leaves with 40 of the loans, 24 of them to Bình
+    expect(row('NV1')).toContain('40');
+    expect(row('NV2')).toContain('114');
+    note('Bàn giao khách hàng vay');
+    expect(button('Xác nhận chuyển').disabled).toBeFalse();
   });
 
   it('keeps the picks when the numbers changed since, and says why', () => {

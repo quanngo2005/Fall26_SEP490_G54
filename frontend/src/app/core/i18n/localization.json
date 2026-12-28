@@ -3409,6 +3409,7 @@
       "employeePlan": {
         "transfer": {
           "left": "(đã nghỉ)",
+          "moved": "(chuyển phòng)",
           "open": "Chuyển chỉ tiêu…",
           "title": "Chuyển chỉ tiêu",
           "loading": "Đang tải…",
@@ -3494,13 +3495,10 @@
           "waiting": "Chờ phòng xác nhận",
           "confirmedWaiting": "Đã xác nhận, chờ các phòng khác",
           "open": "Xem và xác nhận",
-          "breadcrumb": "Chỉ tiêu / Mục tiêu nhân viên / Xác nhận phiên bản",
-          "title": "Xác nhận phiên bản #{number} · {year}",
-          "back": "Danh sách năm",
+          "title": "Xác nhận phiên bản #{number}",
           "loading": "Đang tải phiên bản…",
           "loadFailed": "Không tải được phiên bản.",
           "none": "Không có phiên bản nào đang chờ phòng xác nhận.",
-          "reason": "Lý do: {reason}",
           "progress": "{done}/{total} phòng đã xác nhận",
           "status": {
             "WAITING": "Chờ phòng xác nhận",
@@ -3508,23 +3506,7 @@
             "APPLIED": "Đã có hiệu lực"
           },
           "changesTitle": "Chỉ tiêu của phòng thay đổi",
-          "colKpi": "KPI",
-          "colPeriod": "Kỳ",
-          "colOld": "Đang áp dụng",
-          "colNew": "Mới",
           "noSplit": "Không có chỉ tiêu nhân viên nào phải chia lại.",
-          "quarterHead": "{code}: {old} → {new}",
-          "colEmployee": "Nhân viên",
-          "colCurrent": "Hiện tại",
-          "colAchieved": "Thực đạt",
-          "colPct": "Tỷ lệ đạt",
-          "colRemaining": "Còn thiếu",
-          "colNewPct": "Tỷ lệ đạt mới",
-          "total": "Tổng",
-          "mustEqual": "Tổng phải bằng {value}",
-          "matched": "Khớp số mới",
-          "unit": "Đơn vị: {unit}",
-          "suggest": "Điền theo tỷ lệ hiện tại",
           "confirm": "Xác nhận",
           "confirmAgain": "Xác nhận lại",
           "saving": "Đang lưu…",
@@ -3532,12 +3514,7 @@
           "confirmedMessage": "Đã xác nhận. Số mới có hiệu lực khi mọi phòng bị đổi đã xác nhận.",
           "appliedMessage": "Phiên bản đã có hiệu lực; nhân viên bị đổi số sẽ nhận thông báo và xác nhận lại.",
           "saveFailed": "Không lưu được: {message}",
-          "invalid": "Số không hợp lệ",
-          "level": "Chỉ tiêu phòng",
-          "levelMet": "Khớp chỉ tiêu phòng",
-          "notLower": "Có nhân viên thấp hơn chỉ tiêu phòng",
-          "notHigher": "Có nhân viên cao hơn chỉ tiêu phòng",
-          "suggestLevel": "Theo chỉ tiêu phòng"
+          "upcoming": "{period} sắp tới"
         },
         "secondary": {
           "open": "Chỉ tiêu phụ",
@@ -7255,7 +7232,8 @@
         "points": "{n} điểm",
         "tags": {
           "joined": "mới vào",
-          "waiting": "Chờ BM duyệt"
+          "waiting": "Chờ BM duyệt",
+          "onwards": "áp dụng đến cuối năm"
         },
         "kinds": {
           "MONTH": "Đổi chỉ tiêu giữa nhân viên",
@@ -7546,6 +7524,9 @@
             "KPI_INSURANCE_CNT": "HĐ bảo hiểm",
             "KPI_LEAD_CONV": "Chuyển đổi lead",
             "KPI_LOAN_DISB": "Giải ngân",
+            "KPI_DIRECT_LOAN_DISB": "Giải ngân trực tiếp",
+            "KPI_LOAN_OUTSTANDING": "Dư nợ",
+            "KPI_NPL_RATIO": "Nợ xấu",
             "KPI_NEW_CUST": "KH mới",
             "KPI_NFI": "NFI",
             "KPI_QR": "QR thanh toán",
@@ -7726,7 +7707,7 @@
           "missingValue": "Công thức: {name} chưa có số.",
           "syntax": "Công thức sai cú pháp.",
           "invalid": "Giá trị không hợp lệ.",
-          "overPercent": "KPI tính theo %: tối đa 100."
+          "overMax": "Chỉ tiêu của KPI này tối đa {max}."
         },
         "headcount": "{n} nhân sự",
         "removeKpi": "Bỏ {kpi} khỏi năm",
@@ -7756,7 +7737,8 @@
           "clearCount": "Xoá tháng ({n})",
           "clearScopeCount": "Xoá tháng ({n}) · {name}",
           "estimated": "Chỉ tiêu quý chia 3 (năm đó chưa chia tháng)",
-          "unsaved": "Chưa lưu: 3 tháng phải cộng lại bằng {total}."
+          "unsaved": "Chưa lưu: 3 tháng phải cộng lại bằng {total}.",
+          "unsavedBalance": "Chưa lưu: tháng cuối phải bằng số quý, {total}."
         },
         "yearNotDone": "Cần nhập đủ số chi nhánh và chia đủ cho các phòng.",
         "status": {
@@ -7788,10 +7770,22 @@
           "missing": "thiếu {n}",
           "over": "vượt {n}",
           "complete": "Đã chia đủ",
+          "easier": "dễ hơn phòng",
           "people": "{done}/{total} người",
           "departments": "{done}/{total} phòng",
           "summary": "{done}/{total} KPI đã chia xong",
-          "kpis": "{done}/{total} KPI"
+          "kpis": "{done}/{total} KPI",
+          "quarters": "{done}/{total} quý",
+          "months": "{done}/{total} tháng"
+        },
+        "balance": {
+          "quarterFollows": "Tự lấy theo cả năm, vẫn sửa được",
+          "yearFollows": "Tự đổi theo quý 4",
+          "monthFollows": "Tự lấy theo số của quý",
+          "lineToYear": "Tăng đều đến cuối năm",
+          "lineToQuarter": "Tăng đều đến cuối quý",
+          "clear": "Xoá số đã chia",
+          "restore": "Trả về số đang áp dụng"
         },
         "chart": {
           "actual": "Thực đạt",
@@ -10842,6 +10836,7 @@
       "employeePlan": {
         "transfer": {
           "left": "(left)",
+          "moved": "(changes department)",
           "open": "Transfer targets…",
           "title": "Transfer targets",
           "loading": "Loading…",
@@ -10927,13 +10922,10 @@
           "waiting": "Waiting for your confirmation",
           "confirmedWaiting": "Confirmed, waiting for other departments",
           "open": "Review and confirm",
-          "breadcrumb": "Targets / Employee targets / Confirm version",
-          "title": "Confirm version #{number} · {year}",
-          "back": "Year list",
+          "title": "Confirm version #{number}",
           "loading": "Loading the version…",
           "loadFailed": "Couldn't load the version.",
           "none": "No version is waiting for this department to confirm.",
-          "reason": "Reason: {reason}",
           "progress": "{done}/{total} departments confirmed",
           "status": {
             "WAITING": "Waiting for the department",
@@ -10941,23 +10933,7 @@
             "APPLIED": "In effect"
           },
           "changesTitle": "Department targets that changed",
-          "colKpi": "KPI",
-          "colPeriod": "Period",
-          "colOld": "In effect",
-          "colNew": "New",
           "noSplit": "No employee target needs a re-split.",
-          "quarterHead": "{code}: {old} → {new}",
-          "colEmployee": "Employee",
-          "colCurrent": "Current",
-          "colAchieved": "Actual",
-          "colPct": "Achievement rate",
-          "colRemaining": "Missing",
-          "colNewPct": "New achievement rate",
-          "total": "Total",
-          "mustEqual": "Total must be {value}",
-          "matched": "Matches the new number",
-          "unit": "Unit: {unit}",
-          "suggest": "Fill in proportion to current targets",
           "confirm": "Confirm",
           "confirmAgain": "Confirm again",
           "saving": "Saving…",
@@ -10965,12 +10941,7 @@
           "confirmedMessage": "Confirmed. The new numbers take effect once every changed department confirmed.",
           "appliedMessage": "The version is in effect; employees whose numbers changed are notified and confirm again.",
           "saveFailed": "Couldn't save: {message}",
-          "invalid": "Invalid number",
-          "level": "Department target",
-          "levelMet": "Fits the department target",
-          "notLower": "An employee is below the department target",
-          "notHigher": "An employee is above the department target",
-          "suggestLevel": "Follow the department target"
+          "upcoming": "Upcoming {period}"
         },
         "secondary": {
           "open": "Secondary targets",
@@ -15156,7 +15127,8 @@
         "points": "{n} points",
         "tags": {
           "joined": "new",
-          "waiting": "Waiting for BM"
+          "waiting": "Waiting for BM",
+          "onwards": "until year end"
         },
         "kinds": {
           "MONTH": "Move targets between employees",
@@ -15447,6 +15419,9 @@
             "KPI_INSURANCE_CNT": "Ins. sold",
             "KPI_LEAD_CONV": "Lead conv.",
             "KPI_LOAN_DISB": "Loans",
+            "KPI_DIRECT_LOAN_DISB": "Direct loans",
+            "KPI_LOAN_OUTSTANDING": "Loan balance",
+            "KPI_NPL_RATIO": "Bad loans",
             "KPI_NEW_CUST": "New cust.",
             "KPI_NFI": "NFI",
             "KPI_QR": "QR",
@@ -15627,7 +15602,7 @@
           "missingValue": "Formula: {name} has no number.",
           "syntax": "The formula is not valid.",
           "invalid": "Invalid value.",
-          "overPercent": "A percentage KPI takes 100 at most."
+          "overMax": "The target of this KPI is {max} at most."
         },
         "headcount": "{n} staff",
         "removeKpi": "Remove {kpi} from the year",
@@ -15657,7 +15632,8 @@
           "clearCount": "Clear months ({n})",
           "clearScopeCount": "Clear months ({n}) · {name}",
           "estimated": "Quarter target divided by 3 (that year was not split by month)",
-          "unsaved": "Not saved: the 3 months must add up to {total}."
+          "unsaved": "Not saved: the 3 months must add up to {total}.",
+          "unsavedBalance": "Not saved: the last month must equal the quarter, {total}."
         },
         "yearNotDone": "Every branch number must be entered and fully split to the departments.",
         "status": {
@@ -15689,10 +15665,22 @@
           "missing": "{n} short",
           "over": "{n} over",
           "complete": "Fully split",
+          "easier": "below dept",
           "people": "{done}/{total} people",
           "departments": "{done}/{total} depts",
           "summary": "{done}/{total} KPIs fully split",
-          "kpis": "{done}/{total} KPIs"
+          "kpis": "{done}/{total} KPIs",
+          "quarters": "{done}/{total} quarters",
+          "months": "{done}/{total} months"
+        },
+        "balance": {
+          "quarterFollows": "Follows the full year, can be changed",
+          "yearFollows": "Changes with quarter 4",
+          "monthFollows": "Follows the quarter",
+          "lineToYear": "Straight line to year end",
+          "lineToQuarter": "Straight line to quarter end",
+          "clear": "Clear the split",
+          "restore": "Back to the target in effect"
         },
         "chart": {
           "actual": "Actual",

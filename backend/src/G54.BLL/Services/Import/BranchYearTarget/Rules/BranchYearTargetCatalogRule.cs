@@ -77,13 +77,13 @@ public static class BranchYearTargetCatalogRule
             }
         }
 
-        if (TargetValueRules.IsPercent(kpi.Unit))
+        if (TargetValueRules.MaxOf(kpi.Unit) is { } max)
         {
             foreach (var (column, value) in RatioFields(data))
             {
-                if (value is decimal v && (v < 0 || TargetValueRules.IsOverPercent(kpi.Unit, v)))
+                if (value is decimal v && (v < 0 || v > max))
                 {
-                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"{v:0.##} nằm ngoài khoảng 0-100%.");
+                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"{v:0.##} nằm ngoài khoảng 0-{max:0}{(TargetValueRules.IsPercent(kpi.Unit) ? "%" : "")}.");
                 }
             }
         }

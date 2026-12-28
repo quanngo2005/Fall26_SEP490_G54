@@ -1,4 +1,5 @@
-import { Component, computed, input, linkedSignal, output } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output } from '@angular/core';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { AdjustPerson, TargetChangeRequestDetail } from '../../../core/target-change.models';
 import { ActionIconComponent } from '../../../shared/ui';
 import { AdjustGridComponent } from '../adjust/adjust-grid.component';
@@ -35,6 +36,8 @@ export interface RequestAnswer {
   ],
 })
 export class RequestDetailComponent extends ChangeText {
+  private readonly date = inject(BusinessDateService);
+
   readonly detail = input.required<TargetChangeRequestDetail>();
   readonly busy = input(false);
   readonly answered = output<RequestAnswer>();
@@ -59,7 +62,7 @@ export class RequestDetailComponent extends ChangeText {
     kind: this.request().kind,
     index: (this.period()?.index ?? 1) - 1,
     year: this.request().year,
-    clock: clockOf(this.request().year, new Date()),
+    clock: clockOf(this.request().year, this.date.today()),
   }));
   private readonly sheetText = computed<ChangeSheetText>(() => ({
     words: this.words,
@@ -133,7 +136,7 @@ export class RequestDetailComponent extends ChangeText {
       return name;
     }
     const day = this.words.detail.day
-      .replace('{day}', `${new Date().getDate()}`)
+      .replace('{day}', `${this.date.today().getDate()}`)
       .replace('{days}', `${new Date(year, Number(period.slice(1)), 0).getDate()}`);
     return `${name} · ${day}`;
   });

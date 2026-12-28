@@ -62,6 +62,9 @@
               .replace('{goal}', store.format(t.goal, unit))
               .replace('{pct}%', percent(t.pct))}}
         </p>
+        @if (error()) {
+          <p class="error" role="alert">{{error()}}</p>
+        }
         <div class="table-wrap">
           <table>
             <thead>
@@ -82,7 +85,7 @@
                       inputmode="decimal"
                       [value]="store.raw(secondaryOf(e.employeeId), unit)"
                       [attr.aria-label]="text.secondaryCol"
-                      (change)="setValue(e.employeeId, $any($event.target).value)"
+                      (change)="setValue(e.employeeId, $any($event.target))"
                     />
                   </td>
                 </tr>

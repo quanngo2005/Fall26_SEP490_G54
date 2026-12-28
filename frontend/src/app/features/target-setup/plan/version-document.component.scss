@@ -6,7 +6,7 @@
 }
 .field {
   display: grid;
-  flex: 0 1 300px;
+  flex: 0 1 var(--document-field, 300px);
   align-content: start;
   gap: 4px;
   min-width: 0;
@@ -17,7 +17,7 @@
     line-height: 34px;
   }
   &.date {
-    flex-basis: 220px;
+    flex-basis: var(--document-field, 220px);
   }
   &.file {
     flex: 0 1 460px;

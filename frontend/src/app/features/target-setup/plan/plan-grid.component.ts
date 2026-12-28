@@ -62,7 +62,7 @@ export interface GridRow {
 }
 
 export type CellTone =
-  'user' | 'sug' | 'imp' | 'changed' | 'empty' | 'na' | 'ro' | 'ok' | 'warn' | 'bad';
+  'user' | 'sug' | 'imp' | 'changed' | 'off' | 'empty' | 'na' | 'ro' | 'ok' | 'warn' | 'bad';
 
 export interface GridCell {
   /** Text shown in the cell. */
@@ -80,6 +80,10 @@ export interface GridCell {
   sub?: string;
   /** Pinned lock icon on the left edge of the cell (never shifts with number width). */
   locked?: boolean;
+  /** The number follows another one: a link icon before it. */
+  linked?: boolean;
+  /** The number before a change, before the new one. */
+  was?: string;
   /** Tooltip of the cell. */
   title?: string;
   /** Bold number (totals the rows below add up to). */
@@ -124,7 +128,7 @@ interface Cursor extends Pos {
 }
 
 /** From this width the charts fit. */
-const WIDE_SCREEN = 1660;
+export const WIDE_SCREEN = 1660;
 /** Room a change takes after the number; left out on narrow screens. */
 const DELTA_WIDTH = 36;
 /** Percent at the end of a `compare` bar; a longer one is cut there. */

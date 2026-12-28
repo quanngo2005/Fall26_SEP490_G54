@@ -69,7 +69,7 @@ public sealed record EmployeeTransferKpiDto(
     string Name,
     string Unit,
     string GroupName,
-    bool Additive,
+    string AggregationType,
     string Direction,
     IReadOnlyList<decimal> Current,
     IReadOnlyList<decimal> Achieved,

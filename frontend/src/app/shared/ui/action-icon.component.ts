@@ -71,6 +71,10 @@ const SHAPES = {
   },
   layers: { tone: VIOLET, soft: 'M12 3l9 5-9 5-9-5z', line: 'M3 12.5l9 5 9-5M3 17l9 5 9-5' },
   leave: { tone: '#c2570f', soft: 'M4 4h9v16H4z', line: 'M10 12h11M17.5 8.5L21 12l-3.5 3.5' },
+  link: {
+    tone: BLUE,
+    line: 'M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2',
+  },
   lock: { tone: SLATE, soft: 'M5 11h14v10H5z', line: 'M8 11V7a4 4 0 0 1 8 0v4' },
   more: {
     tone: SLATE,

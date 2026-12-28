@@ -13,10 +13,12 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { PlanEmployee, YearPlan } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { ActionIconComponent } from '../../../shared/ui';
-import { clockOf, isAdditive, isOver, rowsOf, Scope, SCOPES } from './progress/plan-forecast';
+import { isSplit } from './plan-engine';
+import { clockOf, isOver, rowsOf, Scope, SCOPES } from './progress/plan-forecast';
 import { ProgressBoardComponent } from './progress/progress-board.component';
 import { ProgressDetailComponent } from './progress/progress-detail.component';
 import { ProgressImpactComponent } from './progress/progress-impact.component';
@@ -57,7 +59,7 @@ export class PlanProgressComponent extends ProgressText {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly plan = input.required<YearPlan>();
-  readonly today = input<Date>(new Date());
+  readonly today = input<Date>(inject(BusinessDateService).today());
 
   protected readonly scopes = SCOPES;
   protected readonly scope = signal<Scope>(0);
@@ -129,7 +131,7 @@ export class PlanProgressComponent extends ProgressText {
   /** The employees of the department for the picked KPI, once any of them has a result. */
   protected readonly employeeShares = computed(() => {
     const row = this.row();
-    if (!row || !isAdditive(row.kpi)) {
+    if (!row || !isSplit(row.kpi)) {
       return [];
     }
     const own = (this.people() ?? []).filter(

@@ -1,4 +1,5 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { BusinessDateService } from '../../../core/business-date.service';
 import {
   AdjustKpi,
   AdjustPeriod,
@@ -12,11 +13,13 @@ import {
   ChangeScope,
   Figures,
   figuresOf,
+  leftOver,
   levelOf,
   totalOf,
 } from '../../target-setup/adjust/change-figures';
 import { isEasier, total } from '../../target-setup/adjust/outlook';
-import { distribute, isMoneyUnit } from '../../target-setup/plan/plan-engine';
+import { settled } from '../../target-setup/adjust/rounding';
+import { distribute, isMoneyUnit, isSplit } from '../../target-setup/plan/plan-engine';
 import { clockOf } from '../../target-setup/plan/progress/plan-forecast';
 
 /** Suggested money is given in whole triệu. */
@@ -28,6 +31,8 @@ const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
 /** The numbers typed for a change of the year, kept per period while the manager looks at another one. */
 @Injectable()
 export class EmployeeChangeStore {
+  private readonly date = inject(BusinessDateService);
+
   readonly data = signal<TargetAdjustment | null>(null);
   readonly kind = signal<TargetChangeKind>('MONTH');
   /** Month (0-11) for `MONTH`, quarter (0-3) otherwise. */
@@ -37,7 +42,7 @@ export class EmployeeChangeStore {
   private readonly past = signal<readonly Typed[]>([]);
 
   readonly canUndo = computed(() => this.past().length > 0);
-  readonly clock = computed(() => clockOf(this.data()?.year ?? 0, new Date()));
+  readonly clock = computed(() => clockOf(this.data()?.year ?? 0, this.date.today()));
   readonly persons = computed<ReadonlyMap<string, AdjustPerson>>(
     () => new Map((this.data()?.employees ?? []).map((e) => [e.id, e])),
   );
@@ -55,9 +60,8 @@ export class EmployeeChangeStore {
   readonly kpis = computed(() => {
     const kind = this.kind();
     return (this.data()?.kpis ?? []).filter((k) => {
-      const adds = k.aggregationType === 'SUM';
-      if (kind === 'RATIO' || !adds) {
-        return kind === 'RATIO' && !adds && k.people.some((p) => p.year !== null);
+      if (kind === 'RATIO' || !isSplit(k)) {
+        return kind === 'RATIO' && !isSplit(k) && k.people.some((p) => p.year !== null);
       }
       // a target that must stay low is never given on top
       return kind === 'MONTH'
@@ -136,11 +140,7 @@ export class EmployeeChangeStore {
 
   /** Numbers that move between people keep their sum. */
   isBalanced(kpi: AdjustKpi): boolean {
-    const lines = this.lines(kpi);
-    return (
-      this.kind() !== 'MONTH' ||
-      same(total(lines.map((l) => l.from)), total(lines.map((l) => l.to)))
-    );
+    return this.kind() !== 'MONTH' || leftOver(kpi, this.lines(kpi)) === 0;
   }
 
   figures(kpi: AdjustKpi): Figures {
@@ -206,11 +206,17 @@ export class EmployeeChangeStore {
   }
 
   cells(): TargetChangeCell[] {
-    return this.changed().flatMap((k) =>
-      this.lines(k)
-        .filter((l) => !same(l.from, l.to))
-        .map((l) => ({ kpiId: k.kpiId, employeeId: l.id, from: l.from, to: l.to })),
-    );
+    return this.changed().flatMap((k) => {
+      const lines = this.lines(k).filter((l) => !same(l.from, l.to));
+      const to = lines.map((l) => l.to);
+      const saved = this.kind() === 'MONTH' ? settled(total(lines.map((l) => l.from)), to) : to;
+      return lines.map((l, i) => ({
+        kpiId: k.kpiId,
+        employeeId: l.id,
+        from: l.from,
+        to: saved[i],
+      }));
+    });
   }
 
   private lastMonth(): number {

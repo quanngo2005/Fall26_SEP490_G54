@@ -78,9 +78,7 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
       const set = kpis.filter((k) =>
         this.store.assigned(k).some((c) => c.employeeId === e.id),
       ).length;
-      const changed = kpis.some(
-        (k) => this.store.dirty().has(k.kpiId) && this.store.cell(k, e.id) !== undefined,
-      );
+      const changed = kpis.some((k) => this.store.isChanged(k, e.id));
       return { ...e, kpis: kpis.length, set, changed };
     });
   });
@@ -109,6 +107,10 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
   }
 
   protected publish(): void {
+    // the second click of a double click comes before the button is disabled
+    if (this.busy()) {
+      return;
+    }
     this.busy.set(true);
     this.store.publish().subscribe({
       next: () => this.done(this.localization.employeePlan.review.published),
@@ -120,6 +122,9 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
     const reason = this.reason().trim();
     if (!reason) {
       this.reasonError.set(true);
+      return;
+    }
+    if (this.busy()) {
       return;
     }
     this.busy.set(true);

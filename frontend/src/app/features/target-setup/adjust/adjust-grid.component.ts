@@ -1,7 +1,16 @@
-import { Component, computed, contentChild, input, output, TemplateRef } from '@angular/core';
+import {
+  Component,
+  computed,
+  contentChild,
+  input,
+  output,
+  signal,
+  TemplateRef,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { ActionIconComponent, ActionIconName } from '../../../shared/ui';
+import { WIDE_SCREEN } from '../plan/plan-grid.component';
 import { Level } from '../plan/progress/plan-forecast';
 import { SplitState, SplitStateComponent } from './split-state.component';
 
@@ -84,6 +93,8 @@ export interface AdjustEdit {
   readonly before: string;
 }
 
+const NARROW_NAME = 230;
+
 /** KPIs that open to the people (or departments) behind them, with the numbers before and after a change. */
 @Component({
   selector: 'app-adjust-grid',
@@ -95,6 +106,7 @@ export interface AdjustEdit {
     '../plan/progress/progress-levels.scss',
     './level-pill.scss',
   ],
+  host: { '(window:resize)': 'onResize()' },
 })
 export class AdjustGridComponent extends LocalizedComponent {
   readonly caption = input.required<string>();
@@ -111,11 +123,20 @@ export class AdjustGridComponent extends LocalizedComponent {
   protected readonly actions = contentChild<TemplateRef<{ $implicit: AdjustRow }>>('actions');
   /** The people of one KPI only: nothing opens, the last row adds them up. */
   protected readonly flat = computed(() => this.rows().every((r) => r.open === undefined));
-  protected readonly width = computed(() => this.columns().reduce((sum, c) => sum + c.width, 0));
+  /** There is room for the charts, as in the plan. */
+  readonly wide = signal(window.innerWidth >= WIDE_SCREEN);
+  protected readonly shown = computed(() =>
+    this.wide()
+      ? this.columns()
+      : this.columns()
+          .filter((c) => c.id !== 'bars')
+          .map((c) => (c.id === 'name' ? { ...c, width: Math.min(c.width, NARROW_NAME) } : c)),
+  );
+  protected readonly width = computed(() => this.shown().reduce((sum, c) => sum + c.width, 0));
   /** Neighbouring columns of one group, for the first line of the heading; null when nothing is grouped. */
   protected readonly groups = computed(() => {
     const spans: { label: string; span: number; tint: AdjustColumn['tint'] }[] = [];
-    for (const c of this.columns()) {
+    for (const c of this.shown()) {
       const last = spans.at(-1);
       if (last && c.group && last.label === c.group) {
         last.span++;
@@ -125,6 +146,21 @@ export class AdjustGridComponent extends LocalizedComponent {
     }
     return spans.some((s) => s.label) ? spans : null;
   });
+
+  protected onResize(): void {
+    this.wide.set(window.innerWidth >= WIDE_SCREEN);
+  }
+
+  protected canOpen(row: AdjustRow): boolean {
+    return row.open !== null && row.open !== undefined;
+  }
+
+  /** The whole name opens a row, as in the plan; the checkbox before it does not. */
+  protected toggle(row: AdjustRow, event: Event): void {
+    if (this.canOpen(row) && !(event.target instanceof HTMLInputElement)) {
+      this.toggleRow.emit(row.id);
+    }
+  }
 
   /** Enter and the arrows go to the box above or below, Escape puts the number back: like the cells of the plan. */
   protected onKey(event: KeyboardEvent, before: string): void {

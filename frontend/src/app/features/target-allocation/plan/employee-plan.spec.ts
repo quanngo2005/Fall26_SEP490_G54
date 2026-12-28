@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeeDetail } from '../../../core/employee.models';
@@ -215,6 +215,44 @@ describe('EmployeePlanStore', () => {
     ]);
   });
 
+  it('keeps every quarter of a row typed faster than it is saved', () => {
+    const answers = [new Subject<EmployeePlan>(), new Subject<EmployeePlan>()];
+    const withQuarters = (...quarters: (number | null)[]) =>
+      plan([sumKpi([cell('e1', 40, 40, quarters)])]);
+    const shown = () => store.kpis()[0].employees[0].quarters.map((q) => q.value);
+    const type = (index: number, value: number) =>
+      store.saveQuarters([
+        {
+          kpiId: 'k1',
+          employeeId: 'e1',
+          quarters: shown().map((v, i) => (i === index ? value : v)),
+          sources: null,
+        },
+      ]);
+    store.setPlan(withQuarters(null, null, null, null));
+    api.saveQuarters.and.returnValues(...answers);
+
+    type(0, 8);
+    type(1, 10);
+
+    // the second save waits for the first and carries the first quarter along
+    expect(api.saveQuarters.calls.mostRecent().args[2][0].quarters).toEqual([8, 10, null, null]);
+    expect(answers.map((a) => a.observed)).toEqual([true, false]);
+    answers[0].next(withQuarters(8, null, null, null));
+    expect(shown()).toEqual([8, 10, null, null]);
+    expect(store.saving()).toBeTrue();
+    answers[1].next(withQuarters(8, 10, null, null));
+    expect(shown()).toEqual([8, 10, null, null]);
+    expect(store.saving()).toBeFalse();
+  });
+
+  it('puts the old number back when it was not saved', () => {
+    api.saveCells.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    store.saveCells([{ kpiId: 'k1', employeeId: 'e1', value: 5, source: 'USER' }]);
+    expect(store.kpis()[0].employees[0].year.value).toBeNull();
+    expect(store.message()?.kind).toBe('error');
+  });
+
   it('fills empty quarters in the department quarter shape and clears them again', () => {
     store.setPlan(plan([sumKpi([cell('e1', 40, 40), cell('e2', null, 60)])]));
     expect(store.fillEmptyQuarters()).toBe(4);
@@ -304,6 +342,22 @@ describe('EmployeePlanStore', () => {
     expect(total(store.splitChanges(k))).toBe(100);
   });
 
+  it('shares what is left with who has no number yet, but not with the manager or who was set to 0', () => {
+    const manager = cell('e3', null, null);
+    const k = sumKpi([cell('e1', 40, 40), cell('e2', null, 60), manager]);
+    store.setPlan(plan([k]));
+    expect(store.splitChanges(k).map((c) => [c.employeeId, c.value])).toEqual([['e2', 60]]);
+    expect(store.balanceChanges(k, 'EVEN')?.map((c) => [c.employeeId, c.value])).toEqual([
+      ['e1', 50],
+      ['e2', 50],
+    ]);
+    // these keep to who has a number
+    expect(store.balanceChanges(k, 'PROPORTIONAL')?.map((c) => c.employeeId)).toEqual(['e1']);
+
+    const none = sumKpi([cell('e1', 40, 40), cell('e2', 0, 60), manager]);
+    expect(store.balanceChanges(none, 'KEEP_OWN')).toBeNull();
+  });
+
   it('treats an empty or 0 employee as not assigned', () => {
     store.setPlan(
       plan([
@@ -322,6 +376,16 @@ describe('EmployeePlanStore', () => {
   it('needs no number for the quarters before somebody received the KPI, once the year is sent', () => {
     const kpis = [
       sumKpi([cell('e1', 90, 40, [20, 25, 25, 20]), cell('e2', 10, 0, [null, null, null, 10])]),
+    ];
+    store.setPlan(plan(kpis));
+    expect(store.quarterDone(store.kpis()[0])).toBeFalse();
+    store.setPlan(plan(kpis, { status: 'SENT' }));
+    expect(store.quarterDone(store.kpis()[0])).toBeTrue();
+  });
+
+  it('takes a level that differs by quarter as split, once the year is sent', () => {
+    const kpis = [
+      sumKpi([cell('e1', 90, 80, [80, 80, 90, 90])], { aggregationType: 'RATIO', unit: '%' }),
     ];
     store.setPlan(plan(kpis));
     expect(store.quarterDone(store.kpis()[0])).toBeFalse();
@@ -588,6 +652,8 @@ describe('EmployeePlanPageComponent', () => {
     inputs[1].value = '-3';
     inputs[1].dispatchEvent(new Event('change'));
     fixture.detectChanges();
+    expect(inputs[1].value).toBe('1.000');
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe('Giá trị không hợp lệ.');
     expect(dialog.textContent).toContain('Chỉ tiêu phụ 1.005');
 
     Array.from(dialog.querySelectorAll('button'))
@@ -793,9 +859,11 @@ describe('EmployeePlanPageComponent', () => {
       buttonWith('Gửi cho').click();
       fixture.detectChanges();
       expect(page.querySelector('.confirm-dialog')).not.toBeNull();
-      (page.querySelector('.confirm-dialog .button-primary') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      expect(api.publish).toHaveBeenCalledWith('dy1');
+      api.publish.and.returnValue(NEVER);
+      const send = page.querySelector('.confirm-dialog .button-primary') as HTMLButtonElement;
+      send.click();
+      send.click();
+      expect(api.publish).toHaveBeenCalledOnceWith('dy1');
     });
 
     it('balances an over KPI from the review and opens a KPI to fix', () => {
@@ -855,6 +923,7 @@ describe('EmployeePlanPageComponent', () => {
       const store = fixture.debugElement.injector.get(EmployeePlanStore);
       store.saveCells([{ kpiId: 'k1', employeeId: 'e1', value: 45, source: 'USER' }]);
       fixture.detectChanges();
+      expect(page.textContent?.match(/Đã sửa/g)?.length).toBe(1);
       buttonWith('Gửi lại cho nhân viên').click();
       fixture.detectChanges();
       expect(page.textContent).toContain('Nhập lý do');
@@ -970,6 +1039,10 @@ describe('EmployeePlanCardsComponent', () => {
       fixture.detectChanges();
       expect(text(at('k1', 'Đã chia'))).toBe('100');
       expect(at('k1', 'Đã chia').querySelector('[aria-label="Đã chia đủ"]')).not.toBeNull();
+
+      store.setPlan(plan([avgKpi([cell('e1', 3.5, null), cell('e2', 4, null)])]));
+      fixture.detectChanges();
+      expect(text(at('k2', 'Đã chia').querySelector('em'))).toBe('dễ hơn phòng');
     });
 
     it('does not let the manager change the number of the department', () => {
@@ -1141,6 +1214,73 @@ describe('EmployeePlanCardsComponent', () => {
         '20',
       ]);
       expect(host.querySelector('app-plan-period-chart')).not.toBeNull();
+    });
+
+    describe('of a balance', () => {
+      const department = {
+        year: 600,
+        quarters: [540, 560, 580, 600],
+        previousValue: null,
+        changedAt: null,
+      };
+      const loans = (...cells: EmployeePlanCell[]) =>
+        plan([sumKpi(cells, { aggregationType: 'BALANCE', department })]);
+      const sent = () => api.saveQuarters.calls.mostRecent().args[2].map((r) => r.quarters);
+
+      it('ends on the year of each employee', () => {
+        create(
+          loans(
+            cell('e1', 200, 40, [180, 190, 195, 200]),
+            cell('e2', 400, 60, [360, 370, 385, 410]),
+          ),
+          { step: 'quarter' },
+        );
+        openAll();
+        expect(host.querySelector('.linked')?.textContent).toContain('Tự lấy theo cả năm');
+        expect(at('k1|e1', 'Quý 4', true).querySelector('.cell-link')).not.toBeNull();
+        expect(text(at('k1|e1', 'Đã chia'))).toBe('4/4 quý');
+        expect(at('k1|e2', 'Quý 4', true).classList).toContain('tone-off');
+        expect(text(at('k1|e2', 'Đã chia').querySelector('em'))).toBe('vượt 10');
+        expect(host.querySelector('app-plan-period-chart')).toBeNull();
+      });
+
+      it('shares every quarter of the department by the years', () => {
+        create(
+          loans(
+            cell('e1', 200, 40, [null, 200, null, 200]),
+            cell('e2', 400, 60, [null, null, null, 400]),
+          ),
+          { step: 'quarter' },
+        );
+        openAll();
+        buttonWith('Gợi ý chia').click();
+        expect(sent()).toEqual([
+          [180, 200, 193, 200],
+          [360, 360, 387, 400],
+        ]);
+
+        buttonWith('Xoá').click();
+        expect(sent()).toEqual([[null, null, null, 200]]);
+      });
+
+      it('takes its last quarter along with the year, unless another number is there', () => {
+        create(
+          loans(
+            cell('e1', 200, 40, [180, 190, 195, 200]),
+            cell('e2', 400, 60, [360, 370, 385, 410]),
+          ),
+        );
+        api.saveCells.and.returnValue(NEVER);
+        store.saveCells([
+          { kpiId: 'k1', employeeId: 'e1', value: 210, source: 'USER' },
+          { kpiId: 'k1', employeeId: 'e2', value: 390, source: 'USER' },
+        ]);
+        const quarters = store.kpis()[0].employees.map((e) => e.quarters.map((q) => q.value));
+        expect(quarters).toEqual([
+          [180, 190, 195, 210],
+          [360, 370, 385, 410],
+        ]);
+      });
     });
 
     it('ticks a target of 0 that nobody needs to receive', () => {

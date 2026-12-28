@@ -56,6 +56,9 @@ public sealed class EmployeeChangeServiceTests : SentYearTests
         Assert.Contains("tháng 12/2026", told.Body, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(3, notifier.Drafts.Count(d => d.RecipientEmployeeId != branchManager.Id));
         Assert.Equal(3, await db.TargetChangeLogs.CountAsync(l => l.Basis == "REALLOCATE" && l.Period == "M12"));
+        // the employee's own page shows what became of the year; the newcomer had none
+        var years = await db.TargetChangeLogs.Where(l => l.Period == "YEAR").ToListAsync();
+        Assert.Equal([(giver.Id, 96m, 94m), (colleague.Id, 96m, 97m)], years.OrderBy(l => l.NewValue).Select(l => (l.EmployeeId!.Value, l.OldValue!.Value, l.NewValue!.Value)));
     }
 
     [Fact]
@@ -262,15 +265,29 @@ public sealed class EmployeeChangeServiceTests : SentYearTests
     }
 
     [Fact]
-    public async Task ABalance_KeepsItsPath()
+    public async Task ABalance_IsReadAtTheEndOfEachPeriod_AndIsNoRatio()
     {
         (await db.KpiDefinitions.SingleAsync(k => k.Id == documents.Id)).AggregationType = KpiAggregationType.Balance;
+        db.KpiBalanceSnapshots.AddRange(Balance(new DateOnly(2026, 9, 30), 90m), Balance(new DateOnly(2026, 10, 31), 94m), Balance(new DateOnly(2026, 11, 19), 95m));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        Assert.DoesNotContain((await scoped.GetAdjustmentAsync(department.Id, 2026, dm, Ct)).Kpis, k => k.KpiId == documents.Id);
+        var own = (await scoped.GetAdjustmentAsync(department.Id, 2026, dm, Ct)).Kpis.Single(k => k.KpiId == documents.Id).People.Single(p => p.EmployeeId == giver.Id);
+        Assert.Equal([90m, 94m, 95m, null], own.Actuals.Skip(8));
+        Assert.Equal((90m, 95m, 95m), (own.QuarterActuals[2], own.QuarterActuals[3], own.YearActual));
         await Assert.ThrowsAsync<ValidationException>(() => ChangeAsync("RATIO", "Q4", Cell(documents, giver, 98m, 99m)));
         Assert.Equal(98m, Ratio(giver, quarters[3]));
+
+        KpiBalanceSnapshot Balance(DateOnly date, decimal value) => new()
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = giver.Id,
+            KpiDefinitionId = documents.Id,
+            BusinessDate = date,
+            BalanceValue = value,
+            Revision = 1,
+            SourceReference = "test",
+        };
     }
 
     [Fact]

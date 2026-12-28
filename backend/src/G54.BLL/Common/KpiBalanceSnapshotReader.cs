@@ -1,5 +1,6 @@
 using G54.DAL;
 using G54.DAL.Entities;
+using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 
 namespace G54.BLL.Common;
@@ -38,6 +39,27 @@ public static class KpiBalanceSnapshotReader
         (await LatestRevisions(snapshots.AsNoTracking().Where(s => s.BusinessDate == closingDate && kpiIds.Contains(s.KpiDefinitionId)))
             .Select(s => new { s.EmployeeId, s.KpiDefinitionId, s.BalanceValue }).ToListAsync(ct))
         .ToDictionary(s => (s.EmployeeId, s.KpiDefinitionId), s => s.BalanceValue);
+
+    /// <summary>The balances on the given days, each with the unit the person worked in that day.</summary>
+    internal static async Task<List<UnitBalance>> WithUnitsAsync(
+        IUnitOfWork uow, IReadOnlyCollection<Guid> kpiIds, IReadOnlyCollection<DateOnly> dates, CancellationToken ct)
+    {
+        var stays = uow.Repository<EmployeeDepartmentHistory>().Query(false);
+        return await LatestRevisions(uow.Repository<KpiBalanceSnapshot>().Query(false).AsNoTracking()
+                .Where(s => kpiIds.Contains(s.KpiDefinitionId) && dates.Contains(s.BusinessDate)))
+            .Select(s => new UnitBalance(
+                s.KpiDefinitionId,
+                s.EmployeeId,
+                stays.Where(h => h.EmployeeId == s.EmployeeId && h.EffectiveFrom <= s.BusinessDate
+                        && (h.EffectiveTo == null || s.BusinessDate < h.EffectiveTo))
+                    .Select(h => (Guid?)h.DepartmentId).FirstOrDefault()
+                    ?? uow.Employees.Query(false).Where(e => e.Id == s.EmployeeId).Select(e => e.DepartmentId).First(),
+                s.BusinessDate,
+                s.BalanceValue))
+            .ToListAsync(ct);
+    }
+
+    internal sealed record UnitBalance(Guid KpiId, Guid EmployeeId, Guid Unit, DateOnly Date, decimal Value);
 
     public static async Task<(decimal? Value, string Status)> UnitBalanceAsync(
         AppDbContext db, IEnumerable<Guid> employees, IReadOnlyCollection<Guid> departments, Guid kpiId, DateOnly closingDate,

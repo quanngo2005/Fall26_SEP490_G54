@@ -13,11 +13,11 @@ import { AdjustSheetComponent } from '../adjust/adjust-sheet.component';
 import { SplitStateComponent } from '../adjust/split-state.component';
 import { PlanPeriodChartComponent } from './plan-charts.component';
 import { shares } from './plan-engine';
-import { PlanPeriodStep } from './plan-period-step';
+import { PlanPeriodStep, StepAction } from './plan-period-step';
 import { sourceTone } from './plan-rows';
 import { Scope } from './target-plan.store';
 
-/** Step 2 of the year plan: the quarters of the SUM KPIs (the others keep the year number in every quarter). */
+/** Step 2 of the year plan: the quarters of the split KPIs (the others keep the year number in every quarter). */
 @Component({
   selector: 'app-plan-quarter',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,7 +40,40 @@ export class PlanQuarterComponent extends PlanPeriodStep {
     return this.store.quartersOf(kpi, scope).some((v) => v.source === 'SUGGESTED');
   }
 
+  protected override wholeOfRow(row: GridRow): number | null {
+    return this.store.yearOf(this.kpiOf(row), this.scopeOf(row));
+  }
+
+  protected override readonly partsText = computed(
+    () => this.localization.targetPlan.split.quarters,
+  );
+
+  protected override readonly linkText = computed(() => {
+    const t = this.localization.targetPlan.balance;
+    return this.store.isVersion() ? t.yearFollows : t.quarterFollows;
+  });
+
   // ---------------------------------------------------------------- actions
+
+  protected override balanceActions(kpi: PlanKpi, match: (scope: Scope) => boolean): StepAction[] {
+    const t = this.localization.targetPlan.balance;
+    if (this.store.isVersion()) {
+      const changed = this.store.replacedScopes(kpi, match);
+      return changed.length
+        ? [
+            {
+              icon: 'close',
+              label: t.restore,
+              run: () => this.store.restoreInEffect(kpi, changed),
+            },
+          ]
+        : [];
+    }
+    return [
+      { icon: 'suggest', label: t.lineToYear, run: () => this.fill(kpi) },
+      { icon: 'delete', label: t.clear, run: () => this.store.clearBalance(kpi, match) },
+    ];
+  }
 
   protected override fill(kpi: PlanKpi): void {
     this.notifyFilled(this.store.fillEmptyQuarters(kpi));
@@ -118,7 +151,7 @@ export class PlanQuarterComponent extends PlanPeriodStep {
         key: 'year',
         label: t.col.fullYear,
         group: plan,
-        width: this.numberWidth(78),
+        width: this.numberWidth(this.store.isVersion() ? 160 : 78),
         numeric: true,
         editable: true,
       },
@@ -126,7 +159,8 @@ export class PlanQuarterComponent extends PlanPeriodStep {
         key: `plan-${i}`,
         label: quarter(i),
         group: plan,
-        width: this.numberWidth(108),
+        // room for the link icon of a balance
+        width: this.numberWidth(i === 3 && this.hasLinks() ? 128 : 108),
         numeric: true,
         editable: true,
         deltas: true,
@@ -149,11 +183,10 @@ export class PlanQuarterComponent extends PlanPeriodStep {
     const [kind, a, b] = col.key.split('-');
     switch (kind) {
       case 'year':
-        return { ...this.numberCell(year, kpi), strong: this.unitOf(row) === undefined };
+        return this.wholeCell(row, 'YEAR', 1);
       case 'given':
         return this.givenCell(
           row,
-          year,
           values.map((v) => v.value),
         );
       case 'actual':
@@ -170,18 +203,17 @@ export class PlanQuarterComponent extends PlanPeriodStep {
         const edit = !total && year !== null && this.store.isDraft() && !locked;
         const base = this.store.historyOf(kpi, scope).find((h) => h.year === this.prevYear())
           ?.actualQuarters[i];
-        return this.store.versionCell(
-          {
-            ...this.periodCell(kpi, value, base ?? null, edit),
-            strong: this.unitOf(row) === undefined,
-            locked,
-            ...(edit && value !== null ? { tone: sourceTone(values[i].source) } : {}),
-          },
-          kpi,
-          scope,
-          'QUARTER',
-          i + 1,
-        );
+        const cell: GridCell = {
+          ...this.periodCell(kpi, value, base ?? null, edit),
+          strong: this.unitOf(row) === undefined,
+          locked,
+          ...(edit && value !== null ? { tone: sourceTone(values[i].source) } : {}),
+        };
+        return this.store.isVersion()
+          ? this.store.versionCell(cell, kpi, scope, 'QUARTER', i + 1)
+          : i === 3
+            ? this.lastPeriodCell(row, cell)
+            : cell;
       }
       default:
         return this.commonCell(row, col);

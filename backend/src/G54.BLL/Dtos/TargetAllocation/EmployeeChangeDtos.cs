@@ -42,7 +42,7 @@ public sealed record EmployeeAdjustKpiDto(
 
 /// <summary>
 /// Targets (null for someone without the KPI) and VALID actuals of an employee; months and quarters that have not
-/// started have no actual. <c>Secondary</c> has the 4 quarters.
+/// started have no actual, <c>YearActual</c> is the one of the year so far. <c>Secondary</c> has the 4 quarters.
 /// </summary>
 public sealed record EmployeeAdjustNumbersDto(
     Guid EmployeeId,
@@ -51,6 +51,7 @@ public sealed record EmployeeAdjustNumbersDto(
     IReadOnlyList<decimal?> Months,
     IReadOnlyList<decimal?> Actuals,
     IReadOnlyList<decimal?> QuarterActuals,
+    decimal? YearActual,
     IReadOnlyList<decimal> Secondary);
 
 /// <summary>

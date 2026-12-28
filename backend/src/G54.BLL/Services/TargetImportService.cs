@@ -137,13 +137,15 @@ public sealed class TargetImportService(
 
     /// <summary>
     /// What people entered for a KPI: a typed branch number, quarter or month, or any department number. A row saved before sources
-    /// were kept counts as typed. The quarters of a KPI that does not add up only repeat its year number.
+    /// were kept counts as typed. The quarters of an average or ratio only repeat its year number, and so does the last one of
+    /// a balance until another number is typed there.
     /// </summary>
     private static bool HasTypedNumbers(KpiDefinition kpi, TargetAssignment branchYear, PlanTree tree) =>
         branchYear.ValueSource is null or TargetValueSources.User
         || tree.DeptYearsOf(branchYear.Id).Any(d => d.ValueSource != TargetValueSources.Empty)
-        || (kpi.AggregationType == KpiAggregationType.Sum
-            && tree.WithDescendants(tree.QuartersOf(branchYear.Id)).Any(p => p.ValueSource != TargetValueSources.Suggested));
+        || (kpi.AggregationType.IsSplit()
+            && tree.WithDescendants(tree.QuartersOf(branchYear.Id)).Any(p => p.ValueSource != TargetValueSources.Suggested
+                && !(p.ValueSource is null && kpi.AggregationType == KpiAggregationType.Balance)));
 
     private static string AuditEntityId(Guid branchId, int year) => $"{branchId}:{year}";
 

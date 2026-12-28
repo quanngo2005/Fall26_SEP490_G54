@@ -37,8 +37,12 @@ public sealed partial class TargetPlanVersionService
             }
 
             TargetValueRules.EnsureValid(kpi, cell.Value);
+            if (IsFixed(kpi, plan))
+            {
+                throw new ValidationException($"KPI {kpi.Code} có chỉ tiêu 0 cả năm: không điều chỉnh trong năm.");
+            }
 
-            var additive = kpi.AggregationType == KpiAggregationType.Sum;
+            var additive = kpi.AggregationType.IsSplit();
             var split = version.Lines.Any(l => l.KpiDefinitionId == kpi.Id && l.DepartmentId is not null);
             if (additive && split && cell.DepartmentId is null)
             {
@@ -60,7 +64,15 @@ public sealed partial class TargetPlanVersionService
 
             if (additive)
             {
-                grid.SetSum(period, cell.Value, kpi.Unit);
+                if (kpi.AggregationType == KpiAggregationType.Balance)
+                {
+                    grid.SetBalance(period, cell.Value);
+                }
+                else
+                {
+                    grid.SetSum(period, cell.Value, kpi.Unit);
+                }
+
                 if (split)
                 {
                     SumBranch(version, kpi.Id);
@@ -77,6 +89,14 @@ public sealed partial class TargetPlanVersionService
         await db.SaveChangesAsync(cancellationToken);
         return await ToDetailAsync(version, plan, cancellationToken);
     }
+
+    /// <summary>
+    /// A version cannot change a total whose quarters are a tree of their own (0 all year): its employees' months would have
+    /// to add up to the department's month by month.
+    /// </summary>
+    private static bool IsFixed(KpiDefinition kpi, PlanRows plan) =>
+        kpi.AggregationType == KpiAggregationType.Sum && plan.Rows.Any(r => r.KpiDefinitionId == kpi.Id
+            && r.SplitDimension != TargetSplitDimension.Period && r.EvaluationPeriodId != plan.YearPeriod.Id);
 
     /// <summary>The branch lines of a KPI split by department are the department totals, period by period.</summary>
     private static void SumBranch(TargetPlanVersion version, Guid kpiId)
@@ -151,6 +171,46 @@ public sealed partial class TargetPlanVersionService
             if (periods.FirstOrDefault(p => p.Type == "YEAR") is { } year && Line(year) is { } yearLine)
             {
                 yearLine.TargetValue = Quarters.Where(q => Line(q) is not null).Sum(q => Line(q)!.TargetValue);
+            }
+        }
+
+        /// <summary>
+        /// A balance: the year is its last quarter and a quarter its last month, whichever of them is typed. A quarter that
+        /// moves takes its open months along; the other quarters stay.
+        /// </summary>
+        public void SetBalance(PeriodInfo period, decimal value)
+        {
+            var number = period.Type switch { "YEAR" => 4, "QUARTER" => period.Index, _ => period.Quarter };
+            var quarter = periods.First(p => p.Type == "QUARTER" && p.Index == number);
+            var months = MonthsOf(number).OrderBy(p => p.Index).ToList();
+            if (period.Type == "MONTH" && period != months[^1])
+            {
+                Line(period)!.TargetValue = value;
+                return;
+            }
+
+            if (!quarter.Open)
+            {
+                throw new ConflictException($"Kỳ {quarter.Period.Code} đã khoá hoặc đã kết thúc.", ErrorCodes.PeriodLocked);
+            }
+
+            if (Line(quarter) is { } line)
+            {
+                var change = value - line.TargetValue;
+                foreach (var month in months.Where(m => m.Open && (period.Type != "MONTH" || m == period)))
+                {
+                    var monthLine = Line(month)!;
+                    monthLine.TargetValue = month == months[^1]
+                        ? value
+                        : Math.Max(monthLine.TargetValue + KpiSplit.PartOf(change, (month.Index - 1) % 3), 0m);
+                }
+
+                line.TargetValue = value;
+            }
+
+            if (number == 4 && periods.FirstOrDefault(p => p.Type == "YEAR") is { } year && Line(year) is { } yearLine)
+            {
+                yearLine.TargetValue = value;
             }
         }
 

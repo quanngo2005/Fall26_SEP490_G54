@@ -50,6 +50,13 @@ export function toShown(value: number | null, unit: string, money: MoneyUnit): s
   return value !== 0 && /^-?0$/.test(text) ? toInput(value, unit, money) : text;
 }
 
+/** The number behind what `toShown` shows, in the unit of the value. */
+export function shownValue(value: number, unit: string, money: MoneyUnit): number {
+  const scale = scaleOf(unit, money);
+  const f = 10 ** shownDigits(value, unit, money);
+  return (Math.round((value / scale) * f) / f) * scale;
+}
+
 /** Catalogue units written in full, by their key in `targetPlan.units`. */
 const UNIT_KEYS = {
   TK: 'accounts',
@@ -81,23 +88,41 @@ export function unitName(
   return key ? text.units[key] : unit;
 }
 
-/** Typed text to a raw value: null when empty, undefined when unreadable or negative. */
+/** Accounts, cards, customers...: things that are counted, never by halves. */
+const isCounted = (unit: string): boolean => !isMoneyUnit(unit) && !shownDigits(1, unit, 'trieu');
+
+/** What a formula gives, as a whole number where things are counted. */
+export const wholeNumber = (value: number, unit: string): number =>
+  isCounted(unit) ? Math.round(value) : value;
+
+/**
+ * Typed text to a raw value: null when empty, undefined when unreadable, negative or half a thing that is counted.
+ * "4.5" cannot be grouped thousands: it is 4,5 where decimals are shown and unreadable elsewhere, never 45.
+ */
 export function fromInput(text: string, unit: string, money: MoneyUnit): number | null | undefined {
-  const t = text.trim().replace(/\./g, '').replace(',', '.');
-  if (t === '') {
+  const typed = text.trim();
+  if (typed === '') {
     return null;
   }
-  const n = Number(t);
-  if (!Number.isFinite(n) || n < 0) {
+  const decimalPoint = /^\d*\.\d{1,2}$/.test(typed);
+  if (decimalPoint && !shownDigits(1, unit, money)) {
+    return undefined;
+  }
+  const n = Number(decimalPoint ? typed : typed.replace(/\./g, '').replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || (isCounted(unit) && !Number.isInteger(n))) {
     return undefined;
   }
   const scaled = n * scaleOf(unit, money);
   return isMoneyUnit(unit) ? Math.round(scaled) : Math.round(scaled * 1e4) / 1e4;
 }
 
-/** A KPI measured in percent cannot aim above 100, typed or imported. */
-export const isOverPercent = (value: number | null, unit: string): boolean =>
-  unit.trim() === '%' && value !== null && value > 100;
+const MAX_OF_UNIT: Readonly<Partial<Record<string, number>>> = { '%': 100, 'điểm/5': 5 };
+
+/** The highest target the unit allows when the value is above it, else null. */
+export function maxExceeded(value: number | null, unit: string): number | null {
+  const max = MAX_OF_UNIT[unit.trim()];
+  return max !== undefined && value !== null && value > max ? max : null;
+}
 
 export const isFormula = (text: string): boolean =>
   /^\s*=/.test(text) || /^\s*[+-]\s*\d+([.,]\d+)?\s*%\s*$/.test(text);

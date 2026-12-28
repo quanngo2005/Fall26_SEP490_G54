@@ -90,20 +90,23 @@ public sealed partial class TargetSetupServiceTests
 
     [Theory]
     // from 90: the 90 follows; the 95 asks more until the department passes it; the 85 was let off by the branch manager
-    [InlineData(KpiDirection.HigherBetter, 92, 92, 95, 85)]
-    [InlineData(KpiDirection.HigherBetter, 97, 97, 97, 85)]
-    [InlineData(KpiDirection.HigherBetter, 88, 88, 95, 85)]
+    [InlineData(KpiDirection.HigherBetter, 92, 92, 95, 85, false)]
+    [InlineData(KpiDirection.HigherBetter, 97, 97, 97, 85, false)]
+    [InlineData(KpiDirection.HigherBetter, 88, 88, 95, 85, false)]
     // where less is better the 95 is the one let off
-    [InlineData(KpiDirection.LowerBetter, 88, 88, 95, 85)]
-    [InlineData(KpiDirection.LowerBetter, 80, 80, 95, 80)]
-    [InlineData(KpiDirection.LowerBetter, 92, 92, 95, 85)]
+    [InlineData(KpiDirection.LowerBetter, 88, 88, 95, 85, false)]
+    [InlineData(KpiDirection.LowerBetter, 80, 80, 95, 80, false)]
+    [InlineData(KpiDirection.LowerBetter, 92, 92, 95, 85, false)]
+    // the same with every quarter and month stored as a tree of its own, from the branch down to the employee
+    [InlineData(KpiDirection.HigherBetter, 97, 97, 97, 85, true)]
+    [InlineData(KpiDirection.LowerBetter, 80, 80, 95, 80, true)]
     public async Task Revision_AnAverageOrRatio_FollowsTheDepartment_AndNobodyGetsItEasier(
-        KpiDirection direction, int level, int follower, int asked95, int asked85)
+        KpiDirection direction, int level, int follower, int asked95, int asked85, bool byPeriod)
     {
         var f = await CreateAsync();
         var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
         (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.RatioKpiId)).Direction = direction;
-        var people = await RatioPlanAsync(f, year, deptA, 90m, [90m, 95m, 85m]);
+        var people = await RatioPlanAsync(f, year, deptA, 90m, [90m, 95m, 85m], byPeriod);
         var versions = Versions(f);
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Đổi tỷ lệ"), f.UserId, CancellationToken.None);
         var edited = await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
@@ -131,6 +134,54 @@ public sealed partial class TargetSetupServiceTests
         var rows = await f.Db.TargetAssignments.Where(t => t.KpiDefinitionId == f.RatioKpiId && t.EmployeeId != null).ToListAsync();
         Assert.Equal(3 * (1 + 4 + 3), rows.Count);
         Assert.All(rows, r => Assert.Equal(expected[r.EmployeeId!.Value], r.TargetValue));
+        Assert.All(
+            await f.Db.TargetAssignments.Where(t => t.KpiDefinitionId == f.RatioKpiId && t.DepartmentId == deptA).ToListAsync(),
+            r => Assert.Equal(level, r.TargetValue));
+    }
+
+    [Fact]
+    public async Task Plan_ATotalOfZeroStoredByPeriod_IsSplit_AndStaysZeroInAVersion()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.RatioKpiId)).AggregationType = KpiAggregationType.Sum;
+        await RatioPlanAsync(f, year, deptA, 0m, [], byPeriod: true);
+
+        var summary = (await f.Service.ListYearPlansAsync(f.BranchId, f.UserId, CancellationToken.None)).Single(y => y.Year == year);
+        Assert.Equal((2, 2), (summary.KpiCount, summary.QuarterDone));
+        var kpi = (await f.Service.GetYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None)).Kpis.Single(k => k.KpiId == f.RatioKpiId);
+        Assert.All(kpi.Quarters.Concat(kpi.Departments.Single(d => d.DepartmentId == deptA).Quarters), q => Assert.Equal(0m, q.Value));
+
+        var versions = Versions(f);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Có khiếu nại"), f.UserId, CancellationToken.None);
+        var line = draft.Kpis.Single(k => k.KpiId == f.RatioKpiId);
+        Assert.All(line.Departments.Single().Quarters.Concat(line.Branch.Quarters), q => Assert.Equal((0m, 0m, false), (q.Value, q.Applied, q.Editable)));
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+            [new TargetPlanVersionCellInput(f.RatioKpiId, deptA, "QUARTER", 4, 3m)]), f.UserId, CancellationToken.None));
+        Assert.Contains("0 cả năm", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Plan_APublishedLevel_KeepsWhatEachPeriodHas()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.RatioKpiId)).AggregationType = KpiAggregationType.Ratio;
+        await RatioPlanAsync(f, year, deptA, 90m, [], byPeriod: true);
+        // 80 in the first quarter, 88 in October
+        await f.Db.TargetAssignments
+            .Where(t => t.KpiDefinitionId == f.RatioKpiId && t.EvaluationPeriod.StartDate.Year == year && t.EvaluationPeriod.PeriodType == PeriodType.Quarter && t.EvaluationPeriod.StartDate.Month == 1)
+            .ForEachAsync(t => t.TargetValue = 80m);
+        await f.Db.TargetAssignments
+            .Where(t => t.KpiDefinitionId == f.RatioKpiId && t.EvaluationPeriod.StartDate.Year == year && t.EvaluationPeriod.PeriodType == PeriodType.Month && t.EvaluationPeriod.StartDate.Month == 10)
+            .ForEachAsync(t => t.TargetValue = 88m);
+        await f.Db.SaveChangesAsync();
+        var plan = (await f.Service.GetYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None)).Kpis.Single(k => k.KpiId == f.RatioKpiId);
+        foreach (var (quarters, months) in new[] { (plan.Quarters, plan.Months), (plan.Departments.Single(d => d.DepartmentId == deptA).Quarters, plan.Departments.Single(d => d.DepartmentId == deptA).Months) })
+        {
+            Assert.Equal([80m, 90m, 90m, 90m], quarters.Select(q => q.Value));
+            Assert.Equal([80m, 80m, 80m, 90m, 90m, 90m, 90m, 90m, 90m, 88m, 90m, 90m], months.Select(m => m.Value));
+        }
     }
 
     [Fact]
@@ -181,7 +232,7 @@ public sealed partial class TargetSetupServiceTests
     /// A ratio KPI in effect at one level: branch, department (year and quarters) and one employee per item of
     /// <paramref name="levels"/>, whose fourth quarter also has its months.
     /// </summary>
-    private static async Task<List<Guid>> RatioPlanAsync(Fixture f, int year, Guid departmentId, decimal level, decimal[] levels)
+    private static async Task<List<Guid>> RatioPlanAsync(Fixture f, int year, Guid departmentId, decimal level, decimal[] levels, bool byPeriod = false)
     {
         var periods = await f.Db.EvaluationPeriods.Where(p => p.StartDate.Year == year).ToListAsync();
         var yearPeriod = periods.Single(p => p.PeriodType == PeriodType.Year);
@@ -206,24 +257,29 @@ public sealed partial class TargetSetupServiceTests
             return row;
         }
 
-        TargetAssignment Level(Guid? parent, TargetSplitDimension? split, decimal value, Guid? department, Guid? employee)
+        // the rows of an owner by period: under its own year, or (by period) under the row of the same period above it
+        Dictionary<Guid, Guid> Level(Dictionary<Guid, Guid>? above, decimal value, Guid? department, Guid? employee)
         {
-            var row = Add(parent, split, yearPeriod, value, department, employee);
+            TargetSplitDimension? org = above is null ? null : TargetSplitDimension.Org;
+            var rows = new Dictionary<Guid, Guid> { [yearPeriod.Id] = Add(above?[yearPeriod.Id], org, yearPeriod, value, department, employee).Id };
+            void Below(EvaluationPeriod period, Guid own) => rows[period.Id] = byPeriod
+                ? Add(above?[period.Id], org, period, value, department, employee).Id
+                : Add(own, TargetSplitDimension.Period, period, value, department, employee).Id;
             foreach (var quarter in quarters)
             {
-                var quarterRow = Add(row.Id, TargetSplitDimension.Period, quarter, value, department, employee);
-                if (employee is not null && quarter == quarters[3])
+                Below(quarter, rows[yearPeriod.Id]);
+                if ((byPeriod || employee is not null) && quarter == quarters[3])
                 {
                     periods.Where(p => p.PeriodType == PeriodType.Month && p.ParentPeriodId == quarter.Id).ToList()
-                        .ForEach(m => Add(quarterRow.Id, TargetSplitDimension.Period, m, value, null, employee));
+                        .ForEach(m => Below(m, rows[quarter.Id]));
                 }
             }
 
-            return row;
+            return rows;
         }
 
-        var branch = Level(null, null, level, f.BranchId, null);
-        var department = Level(branch.Id, TargetSplitDimension.Org, level, departmentId, null);
+        var branch = Level(null, level, f.BranchId, null);
+        var department = Level(branch, level, departmentId, null);
         var people = new List<Guid>();
         foreach (var value in levels)
         {
@@ -240,7 +296,7 @@ public sealed partial class TargetSetupServiceTests
                 LastSyncAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
             });
-            Level(department.Id, TargetSplitDimension.Org, value, null, id);
+            Level(department, value, null, id);
         }
 
         await f.Db.SaveChangesAsync();

@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -155,6 +156,13 @@ public sealed partial class TargetPlanVersionService(
             parentIds = level.Select(r => r.Id).ToList();
         }
 
+        if (roots.Count > 0)
+        {
+            var known = rows.Select(r => (r.KpiDefinitionId, r.DepartmentId, r.EvaluationPeriodId)).ToHashSet();
+            rows.AddRange((await PlanTree.LevelRowsAsync(uow, query, roots, ct))
+                .Where(r => known.Add((r.KpiDefinitionId, r.DepartmentId, r.EvaluationPeriodId))));
+        }
+
         return new PlanRows(yearPeriod, roots, rows, departments, branchId);
     }
 
@@ -249,6 +257,7 @@ public sealed partial class TargetPlanVersionService(
             .OrderBy(k => k.KpiGroup.Code).ThenBy(k => k.Code)
             .ToListAsync(ct);
         var withEmployees = await DepartmentsWithEmployeeTargetsAsync(plan, ct);
+        var fixedKpis = kpis.Where(k => IsFixed(k, plan)).Select(k => k.Id).ToHashSet();
 
         TargetPlanVersionValueDto Value(Guid kpiId, Guid? owner, PeriodInfo? period)
         {
@@ -258,7 +267,8 @@ public sealed partial class TargetPlanVersionService(
             }
 
             var line = version.Lines.FirstOrDefault(l => l.KpiDefinitionId == kpiId && l.DepartmentId == owner && l.EvaluationPeriodId == period.Period.Id);
-            return new TargetPlanVersionValueDto(line?.TargetValue, plan.Find(kpiId, owner, period.Period.Id)?.TargetValue, line is not null && period.Open);
+            return new TargetPlanVersionValueDto(line?.TargetValue, plan.Find(kpiId, owner, period.Period.Id)?.TargetValue,
+                line is not null && period.Open && !fixedKpis.Contains(kpiId));
         }
 
         TargetPlanVersionRowDto Row(Guid kpiId, Guid? owner) => new(
@@ -316,7 +326,7 @@ public sealed partial class TargetPlanVersionService(
 
     /// <summary>
     /// What the changes are about (<see cref="TargetPlanVersionKinds"/>). The branch is given its year, so the quarters and
-    /// months of a KPI that adds up may move without changing it; any other KPI has one level, whatever the period.
+    /// months of a KPI that is split may move without changing it; any other KPI has one level, whatever the period.
     /// </summary>
     private static string? KindOf(
         List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed, IEnumerable<KpiDefinition> kpis, Guid yearPeriodId)
@@ -326,7 +336,7 @@ public sealed partial class TargetPlanVersionService(
             return null;
         }
 
-        var additive = kpis.Where(k => k.AggregationType == KpiAggregationType.Sum).Select(k => k.Id).ToHashSet();
+        var additive = kpis.Where(k => k.AggregationType.IsSplit()).Select(k => k.Id).ToHashSet();
         var branch = changed.Where(c => c.Line.DepartmentId is null).Select(c => (c.Line.KpiDefinitionId, c.Line.EvaluationPeriodId)).ToHashSet();
         if (branch.Any(b => b.EvaluationPeriodId == yearPeriodId || !additive.Contains(b.KpiDefinitionId)))
         {

@@ -218,6 +218,7 @@ public static class BranchYearTargetTemplateWriter
             ($"NOT(ISNUMBER($K{row}))", "Lỗi: phải là số"),
             ($"$K{row}<0", "Lỗi: số âm"),
             ($"AND($C{row}=\"%\",$K{row}>100)", "Lỗi: quá 100%"),
+            ($"AND($C{row}=\"điểm/5\",$K{row}>5)", "Lỗi: quá 5 điểm"),
             ($"AND($K{row}=0,NOT({lower}))", "Lỗi: phải lớn hơn 0"),
             ($"$L{row}=\"\"", "Hợp lệ"),
             ($"ABS($L{row})>0.3", "Xem lại: chênh trên 30%"),
@@ -235,9 +236,9 @@ public static class BranchYearTargetTemplateWriter
         code.ErrorMessage = $"Chọn mã trong danh sách, xem trang {DictionarySheetName}.";
 
         var number = sheet.Range(FirstInputRow, 11, last, 11).CreateDataValidation();
-        number.Custom($"AND(ISNUMBER(K{FirstInputRow}),K{FirstInputRow}>=0,OR(C{FirstInputRow}<>\"%\",K{FirstInputRow}<=100))");
+        number.Custom($"AND(ISNUMBER(K{FirstInputRow}),K{FirstInputRow}>=0,OR(C{FirstInputRow}<>\"%\",K{FirstInputRow}<=100),OR(C{FirstInputRow}<>\"điểm/5\",K{FirstInputRow}<=5))");
         number.ErrorTitle = "Số chưa đúng";
-        number.ErrorMessage = "Nhập số không âm. KPI phần trăm nhập từ 0 đến 100, ví dụ 98.";
+        number.ErrorMessage = "Nhập số không âm. KPI phần trăm từ 0 đến 100, ví dụ 98. KPI thang 5 điểm tối đa 5.";
     }
 
     private static void Highlight(IXLRange checks)

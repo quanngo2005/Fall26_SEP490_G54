@@ -1,16 +1,24 @@
 import { computed, Directive, Signal } from '@angular/core';
+import { ActionIconName } from '../../../shared/ui';
 import { PlanKpi } from '../../../core/target-plan.models';
+import { isBalance, wholeOf } from './plan-engine';
 import { GridCell, GridChange, GridColumn, GridParse, GridRow } from './plan-grid.component';
 import { scopeRow, slotRow } from './plan-rows';
 import { BRANCH, childId, PlanStep, toScope } from './plan-step';
-import { Scope } from './target-plan.store';
+import { Scope, VersionPeriod } from './target-plan.store';
+
+export interface StepAction {
+  readonly icon: ActionIconName;
+  readonly label: string;
+  readonly run: () => void;
+}
 
 /** A row that carries the shares of a KPI. */
 const shareRow = (kpi: PlanKpi): GridRow => ({ id: `${kpi.kpiId}||share`, kind: 'note', level: 2 });
 
 /**
- * What the quarter and the month step share: the KPIs that add up, split over periods for each department, with a
- * chart under the open KPI. The numbers of a KPI with departments are their totals (read only).
+ * What the quarter and the month step share: the split KPIs, over periods for each department, with a chart under the
+ * open KPI (a balance has only its buttons). The numbers of a KPI with departments are their totals (read only).
  */
 @Directive()
 export abstract class PlanPeriodStep extends PlanStep {
@@ -23,6 +31,15 @@ export abstract class PlanPeriodStep extends PlanStep {
   protected abstract rowDone(kpi: PlanKpi, scope: Scope): boolean;
   protected abstract rowSuggested(kpi: PlanKpi, scope: Scope): boolean;
   protected abstract shareCell(row: GridRow, col: GridColumn): GridCell;
+
+  /** The number of the row its periods have to make. */
+  protected abstract wholeOfRow(row: GridRow): number | null;
+  /** "3/4 quý" */
+  protected abstract readonly partsText: Signal<string>;
+  /** What the link icon of a balance means. */
+  protected abstract readonly linkText: Signal<string>;
+  /** The buttons of an open balance, for the rows `match` picks. */
+  protected abstract balanceActions(kpi: PlanKpi, match: (scope: Scope) => boolean): StepAction[];
 
   protected abstract fill(kpi: PlanKpi): void;
   protected abstract clearCount(kpis: ReadonlySet<PlanKpi>, scope?: Scope): number;
@@ -75,6 +92,17 @@ export abstract class PlanPeriodStep extends PlanStep {
     return rows.length ? rows : [slotRow('empty')];
   });
 
+  /** The table has a balance: its link icon needs a word. */
+  protected readonly hasLinks = computed(() => this.kpisOfStep().some(isBalance));
+
+  /** Under an open row: its chart, or the buttons of a balance. */
+  private readonly detail = (kpi: PlanKpi, id: string): GridRow[] =>
+    !isBalance(kpi)
+      ? [slotRow('chart', id)]
+      : this.actionsOf(id).length
+        ? [slotRow('actions', id)]
+        : [];
+
   private kpiRows(kpi: PlanKpi): GridRow[] {
     const open = this.open().has(kpi.kpiId);
     const row: GridRow = { id: kpi.kpiId, level: 1, open };
@@ -89,8 +117,8 @@ export abstract class PlanPeriodStep extends PlanStep {
     return [
       row,
       ...departments,
-      ...(kpi.year.value ? [shareRow(kpi)] : []),
-      slotRow('chart', kpi.kpiId),
+      ...(kpi.year.value && !isBalance(kpi) ? [shareRow(kpi)] : []),
+      ...this.detail(kpi, kpi.kpiId),
     ];
   }
 
@@ -102,7 +130,7 @@ export abstract class PlanPeriodStep extends PlanStep {
         ? kpis.flatMap((k): GridRow[] => {
             const id = childId(k, department);
             const open = this.open().has(id);
-            return [{ id, level: 2, open }, ...(open ? [slotRow('chart', id)] : [])];
+            return [{ id, level: 2, open }, ...(open ? this.detail(k, id) : [])];
           })
         : []),
     ];
@@ -125,6 +153,26 @@ export abstract class PlanPeriodStep extends PlanStep {
     const scope = toScope(department);
     const count = this.clearCount(kpis, scope);
     return { count, label: this.clearLabel(count, null), run: () => this.clear(kpis, scope) };
+  }
+
+  /** The buttons under the balance `ref` (a KPI, or a KPI of a department). */
+  protected actionsOf(ref: string): StepAction[] {
+    if (!this.store.isDraft()) {
+      return [];
+    }
+    const row = { id: ref };
+    const own = this.unitOf(row);
+    // a version goes back to the numbers in effect for the whole KPI
+    const picked = own || this.store.isVersion() ? null : this.targetUnit(this.kpiOf(row).kpiId);
+    const department = own ?? picked;
+    return this.balanceActions(
+      this.kpiOf(row),
+      (scope) => department === null || scope === toScope(department),
+    ).map((action) =>
+      picked && action.icon === 'delete'
+        ? { ...action, label: `${action.label} · ${this.store.departmentName(picked)}` }
+        : action,
+    );
   }
 
   /** What the chart row `ref` (a KPI, or a KPI of a department) shows, with its buttons. */
@@ -177,27 +225,50 @@ export abstract class PlanPeriodStep extends PlanStep {
     return [this.givenColumn(), { key: 'remove', label: '', width: 28 }];
   }
 
-  /** What the periods of a row add up to; for a KPI with departments, how many of them are complete. */
-  protected givenCell(
-    row: GridRow,
-    whole: number | null,
-    parts: readonly (number | null)[],
-  ): GridCell {
+  /** The cell of the last period; the one of a balance shows how it stands to the number it makes. */
+  protected lastPeriodCell(row: GridRow, cell: GridCell): GridCell {
+    return isBalance(this.kpiOf(row)) && !this.isTotal(row)
+      ? this.linkedCell(cell, this.wholeOfRow(row), this.linkText())
+      : cell;
+  }
+
+  /** The number over the periods; in a version, after the one it replaces. */
+  protected wholeCell(row: GridRow, type: VersionPeriod, index: number): GridCell {
+    const kpi = this.kpiOf(row);
+    const was = this.store.replaced(kpi, this.scopeOf(row), type, index);
+    return {
+      ...this.numberCell(this.wholeOfRow(row), kpi),
+      strong: this.unitOf(row) === undefined || was !== null,
+      ...(was === null
+        ? {}
+        : { was: this.store.format(was, kpi.unit), linked: isBalance(kpi) && type === 'YEAR' }),
+    };
+  }
+
+  /**
+   * What the periods of a row add up to (how many a balance has); for a KPI with departments, how many of them are
+   * complete.
+   */
+  protected givenCell(row: GridRow, parts: readonly (number | null)[]): GridCell {
+    const whole = this.wholeOfRow(row);
     if (whole === null) {
       return { text: '' };
     }
     const kpi = this.kpiOf(row);
-    const sum = parts.reduce<number>((s, v) => s + (v ?? 0), 0);
+    const made = wholeOf(kpi, parts);
+    const left = made === null ? null : whole - made;
     if (!this.isTotal(row)) {
       const done = this.rowDone(kpi, this.scopeOf(row));
-      return { ...this.numberCell(sum, kpi), split: this.splitState(kpi, whole - sum, done) };
+      return isBalance(kpi)
+        ? this.partsCell(kpi, this.partsText(), parts, whole, done)
+        : { ...this.numberCell(made, kpi), split: this.splitState(kpi, left, done) };
     }
     const scopes = this.store.quarterScopes(kpi);
     const missing = scopes.filter((s) => !this.rowDone(kpi, s)).length;
     const { departments } = this.localization.targetPlan.split;
     return {
       text: this.countText(departments, scopes.length - missing, scopes.length),
-      split: this.splitState(kpi, whole - sum, !missing, missing),
+      split: this.splitState(kpi, left, !missing, missing),
     };
   }
 

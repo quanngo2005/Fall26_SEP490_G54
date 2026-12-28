@@ -12,8 +12,8 @@ import {
   GridRow,
   PlanGridComponent,
 } from './plan-grid.component';
-import { shares } from './plan-engine';
-import { PlanPeriodStep } from './plan-period-step';
+import { isBalance, shares, straightLine, wholeOf } from './plan-engine';
+import { PlanPeriodStep, StepAction } from './plan-period-step';
 import { Scope } from './target-plan.store';
 
 const MONTHS = [0, 1, 2];
@@ -25,8 +25,9 @@ const thirds = (value: number) => {
 };
 
 /**
- * Step 3 of the year plan: the 3 months of the chosen quarter. They are saved once they add up to the quarter; until
- * then the typed numbers stay on screen. Locked months keep their number.
+ * Step 3 of the year plan: the 3 months of the chosen quarter. They are saved once they make the quarter (add up to it;
+ * the last month of a balance is the quarter); until then the typed numbers stay on screen. Locked months keep their
+ * number.
  */
 @Component({
   selector: 'app-plan-month',
@@ -54,7 +55,40 @@ export class PlanMonthComponent extends PlanPeriodStep {
     return false;
   }
 
+  protected override wholeOfRow(row: GridRow): number | null {
+    return this.quarterOf(this.kpiOf(row), this.scopeOf(row), this.quarter());
+  }
+
+  protected override readonly partsText = computed(() => this.localization.targetPlan.split.months);
+
+  protected override readonly linkText = computed(
+    () => this.localization.targetPlan.balance.monthFollows,
+  );
+
+  private quarterOf(kpi: PlanKpi, scope: Scope, q: number): number | null {
+    return this.store.quartersOf(kpi, scope)[q]?.value ?? null;
+  }
+
   // ---------------------------------------------------------------- actions
+
+  protected override balanceActions(kpi: PlanKpi, match: (scope: Scope) => boolean): StepAction[] {
+    const t = this.localization.targetPlan.balance;
+    const months = this.store.monthClearCount((k, s) => k === kpi && match(s));
+    return this.store.canShape()
+      ? [
+          { icon: 'suggest', label: t.lineToQuarter, run: () => this.fill(kpi) },
+          ...(months
+            ? [
+                {
+                  icon: 'delete' as const,
+                  label: t.clear,
+                  run: () => this.store.clearMonths((k, s) => k === kpi && match(s)),
+                },
+              ]
+            : []),
+        ]
+      : [];
+  }
 
   protected override fill(kpi: PlanKpi): void {
     const n = this.store.fillEmptyMonths(kpi);
@@ -85,19 +119,32 @@ export class PlanMonthComponent extends PlanPeriodStep {
 
   // ---------------------------------------------------------------- months on screen
 
-  /** The 3 months of a quarter: the typed ones when there are some (locked months keep their number). */
+  /** Months for a quarter that has none of its own. */
+  private evenMonths(kpi: PlanKpi, scope: Scope, q: number, quarter: number): number[] {
+    return isBalance(kpi)
+      ? straightLine(this.store.openingOf(kpi, scope, q), [null, null, quarter], 1)
+      : thirds(quarter);
+  }
+
+  /**
+   * The 3 months of a quarter: the typed ones when there are some (locked months keep their number). The last month of
+   * a balance is the quarter until another number is typed.
+   */
   private monthsOf(kpi: PlanKpi, scope: Scope, q: number): (number | null)[] {
     const saved = this.store.monthsOf(kpi, scope);
     let months = MONTHS.map((m) => saved[q * 3 + m]?.value ?? null);
     if (!this.store.canShape() && months.every((v) => v === null)) {
       // published before the plan had months
-      const quarter = this.store.quartersOf(kpi, scope)[q]?.value ?? null;
-      months = quarter === null ? months : thirds(quarter);
+      const quarter = this.quarterOf(kpi, scope, q);
+      months = quarter === null ? months : this.evenMonths(kpi, scope, q, quarter);
     }
     const draft = this.store.monthDraft(kpi, scope, q);
-    return draft
+    const shown = draft
       ? months.map((v, m) => (this.store.isMonthLocked(q * 3 + m + 1) ? v : draft[m]))
       : months;
+    return isBalance(kpi)
+      ? [...shown.slice(0, 2), shown[2] ?? this.quarterOf(kpi, scope, q)]
+      : shown;
   }
 
   /** Months of a row; a KPI with departments shows their total. */
@@ -119,6 +166,10 @@ export class PlanMonthComponent extends PlanPeriodStep {
     const q = Math.floor(month / 3);
     const months = h?.targetMonths?.slice(q * 3, q * 3 + 3) ?? [];
     const quarter = h?.targetQuarters?.[q] ?? null;
+    if (isBalance(kpi)) {
+      const value = months[month % 3] ?? (month % 3 === 2 ? quarter : null);
+      return { value, estimated: false };
+    }
     return quarter === null || months.some((v) => v !== null)
       ? { value: months[month % 3] ?? null, estimated: false }
       : { value: Math.round((quarter / 3) * 100) / 100, estimated: true };
@@ -144,8 +195,10 @@ export class PlanMonthComponent extends PlanPeriodStep {
     this.store.version();
     return [0, 1, 2, 3].flatMap((q) => {
       const months = this.shownMonths(kpi, scope, q);
-      const quarter = this.store.quartersOf(kpi, scope)[q]?.value ?? null;
-      return quarter === null || months.some((v) => v !== null) ? months : thirds(quarter);
+      const quarter = this.quarterOf(kpi, scope, q);
+      return quarter === null || months.some((v) => v !== null)
+        ? months
+        : this.evenMonths(kpi, scope, q, quarter);
     });
   }
 
@@ -182,7 +235,7 @@ export class PlanMonthComponent extends PlanPeriodStep {
         key: 'quarter',
         label: t.col.quarterN.replace('{n}', `${q + 1}`),
         group: plan,
-        width: this.numberWidth(78),
+        width: this.numberWidth(this.store.isVersion() ? 160 : 78),
         numeric: true,
         editable: true,
       },
@@ -190,7 +243,8 @@ export class PlanMonthComponent extends PlanPeriodStep {
         key: `plan-${q}-${m}`,
         label: month(m),
         group: plan,
-        width: this.numberWidth(108),
+        // room for the link icon of a balance
+        width: this.numberWidth(m === 2 && this.hasLinks() ? 128 : 108),
         numeric: true,
         editable: true,
         deltas: true,
@@ -210,7 +264,7 @@ export class PlanMonthComponent extends PlanPeriodStep {
     const scope = this.scopeOf(row);
     const q = this.quarter();
     const months = this.shownMonths(kpi, scope, q);
-    const quarter = this.store.quartersOf(kpi, scope)[q]?.value ?? null;
+    const quarter = this.quarterOf(kpi, scope, q);
     const strong = this.unitOf(row) === undefined;
     const [kind, a, b] = col.key.split('-');
     switch (kind) {
@@ -229,15 +283,9 @@ export class PlanMonthComponent extends PlanPeriodStep {
           kpi,
         );
       case 'quarter':
-        return this.store.versionCell(
-          { ...this.numberCell(quarter, kpi), strong },
-          kpi,
-          scope,
-          'QUARTER',
-          q + 1,
-        );
+        return this.wholeCell(row, 'QUARTER', q + 1);
       case 'given':
-        return this.givenCell(row, quarter, months);
+        return this.givenCell(row, months);
       case 'plan': {
         const m = Number(b);
         const month = q * 3 + m + 1;
@@ -245,13 +293,14 @@ export class PlanMonthComponent extends PlanPeriodStep {
         const edit = !this.isTotal(row) && quarter !== null && this.store.isDraft() && !locked;
         const base = this.store.historyOf(kpi, scope).find((h) => h.year === this.prevYear())
           ?.actualMonths?.[month - 1];
+        const cell: GridCell = {
+          ...this.periodCell(kpi, months[m], base ?? null, edit),
+          strong,
+          locked,
+          title: locked ? t.monthStep.lockedLegend : undefined,
+        };
         return this.store.versionCell(
-          {
-            ...this.periodCell(kpi, months[m], base ?? null, edit),
-            strong,
-            locked,
-            title: locked ? t.monthStep.lockedLegend : undefined,
-          },
+          m === 2 ? this.lastPeriodCell(row, cell) : cell,
           kpi,
           scope,
           'MONTH',
@@ -289,11 +338,11 @@ export class PlanMonthComponent extends PlanPeriodStep {
     const kpi = this.kpiOf(row);
     const scope = this.scopeOf(row);
     return this.store.read(text, kpi, scope, {
-      QUY: this.store.quartersOf(kpi, scope)[this.quarter()]?.value ?? null,
+      QUY: this.quarterOf(kpi, scope, this.quarter()),
     });
   };
 
-  /** Saves the quarters whose 3 months add up (or are all cleared); the others stay typed on screen. */
+  /** Saves the quarters whose 3 months make them (or are all cleared); the others stay typed on screen. */
   protected override commit(changes: GridChange[]): void {
     const text = this.localization.targetPlan.monthStep;
     // the quarter comes from the column: an undo can reach a quarter that is not on screen
@@ -316,12 +365,16 @@ export class PlanMonthComponent extends PlanPeriodStep {
       const kpi = this.kpiOf(row);
       const scope = this.scopeOf(row);
       const locked = MONTHS.map((m) => this.store.isMonthLocked(q * 3 + m + 1));
-      const quarter = this.store.quartersOf(kpi, scope)[q]?.value ?? null;
+      const quarter = this.quarterOf(kpi, scope, q);
+      if (isBalance(kpi) && months[0] === null && months[1] === null && months[2] === quarter) {
+        // only the quarter is left in its last month
+        months[2] = null;
+      }
       const filled = quarter !== null && months.every((v) => v !== null);
       // on screen until the server has them
       this.store.setMonthDraft(kpi, scope, q, months);
       if (
-        (filled && Math.abs(sum(months) - quarter) <= 1e-6) ||
+        (filled && Math.abs(wholeOf(kpi, months)! - quarter) <= 1e-6) ||
         // a version cannot leave a month without a number: cleared months wait for new ones
         (this.store.canShape() && months.every((v, m) => locked[m] || v === null))
       ) {
@@ -335,7 +388,10 @@ export class PlanMonthComponent extends PlanPeriodStep {
       } else if (filled) {
         this.notify.emit({
           kind: 'error',
-          text: text.unsaved.replace('{total}', this.store.raw(quarter, kpi.unit)),
+          text: (isBalance(kpi) ? text.unsavedBalance : text.unsaved).replace(
+            '{total}',
+            this.store.raw(quarter, kpi.unit),
+          ),
         });
       }
     }

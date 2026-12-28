@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { BusinessDateService } from '../../../core/business-date.service';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import { AdjustKpi, TargetChangeReason } from '../../../core/target-change.models';
@@ -23,7 +24,8 @@ import {
   FilterSegment,
   PlanFiltersComponent,
 } from '../../target-setup/plan/plan-filters.component';
-import { fromInput } from '../../target-setup/plan/plan-number';
+import { isBalance } from '../../target-setup/plan/plan-engine';
+import { fromInput, maxExceeded } from '../../target-setup/plan/plan-number';
 import { ChangePeriodsComponent, PeriodCard } from './change-periods.component';
 import { EmployeeChangeStore } from './employee-change.store';
 import { SecondaryTabsComponent } from './secondary-tabs.component';
@@ -65,6 +67,7 @@ const RATIO = 'RATIO';
 })
 export class EmployeeChangePageComponent extends ChangeText implements OnInit {
   protected readonly store = inject(EmployeeChangeStore);
+  private readonly date = inject(BusinessDateService);
   private readonly api = inject(TargetChangeService);
   private readonly employeeApi = inject(EmployeeService);
   private readonly route = inject(ActivatedRoute);
@@ -118,7 +121,7 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
       .slice(first, first + MONTHS_IN_QUARTER)
       .map((m): PeriodCard => {
         const running = m.state === 'CURRENT';
-        const now = new Date();
+        const now = this.date.today();
         return {
           code: m.code,
           title: this.periodText(m.code),
@@ -226,7 +229,11 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
           code: kpi.code,
           name: kpi.name,
           open,
-          tags: tagged ? [{ text: this.words.tags.waiting, tone: 'amber' }] : [],
+          tags: [
+            ...(tagged ? [{ text: this.words.tags.waiting, tone: 'amber' as const }] : []),
+            // what moves of a balance stays moved
+            ...(isBalance(kpi) ? [{ text: this.words.tags.onwards, tone: 'teal' as const }] : []),
+          ],
         },
         waiting,
       );
@@ -392,6 +399,13 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
     this.message.set(null);
     if (value === undefined || (value ?? 0) < 0) {
       this.message.set({ kind: 'error', text: this.words.invalid });
+      event.input.value = event.before;
+      return;
+    }
+    const max = maxExceeded(value, kpi.unit);
+    if (max !== null) {
+      const { overMax } = this.localization.targetPlan.formula;
+      this.message.set({ kind: 'error', text: overMax.replace('{max}', `${max}`) });
       event.input.value = event.before;
       return;
     }

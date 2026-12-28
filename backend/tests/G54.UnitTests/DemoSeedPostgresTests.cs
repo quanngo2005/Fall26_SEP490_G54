@@ -1094,7 +1094,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^39]);
         Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^40]);
         Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^41]);
-        var migrations = allMigrations[..^38];
+        var migrations = allMigrations[..^41];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

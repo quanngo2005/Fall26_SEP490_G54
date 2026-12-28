@@ -3,6 +3,7 @@ import { DepartmentSummary } from '../../../core/department.models';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetSetup } from '../../../core/target-assignment.models';
 import { PlanDepartmentCell, PlanKpi } from '../../../core/target-plan.models';
+import { isSplit } from '../plan/plan-engine';
 
 interface PublishDepartmentRow {
   departmentId: string;
@@ -49,7 +50,7 @@ export class PublishStepComponent extends LocalizedComponent {
         );
         // averages and ratios are levels, not amounts: only the shared-out KPIs grow
         const changes = received
-          .filter((r) => r.kpi.aggregationType === 'SUM' && r.previous)
+          .filter((r) => isSplit(r.kpi) && r.previous)
           .map((r) => ((r.value - r.previous!) / r.previous!) * 100);
         return {
           departmentId: unit.id,
@@ -100,12 +101,12 @@ export class PublishStepComponent extends LocalizedComponent {
   }
 }
 
-/** The department gets a target: a number, and not 0 on a KPI that adds up (0 is a real target when lower is better). */
+/** The department gets a target: a number, and not 0 on a split KPI (0 is a real target when lower is better). */
 function receives(kpi: PlanKpi, cell: PlanDepartmentCell): boolean {
   const value = cell.year.value;
   return (
     cell.deptYearId !== null &&
     value !== null &&
-    (value !== 0 || kpi.aggregationType !== 'SUM' || kpi.direction !== 'HIGHER_BETTER')
+    (value !== 0 || !isSplit(kpi) || kpi.direction !== 'HIGHER_BETTER')
   );
 }

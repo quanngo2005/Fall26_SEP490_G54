@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.DAL.Entities;
@@ -17,21 +18,62 @@ public sealed partial class EmployeePeriodService
     /// <summary>A number that changed: <c>M1</c>..<c>M12</c>, <c>YEAR</c> for an average or ratio, <c>Qn*</c> for a secondary target.</summary>
     private sealed record NumberChange(KpiDefinition Kpi, Guid Employee, string Period, decimal Old, decimal New);
 
-    /// <summary>Adds <paramref name="delta"/> to an employee's month (0-11) of a SUM KPI.</summary>
+    /// <summary>Adds <paramref name="delta"/> to an employee's month (0-11) of a KPI that is shared out.</summary>
     private async Task ApplyAsync(Edit e, KpiDefinition kpi, Guid employee, int month, decimal delta, CancellationToken ct)
     {
         var m = e.Model;
-        var quarter = m.EmpQuarter(kpi.Id, employee, month / 3)
+        var balance = kpi.AggregationType == KpiAggregationType.Balance;
+        var quarter = (balance ? m.OwnRow(kpi.Id, employee, m.Quarters[month / 3]) : m.EmpQuarter(kpi.Id, employee, month / 3))
             ?? throw new ConflictException("Nhân viên chưa có chỉ tiêu quý này.", ErrorCodes.TargetQuartersNotReady);
+        if (balance)
+        {
+            // those of the quarters after it too: they start from this one, which is about to change
+            for (var q = month / 3; q < 4 && m.OwnRow(kpi.Id, employee, m.Months[(q * 3) + 2]) is null; q++)
+            {
+                if (m.OwnRow(kpi.Id, employee, m.Quarters[q]) is { } own)
+                {
+                    await CreateMonthsAsync(e, own, q * 3, ct);
+                }
+            }
+
+            ChangeBalance(e, kpi, employee, month, delta);
+            return;
+        }
+
         Change(e, m.Child(quarter, m.Months[month]) ?? await CreateMonthsAsync(e, quarter, month, ct), delta, month);
     }
 
-    /// <summary>A quarter without month rows gets its 3 months (split evenly, ACTIVE like the quarter) before one changes.</summary>
+    /// <summary>
+    /// A balance is the one at the end of the period: a month takes its quarter along when it is the last one, December also
+    /// the year. The teams above the employee take the same difference. The rows are looked up by period, each may hang
+    /// from the row of the same period above it.
+    /// </summary>
+    private static void ChangeBalance(Edit e, KpiDefinition kpi, Guid employee, int month, decimal delta)
+    {
+        var m = e.Model;
+        EvaluationPeriod[] periods = month == 11 ? [m.Months[month], m.Quarters[3], m.YearPeriod]
+            : month % 3 == 2 ? [m.Months[month], m.Quarters[month / 3]]
+            : [m.Months[month]];
+        var rows = m.TeamsAbove(e.DeptYear, employee).Prepend(employee)
+            .SelectMany(owner => periods.Select(p => m.OwnRow(kpi.Id, owner, p))).OfType<TargetAssignment>().ToList();
+        if (rows.Any(r => r.TargetValue + delta < 0))
+        {
+            throw NotEnough();
+        }
+
+        rows.ForEach(r => Touch(e, r, delta));
+    }
+
+    private static BusinessRuleException NotEnough() =>
+        new(ErrorCodes.TargetEmployeeQuarterSumMismatch, "Phần còn mở không đủ để giảm số này (sẽ âm).", 422);
+
+    /// <summary>A quarter without month rows gets its 3 months (as they were derived, ACTIVE like the quarter) before one changes.</summary>
     private async Task<TargetAssignment> CreateMonthsAsync(Edit e, TargetAssignment quarter, int monthIndex, CancellationToken ct)
     {
         var m = e.Model;
         var quarterIndex = monthIndex / 3;
-        var values = Split(quarter.TargetValue, [1m, 1m, 1m]);
+        var values = Enumerable.Range(quarterIndex * 3, 3)
+            .Select(j => m.Target(e.DeptYear.KpiDefinition, quarter.EmployeeId!.Value, PeriodScope.Month(j), out _) ?? 0m).ToList();
         for (var k = 0; k < 3; k++)
         {
             var period = m.Months[quarterIndex * 3 + k];
@@ -71,7 +113,7 @@ public sealed partial class EmployeePeriodService
         var m = e.Model;
         if (leaf.TargetValue + delta < 0)
         {
-            throw new BusinessRuleException(ErrorCodes.TargetEmployeeQuarterSumMismatch, "Phần còn mở không đủ để giảm số này (sẽ âm).", 422);
+            throw NotEnough();
         }
 
         Touch(e, leaf, delta);
@@ -114,13 +156,30 @@ public sealed partial class EmployeePeriodService
     }
 
     /// <summary>
+    /// What changed months did to the years people had: their own page shows the last one. A first target has nothing before it.
+    /// </summary>
+    private static IEnumerable<NumberChange> YearChanges(PeriodModel m, IReadOnlyList<NumberChange> changes)
+    {
+        foreach (var own in changes.Where(c => c.Period.StartsWith('M')).GroupBy(c => (c.Kpi, c.Employee)))
+        {
+            var (kpi, employee) = own.Key;
+            var by = own.Where(c => kpi.AggregationType != KpiAggregationType.Balance || c.Period == "M12").Sum(c => c.New - c.Old);
+            var now = m.EmpYear(kpi.Id, employee)!.TargetValue;
+            if (by != 0 && now != by)
+            {
+                yield return new NumberChange(kpi, employee, "YEAR", now - by, now);
+            }
+        }
+    }
+
+    /// <summary>
     /// Change log and reconfirmation of the numbers that changed; returns whose they are. Someone who gets the first
     /// targets of the year has nothing confirmed yet, <paramref name="leaver"/> has nothing left to confirm.
     /// </summary>
     private async Task<List<Guid>> LogAsync(
         PeriodModel m, IReadOnlyList<NumberChange> changes, string basis, Guid? leaver, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
-        await changeLog.LogAllAsync(userId, changes.Select(c => new TargetChangeLog
+        await changeLog.LogAllAsync(userId, changes.Concat(YearChanges(m, changes)).Select(c => new TargetChangeLog
         {
             Action = TargetChangeLogAction.Adjust,
             Tier = 3,

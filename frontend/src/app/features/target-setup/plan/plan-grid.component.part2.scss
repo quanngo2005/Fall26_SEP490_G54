@@ -37,6 +37,12 @@ td.tone-sug {
   color: #047857;
   font-style: italic;
 }
+/* does not make the number above it */
+td.tone-off {
+  background: #fdeee2;
+  color: #b45309;
+  font-weight: 600;
+}
 td.in-rng {
   background-image: linear-gradient(rgba(37, 99, 235, 0.08), rgba(37, 99, 235, 0.08));
 }
@@ -108,6 +114,13 @@ td.num .cell-line {
 .cell-lock {
   margin-right: auto;
   opacity: 0.7;
+}
+.cell-link {
+  --action-size: 13px;
+}
+.was {
+  color: #64748b;
+  font-weight: 400;
 }
 .delta {
   flex: none;

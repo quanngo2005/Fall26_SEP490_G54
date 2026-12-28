@@ -1,10 +1,14 @@
 /**
  * Where a KPI ends up at the end of the year or of a quarter: what is done so far plus the rest of the plan at the pace
  * of the last 3 finished months. "Pace" is a share of the plan, so a plan that is heavier in Q4 stays heavier in the
- * forecast. An average or a ratio is not added up: its remaining months take the average of the last 3.
+ * forecast. An average or a ratio is not added up: its remaining months take the average of the last 3. A balance stays
+ * at the share of its plan it has now, so it ends as far from the target as it is today.
+ * An employee keeps pace with the plan of the department (`pace`): targets that move between employees then change
+ * nobody's forecast, and the forecasts of the employees add up to the one of the department.
  */
 import { PlanDepartmentCell, PlanKpi, YearPlan } from '../../../../core/target-plan.models';
-import { pctOf, shownDigits, scaleOf } from '../plan-number';
+import { isBalance, isSplit } from '../plan-engine';
+import { pctOf, shownValue } from '../plan-number';
 
 /** 0 = the whole year, 1-4 = a quarter. */
 export type Scope = 0 | 1 | 2 | 3 | 4;
@@ -75,13 +79,13 @@ const monthsOf = (scope: Scope): readonly [number, number] =>
 export const isAdditive = (kpi: Pick<PlanKpi, 'aggregationType'>): boolean =>
   kpi.aggregationType === 'SUM';
 
-/** The 12 month targets; a quarter without months is spread over its days. */
+/** The 12 month targets; a quarter without months is spread over its days (a balance has it in each month). */
 export function monthPlan(row: Row, kpi: KpiKind, year: number): (number | null)[] {
   return Array.from({ length: MONTHS }, (_, i) => {
     const q = Math.floor(i / RECENT);
     const inQuarter = [1, 2, 3].map((n) => q * RECENT + n);
     const quarter = row.quarters[q]?.value ?? null;
-    if (!isAdditive(kpi)) {
+    if (!isSplit(kpi)) {
       return quarter ?? row.year.value;
     }
     const own = inQuarter.map(
@@ -89,6 +93,9 @@ export function monthPlan(row: Row, kpi: KpiKind, year: number): (number | null)
     );
     if (own.every((v) => v !== null)) {
       return own[i % RECENT];
+    }
+    if (isBalance(kpi)) {
+      return quarter;
     }
     const days = inQuarter.map((m) => daysIn(year, m));
     return quarter === null ? null : (quarter * days[i % RECENT]) / sum(days);
@@ -122,12 +129,8 @@ const achieved = (
 
 /** `value - target` after both are rounded to what the screen shows, so the numbers on it add up. */
 export function shownGap(value: number, target: number, unit: string): number {
-  const scale = scaleOf(unit, 'trieu');
-  const shown = (v: number) => {
-    const f = 10 ** shownDigits(v, unit, 'trieu');
-    return Math.round((v / scale) * f) / f;
-  };
-  return Math.round((shown(value) - shown(target)) * 1e4 * scale) / 1e4;
+  const shown = (v: number) => shownValue(v, unit, 'trieu');
+  return Math.round((shown(value) - shown(target)) * 1e4) / 1e4;
 }
 
 function levelOf(kpi: KpiKind, gap: number, percent: number | null): Level {
@@ -168,6 +171,7 @@ export function forecast(
   year: number,
   scope: Scope,
   clock: Clock,
+  pace?: readonly (number | null)[],
 ): Forecast {
   const [first, last] = monthsOf(scope);
   const plan = monthPlan(row, kpi, year);
@@ -181,8 +185,10 @@ export function forecast(
     !started || !actuals.some((v) => v !== null)
       ? null
       : isAdditive(kpi)
-        ? additive(plan, actuals, actual ?? 0, target, first, last, clock)
-        : level(kpi, actuals, actual, first, last, clock);
+        ? additive(pace ?? plan, actuals, actual ?? 0, target, first, last, clock)
+        : isBalance(kpi)
+          ? balance(plan, actuals, actual, last, clock)
+          : level(kpi, actuals, actual, first, last, clock);
   const months = Array.from({ length: last - first + 1 }, (_, i): MonthPoint => {
     const month = first + i;
     const state =
@@ -255,7 +261,7 @@ interface Projection {
 }
 
 function additive(
-  plan: (number | null)[],
+  plan: readonly (number | null)[],
   actuals: (number | null)[],
   actual: number,
   target: number | null,
@@ -289,6 +295,29 @@ function additive(
       const rest = rate * ahead(m) * (byPlan ? (plan[m - 1] ?? 0) : 1);
       return (m === clock.done + 1 ? (actuals[m - 1] ?? 0) : 0) + rest;
     },
+  };
+}
+
+function balance(
+  plan: readonly (number | null)[],
+  actuals: (number | null)[],
+  actual: number | null,
+  last: number,
+  clock: Clock,
+): Projection {
+  const reached = Math.min(MONTHS, clock.done + (clock.share > 0 ? 1 : 0));
+  const seen = actuals
+    .slice(0, reached)
+    .flatMap((v, i) => (v === null ? [] : [{ v, i }]))
+    .at(-1);
+  const at = (month: number): number | null => {
+    const [then, now] = [plan[month - 1], seen && plan[seen.i]];
+    return !seen ? null : now && then !== null ? (seen.v * then) / now : seen.v;
+  };
+  return {
+    value: last <= clock.done ? actual : at(last),
+    needed: null,
+    expected: (m) => (m <= reached ? actuals[m - 1] : at(m)),
   };
 }
 

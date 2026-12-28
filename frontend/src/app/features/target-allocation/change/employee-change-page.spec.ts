@@ -324,6 +324,25 @@ describe('EmployeeChangePageComponent', () => {
     expect(page.querySelector('app-change-periods .on')?.textContent).toContain('Tháng 7');
   });
 
+  it('moves a balance between employees like a total, and says that it stays moved', () => {
+    const loans = customers({
+      kpiId: 'k3',
+      code: 'KPI_LOAN_OUTSTANDING',
+      aggregationType: 'BALANCE',
+    });
+    create(adjustment({ kpis: [loans, documents()] }), undefined, '12');
+    expect(row('KPI_LOAN_OUTSTANDING')).toContain('áp dụng đến cuối năm');
+    type('An', '6');
+    type('Bình', '10');
+    // the year takes the same difference: it is its last month
+    expect(row('An')).toContain('96 → 94');
+    expect(row('Bình')).toContain('96 → 98');
+    // and it is not one of the ratios
+    click('KPI tỷ lệ');
+    expect(page.textContent).toContain('KPI_DOC');
+    expect(page.textContent).not.toContain('KPI_LOAN_OUTSTANDING');
+  });
+
   it('says so when the year cannot be loaded or has nothing left', () => {
     create(adjustment({ quarters: [], months: [] }));
     expect(page.textContent).toContain('Năm 2026 không còn kỳ nào để điều chỉnh.');

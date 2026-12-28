@@ -6,6 +6,11 @@
   [note]="summary()"
   [legend]="grid.wide() ? legend() : []"
 >
+  @if (hasLinks()) {
+    <span class="linked" tools
+      ><app-action-icon name="link" /> {{tp.balance.quarterFollows}}</span
+    >
+  }
   <app-plan-grid
     #grid
     [columns]="columns()"
@@ -91,7 +96,7 @@
             <button type="button" class="act" (click)="fillKpi(kpi)">
               <app-action-icon name="suggest" /> {{tp.splitKpi}}
             </button>
-            @if (store.isSum(kpi)) {
+            @if (step() === 'year' && isSplit(kpi)) {
               <button type="button" class="act" (click)="balance(kpi, 'EVEN')">
                 <app-action-icon name="transfer" />
                 {{t.transfer.even}}
@@ -101,15 +106,17 @@
               <app-action-icon name="delete" />
               {{target.label}}
             </button>
-            <app-plan-row-picker
-              [buttonLabel]="tp.rowPicker.addEmployee"
-              [searchPlaceholder]="tp.rowPicker.searchEmployee"
-              [allCategoriesLabel]="tp.rowPicker.allEmployeeCats"
-              [emptyLabel]="tp.rowPicker.empty"
-              [options]="addableEmployees(kpi)"
-              (pick)="addEmployees(kpi, $event)"
-            />
-            @if (store.gap(kpi)) {
+            @if (step() === 'year') {
+              <app-plan-row-picker
+                [buttonLabel]="tp.rowPicker.addEmployee"
+                [searchPlaceholder]="tp.rowPicker.searchEmployee"
+                [allCategoriesLabel]="tp.rowPicker.allEmployeeCats"
+                [emptyLabel]="tp.rowPicker.empty"
+                [options]="addableEmployees(kpi)"
+                (pick)="addEmployees(kpi, $event)"
+              />
+            }
+            @if (step() === 'year' && store.gap(kpi)) {
               <span class="actions">
                 <select #method class="method" [attr.aria-label]="t.balance.title">
                   @for (m of balanceOptions; track m) {

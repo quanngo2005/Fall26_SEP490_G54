@@ -154,6 +154,12 @@
                       @if (x.locked) {
                         <span class="cell-lock"><app-action-icon name="lock" /></span>
                       }
+                      @if (x.linked) {
+                        <app-action-icon class="cell-link" name="link" />
+                      }
+                      @if (x.was) {
+                        <span class="was">{{x.was}} →</span>
+                      }
                       <span
                         class="cell-text"
                         [class.strong]="x.strong"

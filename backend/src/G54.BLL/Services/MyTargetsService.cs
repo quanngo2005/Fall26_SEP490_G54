@@ -43,15 +43,14 @@ public sealed class MyTargetsService(
                 && t.Status == TargetAssignmentStatus.Active)
             .ToListAsync(cancellationToken);
 
-        var yearRowIds = yearRows.Select(r => r.Id).ToList();
-        var quarterRows = yearRowIds.Count == 0
-            ? []
-            : await uow.TargetAssignments.Query(false)
-                .AsNoTracking()
-                .Where(t => t.ParentAssignmentId != null && yearRowIds.Contains(t.ParentAssignmentId.Value)
-                    && t.SplitDimension == TargetSplitDimension.Period
-                    && t.Status == TargetAssignmentStatus.Active)
-                .ToListAsync(cancellationToken);
+        // a quarter hangs from the employee's year, or from the row of the same quarter above it
+        var quarterRows = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
+            .Where(t => t.EmployeeId == employee.Id
+                && t.EvaluationPeriod.PeriodType == PeriodType.Quarter
+                && t.EvaluationPeriod.StartDate >= yearPeriod.StartDate && t.EvaluationPeriod.EndDate <= yearPeriod.EndDate
+                && t.Status == TargetAssignmentStatus.Active)
+            .ToListAsync(cancellationToken);
         yearRows = EmployeeTargetRows.Together(yearRows);
         var quarterByKpi = EmployeeTargetRows.Together(quarterRows).ToLookup(q => q.KpiDefinitionId);
 
@@ -237,11 +236,11 @@ public sealed class MyTargetsService(
             ?? throw new NotFoundException("Không tìm thấy chỉ tiêu KPI của bạn cho năm này.");
 
         if (request.ProposedYear.HasValue
-            && targetAssignment.KpiDefinition.AggregationType == KpiAggregationType.Sum)
+            && targetAssignment.KpiDefinition.AggregationType.IsSplit())
         {
-            var sum = (request.ProposedQ1 ?? 0) + (request.ProposedQ2 ?? 0)
-                + (request.ProposedQ3 ?? 0) + (request.ProposedQ4 ?? 0);
-            if (sum != request.ProposedYear.Value)
+            var made = targetAssignment.KpiDefinition.AggregationType.Total(
+                new[] { request.ProposedQ1, request.ProposedQ2, request.ProposedQ3, request.ProposedQ4 }.Select(q => q ?? 0));
+            if (made != request.ProposedYear.Value)
             {
                 throw new BusinessRuleException(
                     ErrorCodes.TargetFeedbackProposedSumMismatch, statusCode: 422);
@@ -343,6 +342,16 @@ public sealed class MyTargetsService(
                 .Where(t => t.EmployeeId == employee.Id && t.EvaluationPeriodId == targetPeriod.Id && t.Status == TargetAssignmentStatus.Active)
                 .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
             .GroupBy(t => t.KpiDefinitionId).ToDictionary(g => g.Key, g => g.Sum(t => t.TargetValue));
+        // a month of a balance without a number of its own has the one its quarter ends on
+        foreach (var quarter in targetPeriod.PeriodType != PeriodType.Month ? [] : await uow.TargetAssignments.Query(false).AsNoTracking()
+            .Where(t => t.EmployeeId == employee.Id && t.Status == TargetAssignmentStatus.Active
+                && t.KpiDefinition.AggregationType == KpiAggregationType.Balance
+                && t.EvaluationPeriod.PeriodType == PeriodType.Quarter
+                && t.EvaluationPeriod.StartDate <= targetPeriod.StartDate && t.EvaluationPeriod.EndDate >= targetPeriod.EndDate)
+            .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
+        {
+            periodTargets.TryAdd(quarter.KpiDefinitionId, quarter.TargetValue);
+        }
 
         yearRows = EmployeeTargetRows.Together(yearRows);
         var rows = new List<MyTargetsProgressRowDto>();

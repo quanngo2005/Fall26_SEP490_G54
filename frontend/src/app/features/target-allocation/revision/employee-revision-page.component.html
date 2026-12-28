@@ -1,192 +1,170 @@
-@let text = localization.employeePlan.revision;
+@let t = localization.employeePlan;
+@let words = t.revision;
+@let r = store.revision();
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
     <main class="workspace-content">
+      <div class="page-toolbar">
+        <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+          <button type="button" class="crumb" (click)="go([])">{{t.list.title}}</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" class="crumb" (click)="go([year])">{{year}}</button>
+          <span aria-hidden="true">/</span>
+          @if (r) {
+            <h1 aria-current="page">{{words.title.replace('{number}', '' + r.number)}}</h1>
+          }
+          <span>{{department()?.name}}</span>
+          @if (r) {
+            <span class="draft badge" [attr.data-status]="r.status">{{words.status[r.status]}}</span>
+            @if (r.status === 'CONFIRMED') {
+              <span class="applied">{{words.progress
+                  .replace('{done}', '' + r.confirmedCount)
+                  .replace('{total}', '' + r.departmentCount)}}</span>
+            }
+          }
+        </nav>
+        @if (r && editable()) {
+          <div class="heading-row">
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="saving() || !store.ready()"
+              [attr.title]="store.ready() ? null : words.notMatched"
+              (click)="confirm()"
+            >
+              <app-action-icon name="check" />
+              {{saving()
+                  ? words.saving
+                  : r.status === 'CONFIRMED'
+                    ? words.confirmAgain
+                    : words.confirm}}
+            </button>
+          </div>
+        }
+      </div>
+
       @if (loading()) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{text.loading}}</p>
+          <p>{{words.loading}}</p>
         </div>
       } @else if (failed()) {
         <div class="state-card state-error" role="alert">
-          <p>{{text.loadFailed}}</p>
+          <p>{{words.loadFailed}}</p>
           <button type="button" class="button button-secondary" (click)="load()">
             {{localization.targetPlan.retry}}
           </button>
         </div>
-      } @else if (revision(); as r) {
-        <div class="page-toolbar">
-          <div class="page-heading">
-            <p class="breadcrumb">{{text.breadcrumb}}</p>
-            <h1>
-              {{text.title.replace('{number}', '' + r.number).replace('{year}', '' + year)}}
-            </h1>
-            <p class="subtitle">
-              {{r.name}}
-              @if (r.reason) {
-                · {{text.reason.replace('{reason}', reason(r))}}
-              }
-            </p>
+      } @else if (!r) {
+        <p class="state-card" role="status">{{words.none}}</p>
+      } @else {
+        <section class="about">
+          <span class="tile"><app-action-icon name="file" /></span>
+          <div class="why">
+            <b>{{r.name}}</b>
+            <span>{{reason(r)}}</span>
           </div>
-          <button type="button" class="button button-secondary" (click)="backToList()">
-            {{text.back}}
-          </button>
-        </div>
-
-        <p class="state" [attr.data-status]="r.status">
-          {{text.status[r.status]}} ·
-          {{text.progress
-              .replace('{done}', '' + r.confirmedCount)
-              .replace('{total}', '' + r.departmentCount)}}
-        </p>
+          @if (r.document) {
+            <app-version-document [document]="r.document" (fileOpened)="openFile(r)" />
+          }
+        </section>
         @if (message(); as m) {
           <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
         }
-
-        @if (r.document) {
-          <section class="card">
-            <h2>{{localization.targetPlan.version.document.title}}</h2>
-            <app-version-document [document]="r.document" (fileOpened)="openFile(r)" />
-          </section>
-        }
-
-        @if (r.changes.length > 0) {
-          <section class="card">
-            <h2>{{text.changesTitle}}</h2>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">{{text.colKpi}}</th>
-                    <th scope="col">{{text.colPeriod}}</th>
-                    <th scope="col" class="num">{{text.colOld}}</th>
-                    <th scope="col" class="num">{{text.colNew}}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (c of r.changes; track c.kpiId + c.periodCode) {
-                    <tr>
-                      <td>{{c.kpiCode}}</td>
-                      <td>{{period(c.periodCode)}}</td>
-                      <td class="num">{{format(c.oldValue, c.unit)}}</td>
-                      <td class="num">
-                        <b>{{format(c.newValue, c.unit)}}</b>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </section>
-        }
-
-        @if (r.status !== 'APPLIED') {
-          @for (k of r.kpis; track k.kpiId) {
-            @let kt = totals()[k.kpiId];
-            <section class="card">
-              <div class="card-head">
-                <h2>{{k.code}} · {{k.name}}</h2>
-                <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
-                <button type="button" class="button button-secondary" (click)="suggest(k)">
-                  <app-action-icon name="suggest" />
-                  {{adds(k) ? text.suggest : text.suggestLevel}}
-                </button>
-              </div>
-              @for (q of k.quarters; track q.periodId; let i = $index) {
-                <h3>
-                  {{text.quarterHead
-                      .replace('{code}', period(q.code))
-                      .replace('{old}', format(q.oldValue, k.unit))
-                      .replace('{new}', format(q.newValue, k.unit))}}
-                </h3>
-                <div class="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">{{text.colEmployee}}</th>
-                        <th scope="col" class="num">{{text.colCurrent}}</th>
-                        <th scope="col" class="num">{{text.colAchieved}}</th>
-                        <th scope="col" class="num">{{text.colPct}}</th>
-                        <th scope="col" class="num">{{text.colNew}}</th>
-                        <th scope="col" class="num">{{text.colRemaining}}</th>
-                        <th scope="col" class="num">{{text.colNewPct}}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (e of k.employees; track e.employeeId) {
-                        @let v = value(k.kpiId, e.employeeId, i);
-                        <tr>
-                          <th scope="row">{{e.code}} · {{e.name}}</th>
-                          <td class="num">{{format(e.current[i], k.unit)}}</td>
-                          <td class="num">{{format(e.achieved[i], k.unit)}}</td>
-                          <td class="num">{{percent(k, e.achieved[i], e.current[i])}}</td>
-                          <td class="num">
-                            <input
-                              class="input"
-                              inputmode="decimal"
-                              [value]="raw(v, k.unit)"
-                              [attr.aria-label]="e.name + ' ' + period(q.code)"
-                              (change)="setValue(k, e.employeeId, i, $any($event.target))"
-                            />
-                          </td>
-                          <td class="num">
-                            {{adds(k) ? format(missing(k, e.achieved[i], v), k.unit) : '—'}}
-                          </td>
-                          <td class="num">{{percent(k, e.achieved[i], v)}}</td>
-                        </tr>
-                      }
-                    </tbody>
-                    <tfoot>
-                      <tr [attr.data-ok]="kt[i].ok">
-                        <th scope="row">{{adds(k) ? text.total : text.level}}</th>
-                        <td class="num">{{format(q.oldValue, k.unit)}}</td>
-                        <td colspan="2"></td>
-                        <td class="num">
-                          {{kt[i].ok ? format(kt[i].sum, k.unit) : raw(kt[i].sum, k.unit)}}
-                        </td>
-                        <td colspan="2">
-                          @if (adds(k)) {
-                            {{kt[i].ok
-                                ? '✓ ' + text.matched
-                                : '✗ ' + text.mustEqual.replace('{value}', raw(q.newValue, k.unit))}}
-                          } @else {
-                            {{kt[i].ok ? '✓ ' + text.levelMet : '✗ ' + levelText(k)}}
-                          }
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              }
-            </section>
-          } @empty {
-            <p class="muted">{{text.noSplit}}</p>
+        <div class="toolbar">
+          <app-plan-filters
+            [placeholder]="localization.targetChange.search"
+            [segments]="segments()"
+            [groups]="groups()"
+            [units]="units()"
+            [unitLabel]="t.col.employee"
+            [result]="result()"
+            [(query)]="query"
+            [status]="filter()"
+            (statusChange)="filter.set($any($event))"
+            [(group)]="group"
+            [(unit)]="unit"
+          />
+          @if (editable() && r.kpis.length) {
+            <span class="end">
+              <button type="button" class="tb" (click)="suggestAll()">
+                <app-action-icon name="suggest" />
+                {{localization.targetChange.suggest}}
+              </button>
+              <button
+                type="button"
+                class="tb is-icon"
+                [disabled]="!store.canUndo()"
+                [attr.aria-label]="localization.targetPlan.undo"
+                [attr.title]="localization.targetPlan.undo"
+                (click)="store.undo()"
+              >
+                <app-action-icon name="undo" />
+              </button>
+            </span>
           }
-
-          <div class="actions">
-            @if (!allMatched()) {
-              <span class="muted">{{text.notMatched}}</span>
-            }
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="saving() || !allMatched()"
-              (click)="confirm()"
-            >
-              <app-action-icon name="check" />
-              {{saving() ? text.saving : r.status === 'CONFIRMED' ? text.confirmAgain : text.confirm}}
-            </button>
-          </div>
-        }
-      } @else {
-        <div class="state-card" role="status">
-          <p>{{text.none}}</p>
-          <button type="button" class="button button-secondary" (click)="backToList()">
-            {{text.back}}
-          </button>
         </div>
+        <app-adjust-sheet
+          icon="kpi"
+          [heading]="words.changesTitle"
+          [note]="r.kpis.length ? summary() : words.noSplit"
+          [legend]="sheet().legend()"
+        >
+          @if (quarters().length > 1) {
+            <div
+              tools
+              class="segments"
+              role="radiogroup"
+              [attr.aria-label]="localization.targetPlan.monthStep.quarterAria"
+            >
+              @for (q of quarters(); track q.n) {
+                <button
+                  type="button"
+                  role="radio"
+                  [class.on]="q.n === quarter()"
+                  [attr.aria-checked]="q.n === quarter()"
+                  (click)="pick(q.n)"
+                >
+                  {{q.label}}
+                  @if (q.open) {
+                    <span class="n open">{{q.open}}</span>
+                  }
+                </button>
+              }
+            </div>
+          }
+          <app-adjust-grid
+            [caption]="words.changesTitle"
+            [columns]="sheet().columns()"
+            [rows]="rows()"
+            (toggleRow)="toggle($event)"
+            (edit)="edit($event)"
+          >
+            <ng-template #actions let-row>
+              @if (kpiOf(row.id); as kpi) {
+                <button type="button" class="act" (click)="store.suggest([kpi], quarter())">
+                  <app-action-icon name="suggest" />
+                  {{localization.targetChange.suggest}}
+                </button>
+                @if (isSplit(kpi)) {
+                  <button type="button" class="act" (click)="store.even(kpi, quarter())">
+                    <app-action-icon name="transfer" />
+                    {{localization.targetChange.even}}
+                  </button>
+                }
+                <button type="button" class="act" (click)="store.clear(kpi, quarter())">
+                  <app-action-icon name="delete" />
+                  {{localization.targetPlan.balance.clear}}
+                </button>
+              }
+            </ng-template>
+          </app-adjust-grid>
+          @if (!rows().length) {
+            <p class="none">{{localization.targetChange.empty}}</p>
+          }
+        </app-adjust-sheet>
       }
     </main>
   </div>

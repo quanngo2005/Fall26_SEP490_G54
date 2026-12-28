@@ -433,7 +433,10 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
   }
 
   private nameOf(e: EmployeeTransferPerson): string {
-    return e.reasons.includes('REASSIGN') ? e.name : `${e.name} ${this.labels.left}`;
+    const { left, moved } = this.labels;
+    return e.reasons.includes('REASSIGN')
+      ? e.name
+      : `${e.name} ${e.reasons.includes('LEAVING') ? left : moved}`;
   }
 
   private monthText(month: number): string {

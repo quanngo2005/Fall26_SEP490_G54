@@ -28,6 +28,9 @@ public sealed partial class EmployeePlanService(
 
     private static bool IsAdditive(KpiDefinition kpi) => kpi.AggregationType == KpiAggregationType.Sum;
 
+    private static KpiAggregationType AggregationOf(EmployeePlanKpiDto kpi) =>
+        EnumApiFormat.ParseRequiredEnum<KpiAggregationType>(kpi.AggregationType, nameof(kpi.AggregationType));
+
     private static List<int> HistoryYears(int year) => Enumerable.Range(year - HistoryDepth, HistoryDepth).ToList();
 
     // ---------------------------------------------------------------- read
@@ -96,13 +99,13 @@ public sealed partial class EmployeePlanService(
 
     /// <summary>
     /// Employees with a number are the ones assigned the KPI (empty, or 0 on a SUM KPI, means not assigned). The year is
-    /// done when someone is assigned and, for a SUM KPI, the assigned numbers add up to the department year; for another
+    /// done when someone is assigned and, for a split KPI, the assigned numbers add up to the department year; for another
     /// KPI, nobody has it easier than the department before the branch manager approved that.
     /// </summary>
     internal static bool YearDone(EmployeePlanKpiDto kpi)
     {
         var assigned = Assigned(kpi).ToList();
-        if (kpi.AggregationType != KpiAggregationType.Sum.ToEnumString())
+        if (!AggregationOf(kpi).IsSplit())
         {
             return assigned.Count > 0
                 && (kpi.Status == "ACTIVE" || !assigned.Any(e => TargetValueRules.IsEasier(
@@ -125,25 +128,27 @@ public sealed partial class EmployeePlanService(
             return false;
         }
 
-        if (kpi.AggregationType != KpiAggregationType.Sum.ToEnumString())
+        var aggregation = AggregationOf(kpi);
+        if (!aggregation.IsSplit())
         {
-            return assigned.All(e => e.Quarters.All(q => q.Value == e.Year.Value));
+            // a level that was sent may differ by quarter: changed from a later one
+            return kpi.Status == "ACTIVE" || assigned.All(e => e.Quarters.All(q => q.Value == e.Year.Value));
         }
 
-        return assigned.All(e => e.Quarters.Sum(q => q.Value ?? 0m) == e.Year.Value);
+        return assigned.All(e => aggregation.Total(e.Quarters.Select(q => q.Value ?? 0m)) == e.Year.Value);
     }
 
-    // 0 means "not assigned" only on an additive KPI where more is better; on a lower-is-better KPI 0 is a real target
+    // 0 means "not assigned" only on a split KPI where more is better; on a lower-is-better KPI 0 is a real target
     private static IEnumerable<EmployeePlanCellDto> Assigned(EmployeePlanKpiDto kpi) =>
         kpi.Employees.Where(e => e.Year.Value is not null
             && (e.Year.Value != 0
-                || kpi.AggregationType != KpiAggregationType.Sum.ToEnumString()
+                || !AggregationOf(kpi).IsSplit()
                 || kpi.Direction != KpiDirection.HigherBetter.ToEnumString()));
 
-    /// <summary>The BM changed the department number after publishing and the SUM employee total no longer equals it.</summary>
+    /// <summary>The BM changed the department number after publishing and the employee total of a split KPI no longer equals it.</summary>
     internal static bool DepartmentChanged(EmployeePlanKpiDto kpi) =>
         kpi.Department.PreviousValue is not null
-        && kpi.AggregationType == KpiAggregationType.Sum.ToEnumString()
+        && AggregationOf(kpi).IsSplit()
         && kpi.Employees.Any(e => e.Year.Value is not null)
         && kpi.Employees.Sum(e => e.Year.Value ?? 0m) != kpi.Department.Year;
 
@@ -176,7 +181,7 @@ public sealed partial class EmployeePlanService(
         foreach (var deptYear in data.DeptYears)
         {
             var kpi = deptYear.KpiDefinition;
-            var additive = IsAdditive(kpi);
+            var additive = kpi.AggregationType.IsSplit();
             var deptQuarters = data.QuarterPeriods
                 .Select(q => additive ? data.QuarterOf(deptYear.Id, q.Id)?.TargetValue ?? 0m : deptYear.TargetValue)
                 .ToList();
@@ -269,7 +274,18 @@ public sealed partial class EmployeePlanService(
                 empYear.TargetValue = cell.Value.Value;
                 empYear.ValueSource = NormalizeSource(cell.Source);
                 empYear.UpdatedAt = now;
-                if (!IsAdditive(kpi))
+                if (kpi.AggregationType == KpiAggregationType.Balance)
+                {
+                    // the last quarter of a balance is the year: it follows, unless another number was typed there
+                    var last = data.QuarterPeriods[^1];
+                    var quarters = data.QuarterPeriods.Select(q => data.QuarterOf(empYear.Id, q.Id)?.TargetValue).ToList();
+                    if (last.Status == PeriodStatus.Open && (quarters[^1] is null || quarters[^1] == oldValue))
+                    {
+                        quarters[^1] = empYear.TargetValue;
+                        await UpsertQuartersAsync(data, empYear, quarters, [], now, ct);
+                    }
+                }
+                else if (!IsAdditive(kpi))
                 {
                     // an average / ratio KPI keeps the year value in every quarter (BR-24)
                     await UpsertQuartersAsync(data, empYear, data.QuarterPeriods.Select(_ => (decimal?)empYear.TargetValue).ToList(), [], now, ct);
@@ -309,7 +325,7 @@ public sealed partial class EmployeePlanService(
         foreach (var input in request.Rows)
         {
             var deptYear = EditableDeptYear(data, input.KpiId, request.Year);
-            if (!IsAdditive(deptYear.KpiDefinition))
+            if (!deptYear.KpiDefinition.AggregationType.IsSplit())
             {
                 throw new ValidationException($"KPI {deptYear.KpiDefinition.Code} không cộng dồn: mỗi quý bằng số năm, không chia.");
             }

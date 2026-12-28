@@ -123,6 +123,23 @@ public sealed partial class EmployeePeriodService
             return null;
         }
 
+        /// <summary>The sent row of an employee or team for a period, whichever row it hangs from.</summary>
+        public TargetAssignment? OwnRow(Guid kpiId, Guid owner, EvaluationPeriod period) => ownRows.GetValueOrDefault((kpiId, owner, period.Id));
+
+        /// <summary>The teams between the employee and the department.</summary>
+        public List<Guid> TeamsAbove(TargetAssignment deptYear, Guid employee)
+        {
+            var teams = new List<Guid>();
+            for (var row = EmpYear(deptYear.KpiDefinitionId, employee) is { } year ? Parent(year) : null;
+                row is not null && row.Id != deptYear.Id;
+                row = Parent(row))
+            {
+                teams.Add(row.DepartmentId!.Value);
+            }
+
+            return teams;
+        }
+
         /// <summary>The year row of a team under the department's KPI, when the department split it by team.</summary>
         public TargetAssignment? TeamYear(TargetAssignment deptYear, Guid departmentId) =>
             byId.Values.FirstOrDefault(r => r.EmployeeId is null && r.DepartmentId == departmentId
@@ -138,7 +155,10 @@ public sealed partial class EmployeePeriodService
         public IEnumerable<TargetAssignment> OpenRows(Guid kpiId, Guid employee) =>
             Quarters.Concat(Months).Where(IsOpen).Select(p => ownRows.GetValueOrDefault((kpiId, employee, p.Id))).OfType<TargetAssignment>();
 
-        /// <summary>The employee's number for a period; a month without a row is its quarter split evenly (derived).</summary>
+        /// <summary>
+        /// The employee's number for a period; a month without a row is derived from its quarter: split evenly, or for a balance on
+        /// the straight line from the quarter before.
+        /// </summary>
         public decimal? Target(KpiDefinition kpi, Guid employee, PeriodScope scope, out bool derived)
         {
             derived = false;
@@ -160,9 +180,14 @@ public sealed partial class EmployeePeriodService
                     }
 
                     derived = true;
-                    return kpi.AggregationType == KpiAggregationType.Sum
-                        ? Split(quarter.TargetValue, [1m, 1m, 1m])[scope.Index % 3]
-                        : quarter.TargetValue;
+                    return kpi.AggregationType switch
+                    {
+                        KpiAggregationType.Sum => Split(quarter.TargetValue, [1m, 1m, 1m])[scope.Index % 3],
+                        KpiAggregationType.Balance => KpiSplit.MonthPath(
+                            (scope.Index < 3 ? null : EmpQuarter(kpi.Id, employee, (scope.Index / 3) - 1)?.TargetValue) ?? quarter.TargetValue,
+                            quarter.TargetValue)[scope.Index % 3],
+                        _ => quarter.TargetValue,
+                    };
             }
         }
 
@@ -235,7 +260,7 @@ public sealed partial class EmployeePeriodService
         public decimal? DepartmentTarget(TargetAssignment deptYear, PeriodScope scope) => scope.Kind switch
         {
             PeriodKind.Year => deptYear.TargetValue,
-            PeriodKind.Quarter => Child(deptYear, Quarters[scope.Index])?.TargetValue,
+            PeriodKind.Quarter => (Child(deptYear, Quarters[scope.Index]) ?? OwnRow(deptYear.KpiDefinitionId, Department.Id, Quarters[scope.Index]))?.TargetValue,
             _ => null,
         };
 

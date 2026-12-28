@@ -1,4 +1,6 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -20,18 +22,20 @@ public sealed partial class TargetSetupService
             return new YearPlanEmployeesDto(year, []);
         }
 
-        // only numbers that add up can be shared out over employees
-        var kpiIds = await uow.TargetAssignments.Query(false)
+        // only numbers that are shared out have a part for each employee
+        var kpis = await uow.TargetAssignments.Query(false)
             .AsNoTracking()
             .Where(t => t.DepartmentId == branchId
                 && t.EvaluationPeriodId == yearPeriod.Id
                 && t.ParentAssignmentId == null
                 && t.SplitDimension == null
                 && t.Status == TargetAssignmentStatus.Active
-                && t.KpiDefinition.AggregationType == KpiAggregationType.Sum)
-            .Select(t => t.KpiDefinitionId)
+                && (t.KpiDefinition.AggregationType == KpiAggregationType.Sum || t.KpiDefinition.AggregationType == KpiAggregationType.Balance))
+            .Select(t => new { t.KpiDefinitionId, t.KpiDefinition.AggregationType })
             .Distinct()
             .ToListAsync(cancellationToken);
+        var kpiIds = kpis.Select(k => k.KpiDefinitionId).ToList();
+        var balances = kpis.Where(k => k.AggregationType == KpiAggregationType.Balance).Select(k => k.KpiDefinitionId).ToList();
         var departments = await LoadPlanDepartmentsAsync(branchId, cancellationToken);
         if (kpiIds.Count == 0 || departments.Count == 0)
         {
@@ -42,6 +46,7 @@ public sealed partial class TargetSetupService
         var rows = new Dictionary<(Guid Kpi, Guid Department, Guid Employee), EmployeeNumbers>();
         await AddEmployeeTargetsAsync(rows, owners, kpiIds, yearPeriod, cancellationToken);
         await AddEmployeeActualsAsync(rows, owners, kpiIds, yearPeriod, cancellationToken);
+        await AddEmployeeBalancesAsync(rows, owners, balances, yearPeriod, cancellationToken);
 
         var employeeIds = rows.Keys.Select(k => k.Employee).Distinct().ToList();
         var employees = await uow.Employees.Query(false)
@@ -134,6 +139,60 @@ public sealed partial class TargetSetupService
         {
             var numbers = quarterOwners[month.Parent];
             numbers.TargetMonths[month.Month - 1] = (numbers.TargetMonths[month.Month - 1] ?? 0m) + month.TargetValue;
+        }
+    }
+
+    /// <summary>
+    /// The balances an employee has at the end of each month (yesterday's in the running one), and the quarters and months of
+    /// their target that hang from the row of the same period above them.
+    /// </summary>
+    private async Task AddEmployeeBalancesAsync(
+        Dictionary<(Guid Kpi, Guid Department, Guid Employee), EmployeeNumbers> rows,
+        Dictionary<Guid, Guid> owners, List<Guid> kpiIds, EvaluationPeriod yearPeriod, CancellationToken ct)
+    {
+        if (kpiIds.Count == 0)
+        {
+            return;
+        }
+
+        var ownerIds = owners.Keys.ToList();
+        var levels = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
+            .Where(t => kpiIds.Contains(t.KpiDefinitionId) && t.EmployeeId != null && t.Status == TargetAssignmentStatus.Active
+                && t.SplitDimension == TargetSplitDimension.Org
+                && t.EvaluationPeriod.StartDate >= yearPeriod.StartDate && t.EvaluationPeriod.EndDate <= yearPeriod.EndDate
+                && (t.EvaluationPeriod.PeriodType == PeriodType.Quarter || t.EvaluationPeriod.PeriodType == PeriodType.Month)
+                && t.ParentAssignment!.DepartmentId != null && ownerIds.Contains(t.ParentAssignment.DepartmentId.Value))
+            .Select(t => new
+            {
+                t.KpiDefinitionId,
+                Owner = t.ParentAssignment!.DepartmentId!.Value,
+                Employee = t.EmployeeId!.Value,
+                t.EvaluationPeriod.PeriodType,
+                t.EvaluationPeriod.StartDate.Month,
+                t.TargetValue,
+            })
+            .ToListAsync(ct);
+        foreach (var level in levels)
+        {
+            var numbers = NumbersOf(rows, (level.KpiDefinitionId, owners[level.Owner], level.Employee));
+            if (level.PeriodType == PeriodType.Quarter)
+            {
+                numbers.TargetQuarters[(level.Month - 1) / 3] = level.TargetValue;
+            }
+            else
+            {
+                numbers.TargetMonths[level.Month - 1] = level.TargetValue;
+            }
+        }
+
+        var today = clock.GetBusinessToday();
+        var dates = Enumerable.Range(0, 12).Select(yearPeriod.StartDate.AddMonths).Where(d => d <= today)
+            .Select(d => KpiBalanceSnapshotReader.ClosingDate(d.AddMonths(1).AddDays(-1), today)).Distinct().ToList();
+        foreach (var row in (await KpiBalanceSnapshotReader.WithUnitsAsync(uow, kpiIds, dates, ct))
+            .Where(r => owners.ContainsKey(r.Unit) && r.Date >= yearPeriod.StartDate))
+        {
+            NumbersOf(rows, (row.KpiId, owners[row.Unit], row.EmployeeId)).ActualMonths[row.Date.Month - 1] = row.Value;
         }
     }
 

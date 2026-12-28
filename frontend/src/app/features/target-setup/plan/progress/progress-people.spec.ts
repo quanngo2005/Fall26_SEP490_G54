@@ -27,7 +27,16 @@ const kpi = {
   unit: 'thẻ',
   aggregationType: 'SUM',
   direction: 'HIGHER_BETTER',
-} as PlanKpi;
+  // the plan of the first department
+  departments: [
+    {
+      departmentId: 'd1',
+      year: { value: 240, source: null },
+      quarters: [60, 60, 60, 60].map((value) => ({ value, source: null })),
+      months: Array.from({ length: 12 }, () => ({ value: 20, source: null })),
+    },
+  ],
+} as unknown as PlanKpi;
 const plan = {
   year: 2026,
   kpis: [kpi],
@@ -45,6 +54,36 @@ describe('people behind the plan', () => {
     expect([an.forecast.actual, an.forecast.value, an.forecast.speed]).toEqual([72, 96, 8]);
     expect([binh.forecast.actual, binh.forecast.value, binh.forecast.percent]).toEqual([0, 0, 0]);
     expect(people([employee('An', 8)], 0, { done: 0, share: 0 })[0].forecast.value).toBeNull();
+  });
+
+  it('forecasts by the plan of the department, so an own target makes no difference', () => {
+    const less = employee('An', 8, {
+      target: 60,
+      targetQuarters: [15, 15, 15, 15],
+      targetMonths: months(12, 5),
+    });
+    const [an] = people([less]);
+    expect([an.forecast.value, an.forecast.percent]).toEqual([96, 160]);
+  });
+
+  it('takes the last balance of each employee, and no 0 where none was read', () => {
+    const loans = { ...plan, kpis: [{ ...kpi, aggregationType: 'BALANCE' }] } as YearPlan;
+    const own = {
+      target: 100,
+      targetQuarters: months(4, 100).slice(0, 4),
+      targetMonths: months(12, 100),
+    };
+    const [an, binh] = peopleOf(
+      loans,
+      [
+        employee('An', 80, { ...own, actualMonths: [70, 75, 80, ...months(9, null)] }),
+        employee('Bình', null, own),
+      ],
+      0,
+      END_OF_SEPTEMBER,
+    );
+    expect([an.forecast.actual, an.forecast.value]).toEqual([80, 80]);
+    expect([binh.forecast.actual, binh.forecast.value]).toEqual([null, null]);
   });
 
   it('leaves out a KPI that is not in the plan', () => {

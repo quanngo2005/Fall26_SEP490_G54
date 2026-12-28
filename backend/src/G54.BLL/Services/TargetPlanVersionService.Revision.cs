@@ -30,23 +30,29 @@ public sealed partial class TargetPlanVersionService
         List<RevisionEmployee> Teams,
         Dictionary<Guid, PeriodInfo> Periods)
     {
-        public bool Additive => Kpi.AggregationType == KpiAggregationType.Sum;
+        /// <summary>The employees add up to the department.</summary>
+        public bool Additive => Kpi.AggregationType.IsSplit();
+
+        private bool IsBalance => Kpi.AggregationType == KpiAggregationType.Balance;
+
+        /// <summary>The year of an owner once its quarters changed: their total, or the last quarter of a balance.</summary>
+        public decimal YearOf(RevisionEmployee owner) => IsBalance
+            ? owner.Quarters.FirstOrDefault(q => Periods[q.Key].Index == 4).Value?.TargetValue ?? owner.Year.TargetValue
+            : owner.Quarters.Values.Sum(q => q.TargetValue);
 
         /// <summary>The number an owner has in the quarter: a level counts for the whole year unless the quarter has its own.</summary>
         public decimal CurrentOf(RevisionEmployee owner, Guid quarterPeriodId) =>
             owner.Quarters.GetValueOrDefault(quarterPeriodId)?.TargetValue ?? (Additive ? 0m : owner.Year.TargetValue);
 
         /// <summary>What an owner keeps in the quarter whatever the new number: its months that ended or are locked.</summary>
-        public decimal ClosedOf(RevisionEmployee owner, Guid quarterPeriodId) =>
-            owner.MonthsOf(quarterPeriodId).Where(m => !Periods[m.EvaluationPeriodId].Open).Sum(m => m.TargetValue);
+        public decimal ClosedOf(RevisionEmployee owner, Guid quarterPeriodId) => IsBalance ? 0m
+            : owner.MonthsOf(quarterPeriodId).Where(m => !Periods[m.EvaluationPeriodId].Open).Sum(m => m.TargetValue);
     }
 
-    /// <summary>An employee's (or team's) year row, quarter rows (by period id) and the month rows under them.</summary>
-    private sealed record RevisionEmployee(TargetAssignment Year, Dictionary<Guid, TargetAssignment> Quarters, List<TargetAssignment> Months)
+    /// <summary>An employee's (or team's) year row, quarter rows and month rows, both by the period id of the quarter.</summary>
+    private sealed record RevisionEmployee(TargetAssignment Year, Dictionary<Guid, TargetAssignment> Quarters, ILookup<Guid, TargetAssignment> Months)
     {
-        /// <summary>The month rows under the quarter of <paramref name="quarterPeriodId"/>.</summary>
-        public List<TargetAssignment> MonthsOf(Guid quarterPeriodId) =>
-            Quarters.GetValueOrDefault(quarterPeriodId) is { } quarter ? Months.Where(m => m.ParentAssignmentId == quarter.Id).ToList() : [];
+        public List<TargetAssignment> MonthsOf(Guid quarterPeriodId) => Months[quarterPeriodId].ToList();
     }
 
     public async Task<EmployeeRevisionDto?> GetRevisionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken)
@@ -69,6 +75,7 @@ public sealed partial class TargetPlanVersionService
 
         var kpiDtos = kpis.Where(k => k.Quarters.Count > 0).Select(k => new EmployeeRevisionKpiDto(
             k.Kpi.Id, k.Kpi.Code, k.Kpi.Name, k.Kpi.Unit, k.Kpi.AggregationType.ToEnumString(), k.Kpi.Direction.ToEnumString(),
+            k.Year.Old, k.Year.New,
             k.Quarters.Select(q => new EmployeeRevisionQuarterDto(q.Period.Period.Id, q.Period.Period.Code, q.Period.Index, q.Old, q.New)).ToList(),
             EmployeeDtos(k, achieved, lines))).ToList();
         return new EmployeeRevisionDto(
@@ -325,7 +332,7 @@ public sealed partial class TargetPlanVersionService
 
                 var year = employee.Year.TargetValue;
                 if (SetYear(w, kpi, employee, kpi.Additive
-                    ? employee.Quarters.Values.Sum(q => q.TargetValue)
+                    ? kpi.YearOf(employee)
                     : Follow(kpi.Kpi.Direction, year, kpi.Year.Old, kpi.Year.New)))
                 {
                     changedEmployees.Add(employeeId);
@@ -375,6 +382,14 @@ public sealed partial class TargetPlanVersionService
             foreach (var month in months.Where(m => kpi.Periods[m.EvaluationPeriodId].Open))
             {
                 Set(w, month, value);
+            }
+        }
+        else if (kpi.Kpi.AggregationType == KpiAggregationType.Balance)
+        {
+            foreach (var month in months.Where(m => kpi.Periods[m.EvaluationPeriodId].Open))
+            {
+                var part = (kpi.Periods[month.EvaluationPeriodId].Index - 1) % 3;
+                Set(w, month, part == 2 ? value : Math.Max(month.TargetValue + KpiSplit.PartOf(value - old, part), 0m));
             }
         }
         else if (months.Count > 0)
@@ -511,6 +526,8 @@ public sealed partial class TargetPlanVersionService
             }
         }
 
+        Guid QuarterOf(Guid monthId) => periods.Values.First(p => p.Type == "QUARTER" && p.Index == periods[monthId].Quarter).Period.Id;
+
         var changedLines = ChangedLines(version, plan)
             .Where(c => c.Row is not null && c.Line.DepartmentId == departmentId
                 && periods.TryGetValue(c.Line.EvaluationPeriodId, out var p) && p.Type != "MONTH")
@@ -571,11 +588,36 @@ public sealed partial class TargetPlanVersionService
                 .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
                     && t.SplitDimension == TargetSplitDimension.Period && t.Status == TargetAssignmentStatus.Active)
                 .ToListAsync(ct);
+            // a level may hang from the row of the same period above it, down to the employee
+            var levels = new List<TargetAssignment>();
+            parentIds = plan.Rows
+                .Where(r => r.KpiDefinitionId == kpi.Id && r.DepartmentId == departmentId && r.EvaluationPeriodId != plan.YearPeriod.Id
+                    && r.SplitDimension == TargetSplitDimension.Org)
+                .Select(r => r.Id).ToList();
+            while (parentIds.Count > 0)
+            {
+                var level = await query
+                    .Where(t => t.ParentAssignmentId != null && parentIds.Contains(t.ParentAssignmentId.Value)
+                        && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active)
+                    .ToListAsync(ct);
+                levels.AddRange(level);
+                parentIds = level.Where(t => t.EmployeeId == null).Select(t => t.Id).ToList();
+            }
+
             RevisionEmployee Owner(TargetAssignment year)
             {
                 var own = quarters.Where(q => q.ParentAssignmentId == year.Id).ToList();
-                return new RevisionEmployee(
-                    year, own.ToDictionary(q => q.EvaluationPeriodId), months.Where(m => own.Any(q => q.Id == m.ParentAssignmentId)).ToList());
+                var ownMonths = months.Where(m => own.Any(q => q.Id == m.ParentAssignmentId)).ToList();
+                foreach (var row in levels.Where(r => r.EmployeeId == year.EmployeeId && r.DepartmentId == year.DepartmentId))
+                {
+                    var list = periods[row.EvaluationPeriodId].Type == "QUARTER" ? own : ownMonths;
+                    if (list.All(r => r.EvaluationPeriodId != row.EvaluationPeriodId))
+                    {
+                        list.Add(row);
+                    }
+                }
+
+                return new RevisionEmployee(year, own.ToDictionary(q => q.EvaluationPeriodId), ownMonths.ToLookup(m => QuarterOf(m.EvaluationPeriodId)));
             }
 
             var newYear = version.Lines.FirstOrDefault(l =>
@@ -695,10 +737,12 @@ public sealed partial class TargetPlanVersionService
                 .ToList();
             return new EmployeeRevisionEmployeeDto(
                 employeeId, e.Year.Employee?.EmployeeCode ?? string.Empty, e.Year.Employee?.FullName ?? string.Empty,
+                e.Year.TargetValue,
+                kpi.Additive ? e.Year.TargetValue : Follow(kpi.Kpi.Direction, e.Year.TargetValue, kpi.Year.Old, kpi.Year.New),
                 current[row],
                 kpi.Quarters.Select(q => achieved.TryGetValue((kpi.Kpi.Id, employeeId, q.Period.Period.Id), out var done)
                     ? done
-                    : kpi.Additive ? 0m : (decimal?)null).ToList(),
+                    : kpi.Kpi.AggregationType == KpiAggregationType.Sum ? 0m : (decimal?)null).ToList(),
                 suggested.Select(s => s[row]).ToList(),
                 confirmed.All(c => c is not null) && confirmed.Count > 0 ? confirmed.Select(c => c!.Value).ToList() : null);
         }).ToList();

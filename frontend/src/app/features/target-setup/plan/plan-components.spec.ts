@@ -3,7 +3,7 @@ import { Component, Type } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
@@ -233,7 +233,9 @@ describe('TargetPlanStore', () => {
     const percent = { ...store.kpis()[0], unit: '%' };
     expect(store.read('100', percent, 'd1')).toEqual({ value: 100 });
     for (const text of ['100,1', '150', '=100+1']) {
-      expect(store.read(text, percent, 'd1')).toEqual({ error: 'KPI tính theo %: tối đa 100.' });
+      expect(store.read(text, percent, 'd1')).toEqual({
+        error: 'Chỉ tiêu của KPI này tối đa 100.',
+      });
     }
     expect(store.read('150', store.kpis()[0], 'd1')).toEqual({ value: 150 });
   });
@@ -246,6 +248,25 @@ describe('TargetPlanStore', () => {
     expect(cells.every((c) => c.source === 'SUGGESTED')).toBeTrue();
     expect(cells.reduce((s, c) => s + (c.value ?? 0), 0)).toBe(1000);
     expect(store.canUndo()).toBeTrue();
+  });
+
+  it('shows the answer to the last save only, and what is stored when one fails', () => {
+    const answers = [new Subject<YearPlan>(), new Subject<YearPlan>()];
+    const api = planApi(samplePlan());
+    api.saveCells.and.returnValues(...answers);
+    const store = storeWith(samplePlan(), api);
+    const given = () => store.kpis()[0].departments.map((d) => d.year.value);
+    const type = (departmentId: string, value: number) =>
+      store.saveCells([{ kpiId: 'k1', departmentId, value, source: 'USER' }]);
+
+    type('d1', 700);
+    type('d2', 300);
+    answers[0].next(samplePlan({ d1: 700 }));
+    expect(given()).toEqual([700, 300]);
+
+    answers[1].error(new HttpErrorResponse({ status: 500 }));
+    expect(given()).toEqual([700, null]);
+    expect(store.message()?.kind).toBe('error');
   });
 
   it('undoes a bulk write by saving the previous values back', fakeAsync(() => {

@@ -124,6 +124,93 @@ public sealed partial class TargetSetupServiceTests
         Assert.Equal(2, notifier.Drafts.Count(d => d.RecipientEmployeeId != manager.Id));
     }
 
+    /// <summary>A KPI nobody had when the year was sent: given with a reason once another KPI of the department is out.</summary>
+    [Fact]
+    public async Task SendingAgain_AKpiNobodyHad_IsGivenForTheFirstTime()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-FIRST");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+        var employee = await f.Db.Employees.FirstAsync(e => e.DepartmentId == dept.Id);
+        Task Give(Guid id, decimal year = 400m) => f.Service.AdjustEmployeeAllocationAsync(
+            deptYear.Id, new AdjustEmployeeAllocationRequest([new SaveEmployeeAllocationEmployeeRequest(id, year, year - 300m, 100m, 100m, 100m)], "Có người phụ trách"),
+            f.UserId, CancellationToken.None);
+
+        // nothing of the department was sent: it goes with the draft
+        Assert.Equal(ErrorCodes.TargetInvalidState, (await Assert.ThrowsAsync<ConflictException>(() => Give(employee.Id))).ErrorCode);
+        var other = new TargetAssignment { Id = Guid.NewGuid(), DepartmentId = dept.Id, KpiDefinitionId = f.RatioKpiId, EvaluationPeriodId = f.YearPeriodId, SplitDimension = TargetSplitDimension.Org, Status = TargetAssignmentStatus.Active, Version = 1 };
+        f.Db.TargetAssignments.AddRange(other, new TargetAssignment { Id = Guid.NewGuid(), ParentAssignmentId = other.Id, EmployeeId = employee.Id, KpiDefinitionId = f.RatioKpiId, EvaluationPeriodId = f.YearPeriodId, SplitDimension = TargetSplitDimension.Org, Status = TargetAssignmentStatus.Active, Version = 1 });
+        await f.Db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => Give(employee.Id, 390m));
+        Assert.Equal(ErrorCodes.TargetEmployeeNotEligible, (await Assert.ThrowsAsync<BusinessRuleException>(() => Give(Guid.NewGuid()))).ErrorCode);
+        await Give(employee.Id);
+
+        var rows = await f.Db.TargetAssignments.AsNoTracking()
+            .Where(t => t.EmployeeId == employee.Id && t.KpiDefinitionId == f.NonRatioKpiId).ToListAsync();
+        Assert.Equal([100m, 100m, 100m, 100m, 400m], rows.Select(r => r.TargetValue).Order());
+        Assert.All(rows, r => Assert.Equal((TargetAssignmentStatus.Active, 1), (r.Status, r.Version)));
+        Assert.Equal(deptYear.Id, rows.Single(r => r.SplitDimension == TargetSplitDimension.Org).ParentAssignmentId);
+        Assert.Equal(EmployeeTargetAckStatus.Pending, (await f.Db.EmployeeTargetAcks.AsNoTracking().SingleAsync(a => a.EmployeeId == employee.Id)).Status);
+    }
+
+    /// <summary>Employees under two teams: their numbers move between the teams, whose year, quarter and months follow.</summary>
+    [Fact]
+    public async Task SendingAgain_ThroughTeams_TheTeamRowsAddUpAgain()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-TEAMS");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 240m, 60m, 60m, 60m, 60m);
+        var first = await GiveAsync(f, deptYear, TargetAssignmentStatus.Active, 120m, 30m, 30m, 30m, 30m);
+        var second = await GiveAsync(f, deptYear, TargetAssignmentStatus.Active, 120m, 30m, 30m, 30m, 30m);
+        var months = await GiveMonthsAsync(f, first, 3, 10m, 10m, 10m);
+        var teams = new List<TargetAssignment>();
+        foreach (var employee in new[] { first, second })
+        {
+            // the same rows once more for the team, and the employee's year under it
+            var rows = await f.Db.TargetAssignments.Where(t => t.EmployeeId == employee.Id).ToListAsync();
+            var copies = rows.ToDictionary(r => r.Id, _ => Guid.NewGuid());
+            var unit = Guid.NewGuid();
+            f.Db.Departments.Add(new Department { Id = unit, Code = $"T-{employee.EmployeeCode}", Name = "Team", ParentDepartmentId = dept.Id, LevelType = DepartmentLevelType.Team, Status = RecordStatus.Active });
+            f.Db.TargetAssignments.AddRange(rows.Select(r => new TargetAssignment
+            {
+                Id = copies[r.Id],
+                ParentAssignmentId = copies.GetValueOrDefault(r.ParentAssignmentId!.Value, deptYear.Id),
+                DepartmentId = unit,
+                KpiDefinitionId = r.KpiDefinitionId,
+                EvaluationPeriodId = r.EvaluationPeriodId,
+                TargetValue = r.TargetValue,
+                SplitDimension = r.SplitDimension,
+                Status = r.Status,
+                Version = 1,
+                EffectiveFrom = r.EffectiveFrom,
+            }));
+            var year = rows.Single(r => r.ParentAssignmentId == deptYear.Id);
+            year.ParentAssignmentId = copies[year.Id];
+            teams.Add(new TargetAssignment { Id = copies[year.Id], DepartmentId = unit });
+        }
+
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        await f.Service.AdjustEmployeeAllocationAsync(
+            deptYear.Id, new AdjustEmployeeAllocationRequest([Numbers(first, 30m, 30m, 30m, 15m), Numbers(second, 30m, 30m, 30m, 45m)], "Chuyển khách"),
+            f.UserId, CancellationToken.None);
+
+        f.Db.ChangeTracker.Clear();
+        async Task<List<decimal>> TeamAsync(int i) => await f.Db.TargetAssignments
+            .Where(t => t.DepartmentId == teams[i].DepartmentId && t.Status == TargetAssignmentStatus.Active)
+            .OrderBy(t => t.EvaluationPeriod.PeriodType == PeriodType.Year ? 0 : t.EvaluationPeriod.PeriodType == PeriodType.Quarter ? 1 : 2)
+            .ThenBy(t => t.EvaluationPeriod.StartDate).Select(t => t.TargetValue).ToListAsync();
+        Assert.Equal([105m, 30m, 30m, 30m, 15m, 5m, 5m, 5m], await TeamAsync(0));
+        Assert.Equal([135m, 30m, 30m, 30m, 45m], await TeamAsync(1));
+        Assert.Equal([5m, 5m, 5m], await MonthsInEffectAsync(f, first, months));
+        Assert.Equal(teams.Select(t => t.Id).Order(), (await f.Db.TargetAssignments
+            .Where(t => t.EmployeeId != null && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active && t.KpiDefinitionId == deptYear.KpiDefinitionId)
+            .Select(t => t.ParentAssignmentId!.Value).ToListAsync()).Order());
+    }
+
     [Fact]
     public async Task SendingAgain_ARatioChangesItsOpenMonthsToTheNewLevel()
     {

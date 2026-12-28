@@ -36,6 +36,20 @@ public sealed partial class EmployeePlanService
             .Where(t => t.ParentAssignmentId != null && deptYearIds.Contains(t.ParentAssignmentId.Value)
                 && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(ct);
+        // a department may give its targets through teams: their employees belong to the department's plan too
+        var teams = new List<TargetAssignment>();
+        for (var above = children.Where(IsTeam).ToList(); above.Count > 0;)
+        {
+            teams.AddRange(above);
+            var ids = above.Select(r => r.Id).ToList();
+            var below = await query
+                .Where(t => t.ParentAssignmentId != null && ids.Contains(t.ParentAssignmentId.Value)
+                    && t.SplitDimension == TargetSplitDimension.Org && t.Status != TargetAssignmentStatus.Superseded)
+                .ToListAsync(ct);
+            children.AddRange(below);
+            above = below.Where(IsTeam).ToList();
+        }
+
         var employeeYearIds = children
             .Where(r => r.SplitDimension == TargetSplitDimension.Org && r.EmployeeId != null)
             .Select(r => r.Id).ToList();
@@ -44,6 +58,20 @@ public sealed partial class EmployeePlanService
                 && t.SplitDimension == TargetSplitDimension.Period
                 && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(ct);
+
+        // a number that is not split over time may hang from the department's row of the same quarter (PlanTree.LevelRowsAsync)
+        var quarterIds = quarterPeriods.Select(p => p.Id).ToList();
+        var units = teams.Select(r => r.DepartmentId!.Value).Append(departmentId).Distinct().ToList();
+        var kpiIds = deptYears.Where(r => r.Status == TargetAssignmentStatus.Active).Select(r => r.KpiDefinitionId).Distinct().ToList();
+        var levels = kpiIds.Count == 0
+            ? []
+            : await query
+                .Where(t => t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active
+                    && kpiIds.Contains(t.KpiDefinitionId) && quarterIds.Contains(t.EvaluationPeriodId)
+                    && (t.EmployeeId == null
+                        ? t.DepartmentId == departmentId
+                        : t.ParentAssignment!.DepartmentId != null && units.Contains(t.ParentAssignment.DepartmentId.Value)))
+                .ToListAsync(ct);
 
         var eligible = new Dictionary<Guid, List<Employee>>();
         foreach (var kpiId in deptYears.Select(r => r.KpiDefinitionId).Distinct())
@@ -59,22 +87,30 @@ public sealed partial class EmployeePlanService
         var left = leftIds.Count == 0
             ? []
             : await uow.Employees.Query(false).AsNoTracking().Include(e => e.JobPosition).Where(e => leftIds.Contains(e.Id)).ToListAsync(ct);
-        return new PlanData(deptYears, quarterPeriods, eligible, left, children.Concat(employeeQuarters));
+        return new PlanData(deptYears, quarterPeriods, eligible, left, children.Concat(employeeQuarters), levels, teams);
     }
+
+    private static bool IsTeam(TargetAssignment row) => row.SplitDimension == TargetSplitDimension.Org && row.EmployeeId == null;
 
     /// <summary>The plan's rows: department-years by KPI, and the rows under them indexed by parent.</summary>
     private sealed class PlanData
     {
         private readonly List<TargetAssignment> rows;
+        private readonly List<TargetAssignment> levels;
+        private readonly Dictionary<Guid, Guid> deptYearOfTeam = [];
 
         public PlanData(
             List<TargetAssignment> deptYears, List<EvaluationPeriod> quarterPeriods,
-            Dictionary<Guid, List<Employee>> eligible, List<Employee> left, IEnumerable<TargetAssignment> rows)
+            Dictionary<Guid, List<Employee>> eligible, List<Employee> left, IEnumerable<TargetAssignment> rows,
+            List<TargetAssignment> levels, List<TargetAssignment> teams)
         {
             DeptYears = deptYears;
             QuarterPeriods = quarterPeriods;
             Eligible = eligible;
             this.rows = rows.ToList();
+            this.levels = levels;
+            // a team comes after the one above it
+            teams.ForEach(t => deptYearOfTeam[t.Id] = DeptYearIdOf(t));
             Employees = eligible.Values.SelectMany(e => e).Concat(left).DistinctBy(e => e.Id).OrderBy(e => e.EmployeeCode).ToList();
             AllEmployeeIds = Employees.Select(e => e.Id).ToList();
         }
@@ -105,10 +141,15 @@ public sealed partial class EmployeePlanService
         public TargetAssignment? DeptYearOf(Guid kpiId) => DeptYears.FirstOrDefault(r => r.KpiDefinitionId == kpiId);
 
         public List<TargetAssignment> EmployeeYearsOf(Guid deptYearId) =>
-            rows.Where(r => r.ParentAssignmentId == deptYearId && r.SplitDimension == TargetSplitDimension.Org && r.EmployeeId != null).ToList();
+            rows.Where(r => r.SplitDimension == TargetSplitDimension.Org && r.EmployeeId != null && DeptYearIdOf(r) == deptYearId).ToList();
+
+        private Guid DeptYearIdOf(TargetAssignment row) => deptYearOfTeam.GetValueOrDefault(row.ParentAssignmentId!.Value, row.ParentAssignmentId.Value);
 
         public TargetAssignment? QuarterOf(Guid parentId, Guid periodId) =>
-            rows.FirstOrDefault(r => r.ParentAssignmentId == parentId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period);
+            rows.FirstOrDefault(r => r.ParentAssignmentId == parentId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period)
+            ?? (levels.Count > 0 && (DeptYears.Find(r => r.Id == parentId) ?? EmployeeYears.FirstOrDefault(r => r.Id == parentId)) is { } year
+                ? levels.FirstOrDefault(r => r.EvaluationPeriodId == periodId && r.KpiDefinitionId == year.KpiDefinitionId && r.EmployeeId == year.EmployeeId)
+                : null);
 
         public List<TargetAssignment> QuartersOf(Guid parentId) =>
             rows.Where(r => r.ParentAssignmentId == parentId && r.SplitDimension == TargetSplitDimension.Period).ToList();
@@ -211,6 +252,8 @@ public sealed partial class EmployeePlanService
             }
         }
 
+        await AddBalancesAsync(history, data, employeeIds, subtree, years, ct);
+
         var ratedKpis = data.DeptYears.Select(r => r.KpiDefinition).DistinctBy(k => k.Id).Where(ServiceRatingKpi.ReadsRatings).ToList();
         if (ratedKpis.Count > 0)
         {
@@ -285,6 +328,32 @@ public sealed partial class EmployeePlanService
         return history;
     }
 
+    /// <summary>The confirmed balance on the last day of each quarter: a balance has no other result.</summary>
+    private async Task AddBalancesAsync(
+        PlanHistory history, PlanData data, IReadOnlyCollection<Guid> employeeIds, IReadOnlyCollection<Guid> subtree, IReadOnlyList<int> years, CancellationToken ct)
+    {
+        var kpiIds = data.DeptYears.Where(d => d.KpiDefinition.AggregationType == KpiAggregationType.Balance).Select(d => d.KpiDefinitionId).Distinct().ToList();
+        if (kpiIds.Count == 0)
+        {
+            return;
+        }
+
+        var dates = years.SelectMany(y => Enumerable.Range(1, 4).Select(q => new DateOnly(y, q * 3, 1).AddMonths(1).AddDays(-1))).ToList();
+        foreach (var row in await KpiBalanceSnapshotReader.WithUnitsAsync(uow, kpiIds, dates, ct))
+        {
+            var (year, quarter, actual) = (row.Date.Year, (row.Date.Month - 1) / 3, new PlanActual(row.Value, 1, 0m, 0m));
+            if (subtree.Contains(row.Unit))
+            {
+                history.AddActual(row.KpiId, null, year, quarter, actual);
+            }
+
+            if (employeeIds.Contains(row.EmployeeId))
+            {
+                history.AddActual(row.KpiId, row.EmployeeId, year, quarter, actual);
+            }
+        }
+    }
+
     /// <summary>Past targets (year and quarters) and quarterly actuals per (KPI, employee or the department when null, year).</summary>
     private sealed class PlanHistory
     {
@@ -311,7 +380,7 @@ public sealed partial class EmployeePlanService
         }
 
         /// <summary>SUM KPIs add the values up; AVG and RATIO divide by their observations (per quarter and over the year);
-        /// closing-date KPIs take the average of their readings (per quarter, then over the quarters).</summary>
+        /// a balance is the last one read, other KPIs take the average of their readings (per quarter, then over the quarters).</summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? employee, IReadOnlyList<int> years)
         {
             var additive = IsAdditive(kpi);
@@ -322,6 +391,7 @@ public sealed partial class EmployeePlanService
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
                 decimal? actual = present.Count == 0 ? null
                     : additive ? present.Sum()
+                    : kpi.AggregationType == KpiAggregationType.Balance ? present[^1]
                     : PlanActual.ByObservations(kpi) ? byQuarter.OfType<PlanActual>().Aggregate((x, y) => x + y).Actual(kpi)
                     : Math.Round(present.Average(), 4);
                 if (KpiDistinctCustomerReader.Applies(kpi))
@@ -359,7 +429,7 @@ internal sealed record PlanActual(decimal Total, int Count, decimal AvgDenominat
             return null;
         }
 
-        if (kpi.AggregationType == KpiAggregationType.Sum)
+        if (kpi.AggregationType.IsSplit())
         {
             return Total;
         }

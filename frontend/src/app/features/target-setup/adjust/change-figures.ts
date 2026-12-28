@@ -1,7 +1,8 @@
 /** What a change of targets does to the people of a KPI: numbers and rates before and after, never stored. */
 import { AdjustKpi, TargetChangeKind } from '../../../core/target-change.models';
 import { Clock, percentOf, Scope } from '../plan/progress/plan-forecast';
-import { addUp, Outlook, outlookOf, Rate, rateOf, total } from './outlook';
+import { leftOf } from './rounding';
+import { addUp, Outlook, outlookOf, paceOf, Rate, rateOf, total } from './outlook';
 
 /** The period changed: `index` is a month (0-11) for `MONTH`, a quarter (0-3) otherwise. */
 export interface ChangeScope {
@@ -37,13 +38,15 @@ export function figuresOf(scope: ChangeScope, kpi: AdjustKpi, line: ChangeLine):
   const person = kpi.people.find((p) => p.employeeId === line.id);
   if (scope.kind === 'SECONDARY') {
     const quarter = (scope.index + 1) as Scope;
-    const outlook = outlookOf(kpi, person, scope.year, quarter, scope.clock);
+    const outlook = outlookOf(kpi, person, scope.year, quarter, scope.clock, paceOf(kpi.people));
     return secondary(kpi, line, outlook, coveredBy(line.to, outlook));
   }
   const actual =
     (scope.kind === 'MONTH' ? person?.actuals : person?.quarterActuals)?.[scope.index] ?? null;
   const outlook =
-    scope.kind === 'MONTH' ? outlookOf(kpi, person, scope.year, 0, scope.clock) : NOTHING;
+    scope.kind === 'MONTH'
+      ? outlookOf(kpi, person, scope.year, 0, scope.clock, paceOf(kpi.people))
+      : NOTHING;
   return { ...rates(kpi, line, actual), outlook, covered: null };
 }
 
@@ -62,6 +65,16 @@ export function totalOf(scope: ChangeScope, kpi: AdjustKpi, people: readonly Fig
     return secondary(kpi, line, outlook, covered && total(covered));
   }
   return { ...rates(kpi, line, known.length ? total(known) : null), outlook, covered: null };
+}
+
+/** What moves between people and is not taken yet, or taken too much (below 0). */
+export function leftOver(kpi: AdjustKpi, lines: readonly ChangeLine[]): number {
+  const changed = lines.filter((l) => l.from !== l.to);
+  return leftOf(
+    changed.map((l) => l.from),
+    changed.map((l) => l.to),
+    kpi.unit,
+  );
 }
 
 /** The level the department has to reach in a quarter. */

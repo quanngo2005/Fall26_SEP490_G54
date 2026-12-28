@@ -193,6 +193,9 @@ export class TargetRequestsPageComponent extends ChangeText implements OnInit {
   }
 
   protected answer(request: TargetChangeRequest, answer: RequestAnswer): void {
+    if (this.busy()) {
+      return;
+    }
     const { detail } = this.words;
     this.busy.set(true);
     this.message.set(null);

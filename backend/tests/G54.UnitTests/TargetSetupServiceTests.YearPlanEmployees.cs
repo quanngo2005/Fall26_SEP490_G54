@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Services;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
@@ -41,6 +42,37 @@ public sealed partial class TargetSetupServiceTests
         Assert.All(b.ActualMonths, Assert.Null);
         Assert.Equal(20m, b.Secondary!.Year);
         Assert.Equal([0m, 5m, 5m, 10m], b.Secondary.Quarters);
+    }
+
+    /// <summary>A balance is shared out too: each month has the last one read, and its targets may hang from the department's row of the period.</summary>
+    [Fact]
+    public async Task GetYearPlanEmployees_GivesTheBalanceOfEachMonth()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, false);
+        var employee = await EmployeeTargetAsync(f, deptA, [300m, 320m, 340m, 360m]);
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId)).AggregationType = KpiAggregationType.Balance;
+        var first = await EmployeeQuarterAsync(f, employee, year, 1);
+        first.SplitDimension = TargetSplitDimension.Org;
+        first.ParentAssignmentId = (await f.Db.TargetAssignments.SingleAsync(t => t.DepartmentId == deptA && t.KpiDefinitionId == f.NonRatioKpiId
+            && t.EvaluationPeriodId == first.EvaluationPeriodId)).Id;
+        var today = TimeProvider.System.GetBusinessToday();
+        f.Db.KpiBalanceSnapshots.Add(new KpiBalanceSnapshot
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = employee,
+            KpiDefinitionId = f.NonRatioKpiId,
+            BusinessDate = new DateOnly(year, 1, 31),
+            BalanceValue = 310m,
+            Revision = 1,
+            SourceReference = "test",
+        });
+        await f.Db.SaveChangesAsync();
+
+        var row = Assert.Single((await f.Service.GetYearPlanEmployeesAsync(f.BranchId, year, f.UserId, CancellationToken.None)).Rows);
+
+        Assert.Equal([300m, 320m, 340m, 360m], row.TargetQuarters);
+        Assert.Equal(today > new DateOnly(year, 1, 31) ? 310m : null, row.ActualMonths[0]);
     }
 
     [Fact]

@@ -39,6 +39,7 @@ export const numbers = (
   months: Array.from({ length: 12 }, () => 8),
   actuals: Array.from({ length: 12 }, (_, i) => (i < 10 ? done : i === 10 ? now : null)),
   quarterActuals: [done * 3, done * 3, done * 3, done + now],
+  yearActual: done * 10 + now,
   secondary: [0, 0, 0, secondary],
 });
 
@@ -49,6 +50,7 @@ export const newcomer: EmployeeNumbers = {
   months: Array.from({ length: 12 }, () => null),
   actuals: Array.from({ length: 12 }, (_, i) => (i < 11 ? 0 : null)),
   quarterActuals: [0, 0, 0, 0],
+  yearActual: 0,
   secondary: [0, 0, 0, 0],
 };
 
@@ -74,6 +76,7 @@ const level = (employeeId: string, actual: number): EmployeeNumbers => ({
   months: Array.from({ length: 12 }, () => 98),
   actuals: Array.from({ length: 12 }, (_, i) => (i < 11 ? actual : null)),
   quarterActuals: [actual, actual, actual, actual],
+  yearActual: actual,
   secondary: [0, 0, 0, 0],
 });
 

@@ -185,6 +185,33 @@ describe('forecast', () => {
     expect(forecast(row, row, 2026, 0, END_OF_SEPTEMBER).value).toBe(104);
   });
 
+  it('lets a balance grow with its plan, as far from it as it is now', () => {
+    const row = kpi({
+      aggregationType: 'BALANCE',
+      year: v(120),
+      quarters: [v(103), v(106), v(110), v(120)],
+      months: [101, 102, 103, 104, 105, 106, 107, 108, 110, 112, 116, 120].map(v),
+      progress: {
+        ...progress([90, 91, 92, 93, 94, 95, 96, 97, 99], true),
+        actual: 99,
+        actualQuarters: [92, 95, 99, null],
+      },
+    });
+    const f = forecast(row, row, 2026, 0, END_OF_SEPTEMBER);
+    // 99 of 110 in September: 90% of the way at the end of the year too
+    expect([f.actual, f.target, f.needed]).toEqual([99, 120, null]);
+    expect(f.value).toBeCloseTo(108);
+    expect(f.percent).toBeCloseTo(90);
+    expect(f.months[9].expected).toBeCloseTo(100.8);
+    expect(forecast(row, row, 2026, 3, END_OF_SEPTEMBER).value).toBe(99);
+    // without months the quarter is the level of each of them
+    expect(monthPlan({ ...row, months: [], progress: null }, row, 2026).slice(2, 5)).toEqual([
+      103, 106, 106,
+    ]);
+    const none = { ...row, progress: progress([]) };
+    expect(forecast(none, row, 2026, 0, END_OF_SEPTEMBER).value).toBeNull();
+  });
+
   it('reads "lower is better" the other way round', () => {
     const churn = kpi({
       aggregationType: 'AVG',

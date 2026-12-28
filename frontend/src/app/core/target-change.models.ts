@@ -50,6 +50,8 @@ export interface EmployeeNumbers {
   readonly months: (number | null)[];
   readonly actuals: (number | null)[];
   readonly quarterActuals: (number | null)[];
+  /** The year so far. */
+  readonly yearActual: number | null;
   readonly secondary: number[];
 }
 

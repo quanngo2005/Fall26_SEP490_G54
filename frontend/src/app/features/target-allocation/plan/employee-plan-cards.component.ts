@@ -15,6 +15,7 @@ import {
   GridRow,
   PlanGridComponent,
 } from '../../target-setup/plan/plan-grid.component';
+import { isBalance, isSplit, wholeOf } from '../../target-setup/plan/plan-engine';
 import { pctOf } from '../../target-setup/plan/plan-number';
 import {
   PlanRowPickerComponent,
@@ -93,15 +94,15 @@ export class EmployeePlanCardsComponent extends PlanRows {
   protected readonly prevYear = this.store.prevYear;
   protected readonly signedPercent = signedPercent;
 
-  /** The quarter step splits the KPIs that add up only. */
+  protected readonly isSplit = isSplit;
+
+  /** The quarter step has the split KPIs only. */
   private stepKpis(): EmployeePlanKpi[] {
-    return this.store.kpis().filter((k) => this.step() === 'year' || this.store.isSum(k));
+    return this.store.kpis().filter((k) => this.step() === 'year' || isSplit(k));
   }
 
   protected kpisOf(employeeId: string): EmployeePlanKpi[] {
-    return this.store
-      .kpisOf(employeeId)
-      .filter((k) => this.step() === 'year' || this.store.isSum(k));
+    return this.store.kpisOf(employeeId).filter((k) => this.step() === 'year' || isSplit(k));
   }
 
   private passes(done: boolean): boolean {
@@ -194,6 +195,10 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const kpis = this.stepKpis();
     return this.splitSummary(kpis.filter((k) => this.kpiDone(k)).length, kpis.length);
   });
+  /** The table has a balance: its link icon needs a word. */
+  protected readonly hasLinks = computed(
+    () => this.step() === 'quarter' && this.stepKpis().some(isBalance),
+  );
   protected readonly legend = computed(() =>
     this.step() === 'year' ? this.changeLegend(this.year()) : [],
   );
@@ -234,7 +239,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
         .filter((e) => this.listed(e.employeeId))
         .map((e) => ({ id: childId(kpi, e.employeeId), level: 2 as const })),
       ...(quarter && this.store.quarterColumnGaps(kpi).some((g) => !!g) ? [gapRow(kpi)] : []),
-      ...(quarter
+      ...(quarter && !isBalance(kpi)
         ? [slotRow('chart', kpi.kpiId)]
         : this.store.editable()
           ? [slotRow('actions', kpi.kpiId)]
@@ -252,7 +257,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
             .flatMap((k): GridRow[] => {
               const id = childId(k, employeeId);
               const open = this.open().has(id);
-              return quarter
+              return quarter && !isBalance(k)
                 ? [{ id, level: 2, open }, ...(open ? [slotRow('chart', id)] : [])]
                 : [{ id, level: 2 }];
             })
@@ -334,9 +339,11 @@ export class EmployeePlanCardsComponent extends PlanRows {
 
   private clearOf(match: CellMatch, label: string): RowsClear {
     const count = this.stepKpis()
-      .flatMap((k) => k.employees.filter((e) => e.responsible && match(k, e.employeeId)))
-      .filter((e) =>
-        this.step() === 'year' ? e.year.value !== null : e.quarters.some((q) => q.value !== null),
+      .flatMap((k) =>
+        k.employees.filter((e) => e.responsible && match(k, e.employeeId)).map((e) => ({ k, e })),
+      )
+      .filter(({ k, e }) =>
+        this.step() === 'year' ? e.year.value !== null : !!this.store.clearedQuarters(k, e, true),
       ).length;
     return { match, count, label };
   }
@@ -427,9 +434,9 @@ export class EmployeePlanCardsComponent extends PlanRows {
     return this.store.historyOf(kpi, employeeId).find((h) => h.year === this.prevYear());
   }
 
-  /** What the department still has to give of a KPI that adds up. */
+  /** What the department still has to give of a split KPI. */
   private leftOf(kpi: EmployeePlanKpi): number | null {
-    return this.store.isSum(kpi) ? kpi.department.year - (this.store.total(kpi) ?? 0) : null;
+    return isSplit(kpi) ? kpi.department.year - (this.store.total(kpi) ?? 0) : null;
   }
 
   private quartersOf(kpi: EmployeePlanKpi, employeeId: string | undefined): (number | null)[] {
@@ -509,7 +516,8 @@ export class EmployeePlanCardsComponent extends PlanRows {
           key: `plan-${i}`,
           label: quarter(i),
           group: plan,
-          width: this.numberWidth(108),
+          // room for the link icon of a balance
+          width: this.numberWidth(i === 3 && this.hasLinks() ? 128 : 108),
           numeric: true,
           editable: true,
           deltas: true,
@@ -589,7 +597,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const year = this.step() === 'year';
     const done = this.kpiDone(kpi);
     // a target of 0 is complete with nobody on it
-    if (this.store.isSum(kpi) && (year || (done && !assigned.length))) {
+    if (isSplit(kpi) && (year || (done && !assigned.length))) {
       return {
         ...this.numberCell(this.store.total(kpi) ?? 0, kpi),
         split: this.splitState(kpi, this.leftOf(kpi), done),
@@ -603,22 +611,28 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const missing = year
       ? total - assigned.length
       : assigned.filter((e) => !this.store.quarterRowDone(kpi, e.employeeId)).length;
+    const { people, easier } = this.localization.targetPlan.split;
+    const split = this.splitState(kpi, null, done, missing);
     return {
-      text: this.countText(this.localization.targetPlan.split.people, total - missing, total),
-      split: this.splitState(kpi, null, done, missing),
+      text: this.countText(people, total - missing, total),
+      // everyone has a number, one of them asks for less than the department has to reach
+      split:
+        !done && !missing && this.store.easier(kpi).length ? { ...split, note: easier } : split,
     };
   }
 
-  /** What the quarters of an employee add up to. */
+  /** What the quarters of an employee add up to; for a balance, how many there are. */
   private givenQuarters(kpi: EmployeePlanKpi, employee: string, year: number | null): GridCell {
     if (year === null) {
       return { text: '' };
     }
-    const sum = this.quartersOf(kpi, employee).reduce<number>((s, v) => s + (v ?? 0), 0);
-    return {
-      ...this.numberCell(sum, kpi),
-      split: this.splitState(kpi, year - sum, this.store.quarterRowDone(kpi, employee)),
-    };
+    const quarters = this.quartersOf(kpi, employee);
+    const done = this.store.quarterRowDone(kpi, employee);
+    if (isBalance(kpi)) {
+      return this.partsCell(kpi, this.localization.targetPlan.split.quarters, quarters, year, done);
+    }
+    const sum = wholeOf(kpi, quarters)!;
+    return { ...this.numberCell(sum, kpi), split: this.splitState(kpi, year - sum, done) };
   }
 
   /** False for the row of someone who left or no longer works on the KPI. */
@@ -666,13 +680,20 @@ export class EmployeePlanCardsComponent extends PlanRows {
       this.store.editable() &&
       this.changeable(kpi, employee) &&
       this.store.yearOf(kpi, employee) !== null;
-    return {
+    const cell: GridCell = {
       ...this.periodCell(kpi, value, base ?? null, edit),
       ...this.keptMark(kpi, employee),
       ...(edit && value !== null
         ? { tone: sourceTone(this.store.cell(kpi, employee)?.quarters[i]?.source) }
         : {}),
     };
+    return isBalance(kpi) && i === 3
+      ? this.linkedCell(
+          cell,
+          this.store.yearOf(kpi, employee),
+          this.localization.targetPlan.balance.quarterFollows,
+        )
+      : cell;
   }
 
   private gapCell(kpi: EmployeePlanKpi, col: GridColumn): GridCell {

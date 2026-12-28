@@ -169,6 +169,8 @@ describe('PlanVersionReviewComponent', () => {
   let page: HTMLElement;
 
   function create(detail: PlanVersionDetail): void {
+    // room for the charts
+    spyOnProperty(window, 'innerWidth').and.returnValue(1700);
     jasmine
       .clock()
       .install()

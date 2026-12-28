@@ -27,8 +27,9 @@ public sealed record EmployeeRevisionDto(
 }
 
 /// <summary>
-/// A KPI with changed quarters; every employee list is in the order of <c>Quarters</c>. The employees of a SUM KPI add up
-/// to the department's number, those of another one each keep to its level.
+/// A KPI with changed quarters and the department's year before and after; every employee list is in the order of
+/// <c>Quarters</c>. The employees of a SUM or BALANCE KPI add up to the department's number, those of another one each keep
+/// to its level.
 /// </summary>
 public sealed record EmployeeRevisionKpiDto(
     Guid KpiId,
@@ -37,6 +38,8 @@ public sealed record EmployeeRevisionKpiDto(
     string Unit,
     string AggregationType,
     string Direction,
+    decimal OldYear,
+    decimal NewYear,
     IReadOnlyList<EmployeeRevisionQuarterDto> Quarters,
     IReadOnlyList<EmployeeRevisionEmployeeDto> Employees);
 
@@ -44,7 +47,8 @@ public sealed record EmployeeRevisionKpiDto(
 public sealed record EmployeeRevisionQuarterDto(Guid PeriodId, string Code, int Index, decimal OldValue, decimal NewValue);
 
 /// <summary>
-/// One employee: target in effect, VALID actuals to date, the suggestion (new department number split in proportion
+/// One employee: the year in effect and the one an average or ratio gets with the version (that of a KPI that is shared
+/// out follows from the numbers given), then by quarter the target in effect, VALID actuals to date, the suggestion (new department number split in proportion
 /// to the targets in effect, largest remainder; an average or ratio follows the department's level) and the numbers the
 /// manager confirmed (null before).
 /// </summary>
@@ -52,6 +56,8 @@ public sealed record EmployeeRevisionEmployeeDto(
     Guid EmployeeId,
     string Code,
     string Name,
+    decimal Year,
+    decimal NewYear,
     IReadOnlyList<decimal> Current,
     IReadOnlyList<decimal?> Achieved,
     IReadOnlyList<decimal> Suggested,

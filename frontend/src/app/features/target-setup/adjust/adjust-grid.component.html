@@ -1,7 +1,12 @@
 <div class="scroll">
-  <table [class.flat]="flat()" [style.min-width.px]="width()" [attr.aria-label]="caption()">
+  <table
+    [class.flat]="flat()"
+    [class.pins]="shown().at(-1)?.split"
+    [style.min-width.px]="width()"
+    [attr.aria-label]="caption()"
+  >
     <colgroup>
-      @for (c of columns(); track c.id; let first = $first) {
+      @for (c of shown(); track c.id; let first = $first) {
         <col [style.width]="first ? 'auto' : c.width + 'px'" />
       }
     </colgroup>
@@ -21,7 +26,7 @@
         </tr>
       }
       <tr>
-        @for (c of columns(); track c.id) {
+        @for (c of shown(); track c.id) {
           <th scope="col" [class.start]="c.start" [attr.data-tint]="c.tint">
             @if (c.split) {
               <app-split-state [text]="c.label" />
@@ -36,11 +41,11 @@
       @for (r of rows(); track r.id) {
         @if (r.kind === 'band') {
           <tr class="band">
-            <td [attr.colspan]="columns().length">{{r.name}}</td>
+            <td [attr.colspan]="shown().length">{{r.name}}</td>
           </tr>
         } @else if (r.kind === 'actions') {
           <tr class="actions">
-            <td [attr.colspan]="columns().length">
+            <td [attr.colspan]="shown().length">
               @if (actions(); as template) {
                 <ng-container *ngTemplateOutlet="template; context: { $implicit: r }" />
               }
@@ -48,15 +53,14 @@
           </tr>
         } @else {
           <tr [class.kpi]="r.kind === 'kpi'" [class.is-open]="r.open" [class.out]="r.out">
-            <th scope="row" class="start">
+            <th scope="row" class="start" [class.opens]="canOpen(r)" (click)="toggle(r, $event)">
               <span class="name">
-                @if (r.open !== null && r.open !== undefined) {
+                @if (canOpen(r)) {
                   <button
                     type="button"
                     class="toggle"
                     [attr.aria-expanded]="r.open"
                     [attr.aria-label]="r.code"
-                    (click)="toggleRow.emit(r.id)"
                   >
                     <i [class.down]="r.open" aria-hidden="true"></i>
                   </button>
@@ -85,7 +89,7 @@
                 }
               </span>
             </th>
-            @for (c of columns(); track c.id; let first = $first) {
+            @for (c of shown(); track c.id; let first = $first) {
               @if (!first) {
                 <td [class.start]="c.start" [attr.data-tint]="c.tint">
                   @if (r.cells[c.id]; as cell) {

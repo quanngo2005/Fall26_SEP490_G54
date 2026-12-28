@@ -1,7 +1,7 @@
 /** Year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan"): numbers are VND / catalogue units, null = empty. */
 
 export type PlanValueSource = 'USER' | 'SUGGESTED' | 'IMPORTED';
-export type PlanAggregation = 'SUM' | 'AVG' | 'RATIO' | 'NO_AGGREGATION';
+export type PlanAggregation = 'SUM' | 'AVG' | 'RATIO' | 'BALANCE' | 'NO_AGGREGATION';
 export type PlanDirection = 'HIGHER_BETTER' | 'LOWER_BETTER' | 'ON_TARGET';
 
 export interface PlanValue {

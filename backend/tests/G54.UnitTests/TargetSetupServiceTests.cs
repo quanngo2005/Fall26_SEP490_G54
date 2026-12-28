@@ -1734,6 +1734,13 @@ public sealed partial class TargetSetupServiceTests
             f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, validRequest, f.UserId, CancellationToken.None));
         Assert.Contains("tối đa 100", over.Message, StringComparison.Ordinal);
 
+        // and one in points of 5 at 5
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId)).Unit = "điểm/5";
+        await f.Db.SaveChangesAsync();
+        over = await Assert.ThrowsAsync<ValidationException>(() =>
+            f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, validRequest, f.UserId, CancellationToken.None));
+        Assert.Contains("tối đa 5.", over.Message, StringComparison.Ordinal);
+
         var empYearRows = await f.Db.TargetAssignments
             .Where(t => t.EmployeeId == emp.Id && t.KpiDefinitionId == f.NonRatioKpiId && t.SplitDimension == TargetSplitDimension.Org)
             .ToListAsync();

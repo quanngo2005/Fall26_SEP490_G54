@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.DAL.Entities;
@@ -13,8 +14,15 @@ namespace G54.BLL.Services;
 internal sealed class PlanTree
 {
     private readonly List<TargetAssignment> rows;
+    private readonly List<TargetAssignment> levels;
+    private readonly Dictionary<Guid, TargetAssignment> owners;
 
-    private PlanTree(IEnumerable<TargetAssignment> rows) => this.rows = rows.ToList();
+    private PlanTree(IReadOnlyCollection<TargetAssignment> roots, IEnumerable<TargetAssignment> rows, List<TargetAssignment> levels)
+    {
+        this.rows = rows.ToList();
+        this.levels = levels;
+        owners = roots.Concat(this.rows).Concat(levels).ToDictionary(r => r.Id);
+    }
 
     /// <summary>Department-year, quarter and month rows under the given branch-year rows, indexed for the plan.</summary>
     public static async Task<PlanTree> LoadAsync(
@@ -46,11 +54,41 @@ internal sealed class PlanTree
                 && t.SplitDimension == TargetSplitDimension.Period
                 && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(ct);
-        return new PlanTree(children.Concat(grandchildren).Concat(months));
+        // only a published plan can have them: what the screens write hangs from the year
+        var levels = branchYearRows.Count > 0 && branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active)
+            ? await LevelRowsAsync(uow, query, branchYearRows, ct)
+            : [];
+        return new PlanTree(branchYearRows, children.Concat(grandchildren).Concat(months), levels);
     }
 
-    public TargetAssignment? QuarterOf(Guid parentId, Guid periodId) =>
-        rows.FirstOrDefault(r => r.ParentAssignmentId == parentId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period);
+    /// <summary>
+    /// Quarters and months of the branch and its departments that hang from the row of the same period above them, not
+    /// from a year: numbers that are not split over time (an average, a ratio, a total of 0) may be stored that way.
+    /// </summary>
+    public static async Task<List<TargetAssignment>> LevelRowsAsync(
+        IUnitOfWork uow, IQueryable<TargetAssignment> query, IReadOnlyCollection<TargetAssignment> branchYearRows, CancellationToken ct)
+    {
+        var branchId = branchYearRows.First().DepartmentId;
+        var yearPeriodId = branchYearRows.First().EvaluationPeriodId;
+        var kpiIds = branchYearRows.Select(r => r.KpiDefinitionId).ToList();
+        var year = await uow.EvaluationPeriods.Query(false).AsNoTracking().FirstAsync(p => p.Id == yearPeriodId, ct);
+        return await query
+            .Where(t => t.EmployeeId == null && t.SplitDimension != TargetSplitDimension.Period
+                && t.Status == TargetAssignmentStatus.Active && kpiIds.Contains(t.KpiDefinitionId)
+                && (t.EvaluationPeriod.PeriodType == PeriodType.Quarter || t.EvaluationPeriod.PeriodType == PeriodType.Month)
+                && t.EvaluationPeriod.StartDate >= year.StartDate && t.EvaluationPeriod.EndDate <= year.EndDate
+                && (t.DepartmentId == branchId
+                    || (t.Department!.ParentDepartmentId == branchId && t.Department.LevelType == DepartmentLevelType.Department)))
+            .ToListAsync(ct);
+    }
+
+    public TargetAssignment? QuarterOf(Guid parentId, Guid periodId) => PeriodOf(parentId, periodId);
+
+    private TargetAssignment? PeriodOf(Guid parentId, Guid periodId) =>
+        rows.FirstOrDefault(r => r.ParentAssignmentId == parentId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period)
+        ?? (levels.Count > 0 && owners.TryGetValue(parentId, out var owner)
+            ? levels.FirstOrDefault(r => r.EvaluationPeriodId == periodId && r.KpiDefinitionId == owner.KpiDefinitionId && r.DepartmentId == owner.DepartmentId)
+            : null);
 
     public List<TargetAssignment> QuartersOf(Guid parentId) =>
         rows.Where(r => r.ParentAssignmentId == parentId && r.SplitDimension == TargetSplitDimension.Period).ToList();
@@ -59,8 +97,7 @@ internal sealed class PlanTree
     public List<TargetAssignment> MonthsOf(Guid quarterRowId) =>
         rows.Where(r => r.ParentAssignmentId == quarterRowId && r.SplitDimension == TargetSplitDimension.Period).ToList();
 
-    public TargetAssignment? MonthOf(Guid quarterRowId, Guid periodId) =>
-        rows.FirstOrDefault(r => r.ParentAssignmentId == quarterRowId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period);
+    public TargetAssignment? MonthOf(Guid quarterRowId, Guid periodId) => PeriodOf(quarterRowId, periodId);
 
     /// <summary>The given rows and every row below them that the tree holds.</summary>
     public List<TargetAssignment> WithDescendants(IEnumerable<TargetAssignment> top)
@@ -95,7 +132,7 @@ internal sealed class PlanTree
     {
         row.TargetValue = value ?? 0m;
         row.ValueSource = value is null ? TargetValueSources.Empty : source;
-        if (aggregation != KpiAggregationType.Sum)
+        if (!aggregation.IsSplit())
         {
             foreach (var quarter in QuartersOf(row.Id))
             {

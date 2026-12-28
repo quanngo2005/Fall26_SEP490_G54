@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, Observable, of, tap, throwError } from 'rxjs';
+import { BusinessDateService } from '../../core/business-date.service';
 import { EmployeeDetail } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -93,7 +94,7 @@ export class MyTargetsComponent extends LocalizedComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly maxReason = MAX_FEEDBACK_REASON_LENGTH;
-  protected readonly today = businessClock(new Date()).date;
+  protected readonly today = inject(BusinessDateService).pinned() ?? businessClock(new Date()).date;
 
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);

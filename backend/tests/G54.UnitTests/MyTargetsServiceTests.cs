@@ -465,6 +465,32 @@ public sealed class MyTargetsServiceTests
         Assert.Null(row.ExpectedPacePercent);
     }
 
+    /// <summary>The 2027 sample keeps a balance as one tree per quarter; a month without a number of its own has its quarter's, not the year's.</summary>
+    [Fact]
+    public async Task ABalance_ShowsItsQuarters_WhicheverRowTheyHangFrom()
+    {
+        var f = await CreateAsync(KpiAggregationType.Balance);
+        foreach (var row in await f.Db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Quarter).ToListAsync())
+        {
+            (row.ParentAssignmentId, row.SplitDimension) = (Guid.NewGuid(), TargetSplitDimension.Org);
+        }
+
+        f.Db.Add(new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{f.Year}-05",
+            Name = "T5",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(f.Year, 5, 1),
+            EndDate = new DateOnly(f.Year, 5, 31),
+        });
+        await f.Db.SaveChangesAsync();
+
+        var kpi = Assert.Single((await f.Service.GetMyTargetsAsync(f.EmployeeId, f.Year, CancellationToken.None)).Kpis);
+        Assert.Equal((100m, 25m, 25m), (kpi.Year, kpi.Q1, kpi.Q4));
+        Assert.Equal(25m, (await ProgressAsync(f, $"{f.Year}-05", new DateOnly(f.Year, 2, 15))).Target);
+    }
+
     private static async Task<MyTargetsProgressQuarterDto> ProgressAsync(Fixture f, string period, DateOnly today)
     {
         var clock = new BusinessClockTimeProvider(today);

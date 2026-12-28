@@ -215,6 +215,32 @@ export abstract class PlanRows extends LocalizedComponent {
     return { done, note: done || !missing ? '' : t.missing.replace('{n}', `${missing}`) };
   }
 
+  /** "3/4 quý" for a balance, then a tick, or what its last period is over or short of `whole`. */
+  protected partsCell(
+    kpi: Measured,
+    label: string,
+    parts: readonly (number | null)[],
+    whole: number,
+    done: boolean,
+  ): GridCell {
+    const filled = parts.filter((v) => v !== null).length;
+    const last = parts.at(-1) ?? null;
+    return {
+      text: this.countText(label, filled, parts.length),
+      split: this.splitState(kpi, last === null ? null : whole - last, done, parts.length - filled),
+    };
+  }
+
+  /** The last period of a balance against the number it makes: taken from it, or over or short. */
+  protected linkedCell(cell: GridCell, whole: number | null, hint: string): GridCell {
+    if (cell.value == null || whole === null) {
+      return cell;
+    }
+    return cell.value === whole
+      ? { ...cell, linked: true, title: cell.title ?? hint }
+      : { ...cell, tone: 'off' };
+  }
+
   /** "3/4 phòng" */
   protected countText(label: string, done: number, total: number): string {
     return label.replace('{done}', `${done}`).replace('{total}', `${total}`);

@@ -238,9 +238,6 @@ public sealed partial class EmployeePeriodService
             ? secondary.QuarterValue(deptYear.Id, employee, m.Quarters[scope.Index].Id)
             : m.HeldUnder(deptYear, employee) is null ? 0m : m.Target(deptYear.KpiDefinition, employee, scope, out _) ?? 0m;
 
-    /// <summary>A balance follows a level of its own every month: one number for the rest of the year would flatten it.</summary>
-    private static bool CanAdjust(TargetAssignment deptYear) => deptYear.KpiDefinition.AggregationType != KpiAggregationType.Balance;
-
     /// <summary>One KPI of the request against the numbers in effect.</summary>
     private static KpiChange PlanChange(
         PeriodModel m, SecondaryTargets secondary, string kind, PeriodScope scope, Guid kpiId, IReadOnlyList<EmployeeChangeCellInput> cells)
@@ -248,16 +245,11 @@ public sealed partial class EmployeePeriodService
         var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == kpiId)
             ?? throw new NotFoundException($"KPI {kpiId} không có chỉ tiêu phòng năm {m.Year}.");
         var kpi = deptYear.KpiDefinition;
-        if (!CanAdjust(deptYear))
-        {
-            throw new ValidationException($"KPI {kpi.Code} là số dư cuối kỳ, có lộ trình riêng từng tháng: không điều chỉnh trong năm.");
-        }
-
-        if (kpi.AggregationType == KpiAggregationType.Sum == (kind == TargetChangeKinds.Ratio))
+        if (kpi.AggregationType.IsSplit() == (kind == TargetChangeKinds.Ratio))
         {
             throw new ValidationException(kind == TargetChangeKinds.Ratio
-                ? $"KPI {kpi.Code} cộng dồn: đổi theo tháng giữa các nhân viên."
-                : $"KPI {kpi.Code} không cộng dồn: không chuyển giữa nhân viên và không có chỉ tiêu phụ.");
+                ? $"KPI {kpi.Code} chia theo số: đổi theo tháng giữa các nhân viên."
+                : $"KPI {kpi.Code} là KPI tỷ lệ: không chuyển giữa nhân viên và không có chỉ tiêu phụ.");
         }
 
         var holders = m.EmployeesOf(kpiId)
@@ -352,20 +344,35 @@ public sealed partial class EmployeePeriodService
                         await CreateReceiverAsync(edit, change.Kpi, line.Employee, change.Scope.Index / 3, ct);
                     }
 
-                    await ApplyAsync(edit, change.Kpi, line.Employee, change.Scope.Index, line.To - line.From, ct);
-                    numbers.Add(new NumberChange(change.Kpi, line.Employee, change.Scope.Code, line.From, line.To));
+                    foreach (var month in From(change, m.Months))
+                    {
+                        var scope = PeriodScope.Month(month);
+                        var old = m.Target(change.Kpi, line.Employee, scope, out _) ?? 0m;
+                        await ApplyAsync(edit, change.Kpi, line.Employee, month, line.To - line.From, ct);
+                        numbers.Add(new NumberChange(change.Kpi, line.Employee, scope.Code, old, old + line.To - line.From));
+                    }
+
                     break;
                 case TargetChangeKinds.Ratio:
                     SetAverage(edit, change.Kpi, line.Employee, line.To);
                     numbers.Add(new NumberChange(change.Kpi, line.Employee, "YEAR", line.From, line.To));
                     break;
                 default:
-                    await AddSecondaryAsync(m, secondary, change.DeptYear, line.Employee, change.Scope.Index, line.To - line.From, numbers, now, ct);
+                    foreach (var quarter in From(change, m.Quarters))
+                    {
+                        await AddSecondaryAsync(m, secondary, change.DeptYear, line.Employee, quarter, line.To - line.From, numbers, now, ct);
+                    }
+
                     break;
             }
         }
 
         return numbers;
+
+        // a balance that moves stays where it went: it changes every open period to the end of the year
+        IEnumerable<int> From(KpiChange c, List<EvaluationPeriod> periods) => c.Kpi.AggregationType == KpiAggregationType.Balance
+            ? Enumerable.Range(c.Scope.Index, periods.Count - c.Scope.Index).Where(i => m.IsOpen(periods[i]))
+            : [c.Scope.Index];
     }
 
     /// <summary>Change log, reconfirmation and audit of changed numbers; the employees they belong to.</summary>
@@ -436,7 +443,8 @@ public sealed partial class EmployeePeriodService
         var codes = m.Months.Select((p, i) => (p.Id, PeriodScope.Month(i).Code)).Concat(m.Quarters.Select((p, i) => (p.Id, PeriodScope.Quarter(i).Code)))
             .ToDictionary(x => x.Id, x => x.Code);
 
-        var kpis = m.DeptYears.Where(CanAdjust).Select(deptYear =>
+        var balances = await MonthBalancesAsync(m, ct);
+        var kpis = m.DeptYears.Select(deptYear =>
         {
             var kpi = deptYear.KpiDefinition;
             var takers = ReceiversOf(m, deptYear, Guid.Empty).ToHashSet();
@@ -447,7 +455,7 @@ public sealed partial class EmployeePeriodService
                 pending.Where(p => p.KpiDefinitionId == kpi.Id).Select(p => codes[p.EvaluationPeriodId]).ToList(),
                 m.EmployeesOf(kpi.Id)
                     .Where(e => m.HeldUnder(deptYear, e) is not null || secondary.YearOf(deptYear.Id, e) is not null || takers.Contains(e))
-                    .Select(e => NumbersOf(m, secondary, deptYear, e)).ToList());
+                    .Select(e => NumbersOf(m, secondary, balances, deptYear, e)).ToList());
         }).ToList();
 
         var people = kpis.SelectMany(k => k.People).Select(p => p.EmployeeId).ToHashSet();
@@ -466,17 +474,40 @@ public sealed partial class EmployeePeriodService
         return new EmployeeAdjustPeriodDto(scope.Index + 1, scope.Code, StateOf(period.StartDate, period.EndDate, m.Today), m.IsOpen(period));
     }
 
-    private static EmployeeAdjustNumbersDto NumbersOf(PeriodModel m, SecondaryTargets secondary, TargetAssignment deptYear, Guid employee)
+    /// <summary>The balances by employee and KPI at the end of each month that has begun (yesterday's in the running one).</summary>
+    private async Task<List<Dictionary<(Guid EmployeeId, Guid KpiId), decimal>>> MonthBalancesAsync(PeriodModel m, CancellationToken ct)
+    {
+        var result = new List<Dictionary<(Guid EmployeeId, Guid KpiId), decimal>>();
+        var kpiIds = m.DeptYears.Where(d => d.KpiDefinition.AggregationType == KpiAggregationType.Balance).Select(d => d.KpiDefinitionId).ToList();
+        foreach (var month in m.Months.Where(p => kpiIds.Count > 0 && p.StartDate <= m.Today))
+        {
+            result.Add(await KpiBalanceSnapshotReader.BalancesOnAsync(
+                uow.Repository<KpiBalanceSnapshot>().Query(false), kpiIds, KpiBalanceSnapshotReader.ClosingDate(month.EndDate, m.Today), ct));
+        }
+
+        return result;
+    }
+
+    private static EmployeeAdjustNumbersDto NumbersOf(
+        PeriodModel m, SecondaryTargets secondary, List<Dictionary<(Guid EmployeeId, Guid KpiId), decimal>> balances,
+        TargetAssignment deptYear, Guid employee)
     {
         var kpi = deptYear.KpiDefinition;
         var held = m.HeldUnder(deptYear, employee) is not null;
         decimal? Target(PeriodScope scope) => held ? m.Target(kpi, employee, scope, out _) : null;
+        // a balance is the last one read in the period, anything else is worked out over all of it
+        decimal? Actual(EvaluationPeriod period) => kpi.AggregationType == KpiAggregationType.Balance
+            ? balances.Where((_, j) => m.Months[j].StartDate >= period.StartDate && m.Months[j].EndDate <= period.EndDate)
+                .Select(b => b.TryGetValue((employee, kpi.Id), out var value) ? value : (decimal?)null)
+                .LastOrDefault(v => v is not null)
+            : m.Actual(kpi, employee, period.StartDate, period.EndDate);
         return new EmployeeAdjustNumbersDto(
             employee, Target(new PeriodScope(PeriodKind.Year, 0)),
             Enumerable.Range(0, 4).Select(q => Target(PeriodScope.Quarter(q))).ToList(),
             Enumerable.Range(0, 12).Select(j => Target(PeriodScope.Month(j))).ToList(),
-            m.Months.Select(p => m.Actual(kpi, employee, p.StartDate, p.EndDate)).ToList(),
-            m.Quarters.Select(p => m.Actual(kpi, employee, p.StartDate, p.EndDate)).ToList(),
+            m.Months.Select(Actual).ToList(),
+            m.Quarters.Select(Actual).ToList(),
+            Actual(m.YearPeriod),
             m.Quarters.Select(p => secondary.QuarterValue(deptYear.Id, employee, p.Id)).ToList());
     }
 }

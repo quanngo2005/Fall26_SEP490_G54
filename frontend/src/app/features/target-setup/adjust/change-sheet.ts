@@ -4,7 +4,15 @@ import { CHART_COLORS } from '../plan/plan-charts.component';
 import { AdjustCell, AdjustColumn, AdjustRow } from './adjust-grid.component';
 import { barsCell, MINUS, textCell as text } from './adjust-cells';
 import { LegendItem } from './adjust-sheet.component';
-import { ChangeLine, ChangeScope, Figures, figuresOf, levelOf, totalOf } from './change-figures';
+import {
+  ChangeLine,
+  ChangeScope,
+  Figures,
+  figuresOf,
+  leftOver,
+  levelOf,
+  totalOf,
+} from './change-figures';
 import { isEasier, Rate, rateOf } from './outlook';
 
 type Localization = I18nService['localization'];
@@ -44,7 +52,7 @@ export class ChangeSheet {
     const pick = (wide: number, narrow: number) => (edit ? wide : narrow);
     const name: AdjustColumn[] = [
       { id: 'name', label: edit ? words.col.kpi : p.employee, width: pick(300, 200), start: true },
-      ...(edit ? [{ id: 'unit', label: words.col.unit, width: 108, start: true }] : []),
+      ...(edit ? [{ id: 'unit', label: words.col.unit, width: 102, start: true }] : []),
     ];
     const month = p.month.replace('{n}', `${this.scope.index + 1}`);
     const quarter = p.quarter.replace('{n}', `${this.scope.index + 1}`);
@@ -66,7 +74,7 @@ export class ChangeSheet {
                 { id: 'target', label: p.target, width: 92, ...near },
                 { id: 'diff', label: words.col.diff, width: 72, ...near },
               ]),
-          ...(this.begun ? [{ id: 'rate', label: p.percent, width: 134, ...near }] : []),
+          ...(this.begun ? [{ id: 'rate', label: p.percent, width: 124, ...near }] : []),
           ...(this.answered
             ? []
             : [
@@ -74,7 +82,7 @@ export class ChangeSheet {
                 { id: 'forecast', label: p.forecast, width: pick(78, 72), ...year },
                 { id: 'yTarget', label: p.target, width: pick(116, 104), ...year },
                 { id: 'bars', label: '', width: pick(140, 116), ...year },
-                { id: 'yRate', label: p.percent, width: 136, ...year },
+                { id: 'yRate', label: p.percent, width: 124, ...year },
               ]),
           ...(edit ? [{ id: 'given', label: words.col.given, width: 176, split: true }] : []),
         ];
@@ -198,8 +206,8 @@ export class ChangeSheet {
     }
     delete cells['versus'];
     if (this.scope.kind === 'MONTH') {
-      const left = f.from - f.to;
-      const done = Math.abs(left) < 1e-6;
+      const left = leftOver(kpi, lines);
+      const done = left === 0;
       const { split } = this.t;
       cells['given'] = {
         kind: 'split',

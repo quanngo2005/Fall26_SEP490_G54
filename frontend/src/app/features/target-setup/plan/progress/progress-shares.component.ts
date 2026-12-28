@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { PlanKpi } from '../../../../core/target-plan.models';
 import { ActionIconComponent } from '../../../../shared/ui';
 import { ringPaths } from '../../list/completion-chart';
-import { isAdditive, isOver } from './plan-forecast';
+import { isSplit } from '../plan-engine';
+import { isOver } from './plan-forecast';
 import { Share } from './progress-people';
 import { ProgressText } from './progress-text';
 
@@ -11,7 +12,7 @@ const SHADES = 5;
 
 /**
  * Who brings how much to a KPI, and how fast: the departments of the branch or the employees of a department. Numbers
- * that do not add up (averages, ratios) are compared without a part of the whole.
+ * that are not shared out (averages, ratios) are compared without a part of the whole.
  */
 @Component({
   selector: 'app-progress-shares',
@@ -28,7 +29,7 @@ export class ProgressSharesComponent extends ProgressText {
   readonly openable = input(false);
   readonly opened = output<string>();
 
-  protected readonly adds = computed(() => isAdditive(this.kpi()));
+  protected readonly adds = computed(() => isSplit(this.kpi()));
   protected readonly over = computed(() => isOver(this.shares()[0]?.forecast));
   protected readonly who = computed(() =>
     this.people() ? this.text.employee : this.text.department,

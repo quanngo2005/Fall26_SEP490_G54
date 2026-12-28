@@ -30,7 +30,8 @@
   background: #fdeee2;
   color: #b45309;
   line-height: 22px;
-  &[data-status='APPLIED'] {
+  &[data-status='APPLIED'],
+  &[data-status='CONFIRMED'] {
     background: #e0f3ec;
     color: #047857;
   }

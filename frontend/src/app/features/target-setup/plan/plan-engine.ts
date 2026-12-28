@@ -78,6 +78,53 @@ export function distribute(total: number, weights: readonly number[], step: numb
 export const historyOf = (history: readonly PlanHistory[], year: number): PlanHistory | undefined =>
   history.find((h) => h.year === year);
 
+// ---------------------------------------------------------------- how a KPI is split
+
+interface Aggregated {
+  readonly aggregationType: PlanAggregation;
+}
+
+/** A balance (outstanding loans): its year is the last quarter, its quarter the last month. */
+export const isBalance = (kpi: Aggregated): boolean => kpi.aggregationType === 'BALANCE';
+
+/**
+ * Departments and employees share the number out and every period has its own: a cumulative KPI or a balance. Any other
+ * KPI has one level for everybody.
+ */
+export const isSplit = (kpi: Aggregated): boolean =>
+  kpi.aggregationType === 'SUM' || isBalance(kpi);
+
+/** The number of a period made by its parts in order; null for a balance whose last part is empty. */
+export const wholeOf = (kpi: Aggregated, parts: readonly (number | null)[]): number | null =>
+  isBalance(kpi) ? (parts.at(-1) ?? null) : sum(parts);
+
+/**
+ * The periods of a balance: each empty one lies on the straight line between the numbers around it (`opening` is the
+ * balance before the first period; without it the line starts flat). The last period must have a number.
+ */
+export function straightLine(
+  opening: number | null,
+  points: readonly (number | null)[],
+  step: number,
+): number[] {
+  const line = [opening, ...points];
+  let from = opening === null ? -1 : 0;
+  return points.map((value, i) => {
+    const at = i + 1;
+    if (value !== null) {
+      from = at;
+      return value;
+    }
+    const to = line.findIndex((v, j) => j > at && v !== null);
+    const end = line[to]!;
+    if (from < 0) {
+      return end;
+    }
+    const start = line[from]!;
+    return roundTo(start + ((end - start) * (at - from)) / (to - from), end < step ? 1 : step);
+  });
+}
+
 // ---------------------------------------------------------------- branch year
 
 /**

@@ -32,6 +32,12 @@ ul {
   padding: 0;
   list-style: none;
 }
+/* the charts it explains are left out on a narrower screen */
+@media (max-width: 1659.9px) {
+  ul {
+    display: none;
+  }
+}
 li {
   display: flex;
   align-items: center;
