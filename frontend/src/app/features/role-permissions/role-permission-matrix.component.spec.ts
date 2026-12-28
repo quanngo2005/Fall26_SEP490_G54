@@ -219,6 +219,11 @@ describe('RolePermissionMatrixComponent', () => {
     );
     expect(getComputedStyle(select).borderColor).toBe('rgb(191, 219, 254)');
 
+    // Disable global row/cell background transitions so getComputedStyle reads the target color immediately.
+    row.style.transition = 'none';
+    permCell.style.transition = 'none';
+    scopeCell.style.transition = 'none';
+
     const component = fixture.componentInstance as unknown as {
       setScope: (item: RolePermissionItem, v: string) => void;
     };
