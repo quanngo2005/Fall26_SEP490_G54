@@ -58,6 +58,23 @@ export class ResultSubmissionService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  getTransactionCodes(workId: string): Observable<WorkTransactions> {
+    return this.http
+      .get<ApiResponse<WorkTransactions>>(
+        `${this.url}/works/${encodeURIComponent(workId)}/transactions`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Takes a code that has not matched off the work; removing the last one of a submitted work reopens it. */
+  removeTransactionCode(workId: string, transactionId: string): Observable<WorkTransactions> {
+    return this.http
+      .delete<ApiResponse<WorkTransactions>>(
+        `${this.url}/works/${encodeURIComponent(workId)}/transactions/${encodeURIComponent(transactionId)}`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   withdraw(submissionId: string): Observable<SubmissionResult> {
     return this.http
       .post<ApiResponse<SubmissionResult>>(

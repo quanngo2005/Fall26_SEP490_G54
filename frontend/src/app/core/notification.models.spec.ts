@@ -5,7 +5,8 @@ describe('notificationLink', () => {
     type: NotificationItem['type'],
     relatedType: NotificationItem['relatedType'],
     relatedId: string | null = 'abc',
-  ) => notificationLink({ type, relatedType, relatedId });
+    permissions: string[] = ['CAMPAIGN_READ'],
+  ) => notificationLink({ type, relatedType, relatedId }, permissions);
 
   it('opens a work in the work board by id', () => {
     expect(link('WORK_ASSIGNED', 'WORK')).toEqual({
@@ -37,6 +38,17 @@ describe('notificationLink', () => {
       commands: ['/evaluations'],
     });
     expect(link('RESULT_PUBLISHED', 'EVALUATION_PERIOD')).toEqual({ commands: ['/my-evaluation'] });
+  });
+
+  it('opens a campaign on the screen the reader may use', () => {
+    const sales = ['WORK_READ', 'CAMPAIGN_CONTACT'];
+    expect(link('WORK_ASSIGNED', 'CAMPAIGN', 'abc', sales)).toEqual({
+      commands: ['/my-campaigns', 'abc'],
+    });
+    expect(link('CAMPAIGN_DECIDED', 'CAMPAIGN', null, sales)).toEqual({
+      commands: ['/my-campaigns'],
+    });
+    expect(link('CAMPAIGN_DECIDED', 'CAMPAIGN', 'abc', ['WORK_READ'])).toBeNull();
   });
 
   it('maps the remaining related records', () => {

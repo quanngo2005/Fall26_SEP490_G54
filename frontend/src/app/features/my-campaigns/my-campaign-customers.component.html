@@ -140,7 +140,7 @@
                           <a
                             class="button button-secondary"
                             routerLink="/my-work"
-                            [queryParams]="{ workId: customer.workId }"
+                            [state]="{ workId: customer.workId }"
                           >
                             {{customer.workStatus === 'REJECTED'
                                 ? text.openWorkResubmit

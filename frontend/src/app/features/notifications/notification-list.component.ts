@@ -224,12 +224,12 @@ export class NotificationListComponent extends LocalizedComponent {
           error: () => undefined,
         });
     }
-    const link = notificationLink(item);
+    const link = notificationLink(item, this.auth.currentUser()?.permissions);
     if (link) void this.router.navigate(link.commands, { state: link.state });
   }
 
   hasLink(item: NotificationItem): boolean {
-    return notificationLink(item) !== null;
+    return notificationLink(item, this.auth.currentUser()?.permissions) !== null;
   }
 
   markAllRead(): void {

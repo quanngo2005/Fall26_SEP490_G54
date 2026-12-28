@@ -237,8 +237,8 @@
                     </div>
                     <p class="submission-meta">
                       {{when(row.submittedAt)}}
-                      @if (row.codes) {
-                        · <span class="mono">{{row.codes}}</span>
+                      @if (row.cif) {
+                        · <span class="mono">{{row.cif}}</span>
                       }
                     </p>
                   </li>
@@ -250,6 +250,63 @@
               </p>
             }
           }
+        }
+        @if (codesState() === 'error') {
+          <p class="drawer-error-text" role="alert">{{text.codes.loadError}}</p>
+        }
+        @if (codes().length > 0) {
+          <h4 class="sub-title">{{text.codes.title}}</h4>
+          <ul class="submission-list">
+            @for (code of codes(); track code.id) {
+              <li>
+                <div class="submission-top">
+                  <span class="mono code-value">{{code.transactionCode}}</span>
+                  <span class="badge" [attr.data-tone]="toneOf(code.status)">
+                    {{text.submissions.match[code.status]}}
+                  </span>
+                </div>
+                @if (confirmingCode() === code.id) {
+                  <p class="submission-meta">
+                    {{isLastCode() ? text.codes.confirmLast : text.codes.confirm}}
+                  </p>
+                  <div class="code-actions">
+                    <button
+                      type="button"
+                      class="drawer-action"
+                      [disabled]="removingCode()"
+                      (click)="confirmingCode.set(null)"
+                    >
+                      {{text.codes.keep}}
+                    </button>
+                    <button
+                      type="button"
+                      class="drawer-action is-primary"
+                      [disabled]="removingCode()"
+                      (click)="removeCode(code)"
+                    >
+                      {{text.codes.confirmRemove}}
+                    </button>
+                  </div>
+                } @else if (code.status !== 'MATCHED') {
+                  <div class="code-actions">
+                    <button
+                      type="button"
+                      class="drawer-action"
+                      [disabled]="removingCode()"
+                      [attr.aria-label]="
+                        i18n.translate('work.detail.codes.removeLabel', {
+                          code: code.transactionCode,
+                        })
+                      "
+                      (click)="confirmingCode.set(code.id)"
+                    >
+                      {{text.codes.remove}}
+                    </button>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
         }
       </section>
 

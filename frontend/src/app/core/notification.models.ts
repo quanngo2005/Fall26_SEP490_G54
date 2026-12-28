@@ -1,3 +1,5 @@
+import { canReadCampaigns, canUpdateMyCampaigns } from './campaign-permissions';
+
 /** Mirrors G54.BLL.Dtos.Notification. Contract: docs/api/NOTIFICATION_CONTRACT.md. */
 
 export const NOTIFICATION_TYPES = [
@@ -103,9 +105,11 @@ export interface NotificationLink {
 /**
  * The screen a notification opens, or null when there is nothing to open. The type wins over the related record
  * because the same record is shown differently to its audience (an appeal is reviewed by a manager and read by the filer).
+ * A campaign goes to managers and to the Sales officers working on it, so its screen follows the reader's `permissions`.
  */
 export function notificationLink(
   item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'>,
+  permissions: readonly string[] | null | undefined,
 ): NotificationLink | null {
   const id = item.relatedId;
   switch (item.type) {
@@ -146,9 +150,13 @@ export function notificationLink(
     case 'HANDOVER':
       return { commands: ['/my-work'] };
     case 'CAMPAIGN':
-      return id
-        ? { commands: ['/campaigns/detail'], state: { campaignId: id } }
-        : { commands: ['/campaigns'] };
+      if (canReadCampaigns(permissions)) {
+        return id
+          ? { commands: ['/campaigns/detail'], state: { campaignId: id } }
+          : { commands: ['/campaigns'] };
+      }
+      if (!canUpdateMyCampaigns(permissions)) return null;
+      return { commands: id ? ['/my-campaigns', id] : ['/my-campaigns'] };
     case 'KPI':
       return { commands: ['/kpi-definitions'] };
     case 'TARGET':

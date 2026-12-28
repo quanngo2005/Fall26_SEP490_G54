@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
+import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { notificationLink, NotificationItem } from '../../core/notification.models';
 import { NotificationService } from '../../core/notification.service';
@@ -125,12 +126,13 @@ import { NotificationService } from '../../core/notification.service';
 })
 export class NotificationToastsComponent extends LocalizedComponent {
   protected readonly notifications = inject(NotificationService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
   open(item: NotificationItem): void {
     this.notifications.dismissToast(item.id);
     if (!item.isRead) this.notifications.markRead(item).subscribe({ error: () => undefined });
-    const link = notificationLink(item);
+    const link = notificationLink(item, this.auth.currentUser()?.permissions);
     void this.router.navigate(link ? link.commands : ['/notifications'], {
       state: link?.state,
     });

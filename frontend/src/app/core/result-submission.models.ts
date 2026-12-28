@@ -79,13 +79,15 @@ export interface SubmissionMetricInput {
 export interface WorkTransactions {
   workId: string;
   workStatus: string;
-  items: {
-    id: string;
-    transactionCode: string;
-    status: 'IN_REVIEW' | 'MATCHED' | 'NOT_MATCHED';
-    reason: string | null;
-    updatedAt: string;
-  }[];
+  items: WorkTransactionItem[];
+}
+
+export interface WorkTransactionItem {
+  id: string;
+  transactionCode: string;
+  status: 'IN_REVIEW' | 'MATCHED' | 'NOT_MATCHED';
+  reason: string | null;
+  updatedAt: string;
 }
 
 export interface SubmissionResult {

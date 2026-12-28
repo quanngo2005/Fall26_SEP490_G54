@@ -2623,6 +2623,19 @@
             "error": "Chưa tải được nhật ký hoạt động.",
             "system": "Hệ thống"
           },
+          "codes": {
+            "title": "Mã giao dịch",
+            "loadError": "Chưa tải được danh sách mã giao dịch.",
+            "remove": "Gỡ mã",
+            "removeLabel": "Gỡ mã {code}",
+            "confirm": "Gỡ mã này khỏi việc? Hệ thống sẽ không đối soát mã này cho việc nữa.",
+            "confirmLast": "Đây là mã cuối cùng. Gỡ mã thì việc trở lại Đang thực hiện để bạn nộp lại.",
+            "confirmRemove": "Xác nhận gỡ",
+            "keep": "Giữ lại",
+            "removed": "Đã gỡ mã {code}.",
+            "campaignLocked": "Chưa gỡ được. Khách chiến dịch đã chốt phải còn ít nhất một mã giao dịch.",
+            "removeError": "Chưa gỡ được mã. Bạn kiểm tra lại trạng thái của mã rồi thử lại."
+          },
           "submissions": {
             "title": "Bài nộp & đối soát",
             "none": "Chưa có bài nộp",
@@ -9876,6 +9889,19 @@
             "empty": "No activity yet.",
             "error": "The activity log could not be loaded.",
             "system": "System"
+          },
+          "codes": {
+            "title": "Transaction codes",
+            "loadError": "The transaction codes could not be loaded.",
+            "remove": "Remove code",
+            "removeLabel": "Remove code {code}",
+            "confirm": "Remove this code from the work? It will no longer be reconciled for this work.",
+            "confirmLast": "This is the last code. Removing it moves the work back to In progress so you can submit again.",
+            "confirmRemove": "Confirm removal",
+            "keep": "Keep",
+            "removed": "Code {code} was removed.",
+            "campaignLocked": "Not removed. A closed campaign customer must keep at least one transaction code.",
+            "removeError": "The code could not be removed. Check its status and try again."
           },
           "submissions": {
             "title": "Submissions & reconciliation",

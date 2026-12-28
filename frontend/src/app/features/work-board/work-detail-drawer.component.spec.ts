@@ -66,12 +66,29 @@ describe('WorkDetailDrawerComponent', () => {
     getSubmissionContext: jasmine.createSpy('getSubmissionContext'),
     createSubmission: jasmine.createSpy('createSubmission'),
     addTransactionCodes: jasmine.createSpy('addTransactionCodes'),
+    getTransactionCodes: jasmine.createSpy('getTransactionCodes'),
+    removeTransactionCode: jasmine.createSpy('removeTransactionCode'),
   };
   const mySubmissions = { detail: jasmine.createSpy('detail') };
   const employees = { me: jasmine.createSpy('me') };
   let fixture: ComponentFixture<WorkDetailDrawerComponent>;
   let element: HTMLElement;
   let changed: number;
+
+  const codesOf = (...items: [code: string, status: string][]) =>
+    of({
+      workId: 'w1',
+      workStatus: 'SUBMITTED',
+      items: items.map(([transactionCode, status]) => ({
+        id: `t-${transactionCode}`,
+        transactionCode,
+        status,
+        reason: null,
+        updatedAt: '2026-10-24T09:00:00+00:00',
+      })),
+    });
+  const button = (label: string) =>
+    Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
 
   async function setup(
     options: { work?: WorkDetail; me?: string; detailError?: HttpErrorResponse } = {},
@@ -128,6 +145,7 @@ describe('WorkDetailDrawerComponent', () => {
     submissions.addTransactionCodes.and.returnValue(
       of({ workId: 'w1', workStatus: 'SUBMITTED', items: [] }),
     );
+    submissions.getTransactionCodes.and.returnValue(codesOf());
     employees.me.and.returnValue(of({ id: options.me ?? 'emp-a' }));
     changed = 0;
 
@@ -319,7 +337,7 @@ describe('WorkDetailDrawerComponent', () => {
     mySubmissions.detail.and.returnValue(
       of({
         submissionId: 's2',
-        transactions: [{ transactionCode: 'GD-778899' }],
+        transactions: [],
         versions: [
           { submissionId: 's1', matchStatus: 'NOT_MATCHED' },
           { submissionId: 's2', matchStatus: 'MATCHED' },
@@ -333,9 +351,56 @@ describe('WorkDetailDrawerComponent', () => {
       (r) => r.textContent ?? '',
     );
     expect(rows.length).toBe(2);
-    expect(rows[0]).toContain('GD-778899');
+    expect(rows[0]).toContain('CIF 0012345');
     expect(rows[0]).toContain('Đã khớp');
     expect(rows[1]).toContain('Không khớp');
+  });
+
+  it('removes a code that has not matched, after a confirmation', async () => {
+    await setup({ work: detail({ status: 'SUBMITTED' }) });
+    submissions.getTransactionCodes.and.returnValue(
+      codesOf(['GD-1', 'MATCHED'], ['GD-2', 'NOT_MATCHED']),
+    );
+    submissions.removeTransactionCode.and.returnValue(codesOf(['GD-1', 'MATCHED']));
+    await create();
+
+    expect(element.querySelectorAll('.code-actions').length).toBe(1);
+    button('Gỡ mã')!.click();
+    fixture.detectChanges();
+    expect(submissions.removeTransactionCode).not.toHaveBeenCalled();
+
+    submissions.getTransactionCodes.and.returnValue(codesOf(['GD-1', 'MATCHED']));
+    button('Xác nhận gỡ')!.click();
+    fixture.detectChanges();
+
+    expect(submissions.removeTransactionCode).toHaveBeenCalledOnceWith('w1', 't-GD-2');
+    expect(element.textContent).toContain('Đã gỡ mã GD-2.');
+    expect(button('Gỡ mã')).toBeUndefined();
+    expect(changed).toBe(1);
+  });
+
+  it('warns before the last code goes and explains a refused removal', async () => {
+    await setup({ work: detail({ status: 'SUBMITTED' }) });
+    submissions.getTransactionCodes.and.returnValue(codesOf(['GD-2', 'IN_REVIEW']));
+    submissions.removeTransactionCode.and.returnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { errorCode: 'CAMPAIGN_WORK_LOCKED' } }),
+      ),
+    );
+    await create();
+
+    button('Gỡ mã')!.click();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Đây là mã cuối cùng.');
+    button('Xác nhận gỡ')!.click();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('phải còn ít nhất một mã giao dịch');
+    expect(element.textContent).toContain('GD-2');
+  });
+
+  it('does not ask for the codes when somebody else opens the work', async () => {
+    await setup({ me: 'emp-manager' });
+    expect(submissions.getTransactionCodes).not.toHaveBeenCalled();
   });
 
   it('closes on Escape, but leaves the panel open while a dialog is open', async () => {

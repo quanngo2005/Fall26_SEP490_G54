@@ -16,10 +16,11 @@ import { HandoverDetail } from '../../core/handover.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { MySubmissionDetail } from '../../core/my-submission.models';
 import { MySubmissionService } from '../../core/my-submission.service';
-import { SubmissionDetail } from '../../core/result-submission.models';
+import { SubmissionDetail, WorkTransactionItem } from '../../core/result-submission.models';
 import { ResultSubmissionService } from '../../core/result-submission.service';
 import { WorkActivity, WorkChecklistItem, WorkDetail, WorkListItem } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { apiErrorCode } from '../campaigns/campaign.utils';
 import { OPEN_FOR_ASSIGNEE, deadlineSpan, spanParts } from '../work-detail/work-detail.utils';
 import {
   ResultSubmitted,
@@ -36,7 +37,7 @@ interface SubmissionRow {
   id: string;
   versionNo: number;
   submittedAt: string;
-  codes: string;
+  cif: string | null;
   label: string;
   tone: Tone;
 }
@@ -85,6 +86,17 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
   protected readonly activitiesState = signal<LoadState>('loading');
   protected readonly submissions = signal<SubmissionRow[]>([]);
   protected readonly submissionsState = signal<LoadState>('loading');
+  /** The assignee's transaction codes; empty for anyone else. */
+  protected readonly codes = signal<WorkTransactionItem[]>([]);
+  protected readonly codesState = signal<LoadState>('loading');
+  /** The code waiting for "Gỡ mã" to be confirmed. */
+  protected readonly confirmingCode = signal<string | null>(null);
+  protected readonly removingCode = signal(false);
+  /** Removing the only code of a submitted work reopens it; a campaign customer's last code may be refused. */
+  protected readonly isLastCode = computed(() => {
+    const work = this.work();
+    return this.codes().length === 1 && work?.status === 'SUBMITTED' && !work.businessCampaignId;
+  });
   protected readonly isAssignee = signal(false);
   protected readonly planOpen = signal(false);
   protected readonly handoverOpen = signal(false);
@@ -148,6 +160,10 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.confirmingCode()) {
+      if (!this.removingCode()) this.confirmingCode.set(null);
+      return;
+    }
     // An open dialog takes the key first; the panel stays until it is closed.
     if (this.planOpen() || this.handoverOpen() || this.submitOpen()) return;
     this.closed.emit();
@@ -280,6 +296,38 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
     this.changed.emit();
   }
 
+  protected removeCode(code: WorkTransactionItem): void {
+    if (this.removingCode()) return;
+    this.removingCode.set(true);
+    this.submissionApi
+      .removeTransactionCode(this.workId(), code.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.closeRemoval();
+          this.showNotice(
+            'success',
+            this.i18n.translate('work.detail.codes.removed', { code: code.transactionCode }),
+          );
+          this.refresh();
+        },
+        error: (error: unknown) => {
+          this.closeRemoval();
+          const text = this.localization.work.detail.codes;
+          this.showNotice(
+            'error',
+            apiErrorCode(error) === 'CAMPAIGN_WORK_LOCKED' ? text.campaignLocked : text.removeError,
+          );
+          this.refresh();
+        },
+      });
+  }
+
+  private closeRemoval(): void {
+    this.removingCode.set(false);
+    this.confirmingCode.set(null);
+  }
+
   protected onResultSubmitted(outcome: ResultSubmitted): void {
     this.submitOpen.set(false);
     const toast = this.localization.work.detail.toast;
@@ -287,7 +335,11 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
       outcome.codesFailed ? 'error' : 'success',
       outcome.codesFailed ? toast.resultSubmittedCodesFailed : toast.resultSubmitted,
     );
-    // The status, progress and the submissions list changed: refresh them without blanking the panel.
+    this.refresh();
+  }
+
+  /** The status, progress and the submissions list changed: refresh them without blanking the panel. */
+  private refresh(): void {
     this.works
       .detail(this.workId())
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -327,6 +379,9 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
     this.activitiesState.set('loading');
     this.submissions.set([]);
     this.submissionsState.set('loading');
+    this.codes.set([]);
+    this.codesState.set('loading');
+    this.closeRemoval();
     this.isAssignee.set(false);
     this.planOpen.set(false);
     this.handoverOpen.set(false);
@@ -346,6 +401,20 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
       .subscribe((isAssignee) => {
         this.isAssignee.set(isAssignee);
         this.loadSubmissions(work, isAssignee);
+        if (isAssignee) this.loadCodes(work.id);
+      });
+  }
+
+  private loadCodes(id: string): void {
+    this.submissionApi
+      .getTransactionCodes(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ items }) => {
+          this.codes.set(items);
+          this.codesState.set('ready');
+        },
+        error: () => this.codesState.set('error'),
       });
   }
 
@@ -393,29 +462,23 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
     detail: MySubmissionDetail | null,
   ): SubmissionRow[] {
     const text = this.localization.work.detail.submissions;
-    const latestNo = Math.max(0, ...list.map((s) => s.submissionNo));
     return [...list]
       .sort((a, b) => b.submissionNo - a.submissionNo)
       .map((submission) => {
         const version = detail?.versions.find((v) => v.submissionId === submission.id);
-        const codes =
-          detail && submission.submissionNo === latestNo
-            ? detail.transactions.map((t) => t.transactionCode)
-            : [];
-        if (work.customerCif) codes.push(`CIF ${work.customerCif}`);
         const known = (text.status as Record<string, string>)[submission.status];
         return {
           id: submission.id,
           versionNo: submission.submissionNo,
           submittedAt: submission.submittedAt,
-          codes: codes.join(', '),
+          cif: work.customerCif ? `CIF ${work.customerCif}` : null,
           label: (version ? text.match[version.matchStatus] : null) ?? known ?? submission.status,
           tone: version ? this.toneOf(version.matchStatus) : 'gray',
         };
       });
   }
 
-  private toneOf(match: string): Tone {
+  protected toneOf(match: string): Tone {
     if (match === 'MATCHED') return 'green';
     if (match === 'NOT_MATCHED') return 'red';
     return 'gray';

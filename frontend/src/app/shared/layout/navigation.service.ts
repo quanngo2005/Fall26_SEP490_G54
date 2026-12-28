@@ -363,6 +363,7 @@ export class NavigationService {
     '/home',
     '/my-work',
     '/work-monitor',
+    '/submissions',
     '/my-targets',
     '/my-campaigns',
     '/my-evaluation',

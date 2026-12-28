@@ -1,4 +1,6 @@
-# BPMS – Frontend Status (as of 27/12/2026)
+# BPMS – Frontend Status (as of 28/12/2026)
+
+✅ Early Work fixes (2026-12-28, Work Phase 1). "Mở việc" on `/my-campaigns/:id` opens the right work (id in router state, it was a query parameter nobody read). A campaign notification opens `/campaigns/detail` for readers with `CAMPAIGN_READ` and `/my-campaigns/:id` for Sales officers, who were sent back to `/home`. The work side panel lists the assignee's transaction codes with their match state; a code that has not matched can be removed after a confirmation (`DELETE /works/{id}/transactions/{transactionId}`), and a refusal for a closed campaign customer is explained. `/submissions` can be picked in `/sidebar-settings`. Checked in Edge against the real API (panel at 375, 768 and 1440 px, VI/EN). Gap: a submitted work still has no way to add a replacement code from the panel while other codes remain.
 
 ✅ Campaign flow checked end to end (2026-12-27). The result of a customer is written by the client in vi and en, "days left" comes from the server, and an employee whose customer was moved to someone else is told so when saving. Checked in Edge against the real API: plan, edit, approve, reject, import, assign by hand and by rule, every contact result, reconciliation, monitoring and completion, with their error cases; detail, Customers tab and My customers at 375 / 768 / 1440 px in vi and en have no page overflow.
 

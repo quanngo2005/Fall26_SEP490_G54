@@ -1,5 +1,6 @@
 import { Component, ElementRef, HostListener, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { notificationLink, NotificationItem } from '../../core/notification.models';
 import { NotificationService } from '../../core/notification.service';
@@ -14,6 +15,7 @@ import { LayoutIconComponent } from './layout-icon.component';
 })
 export class NotificationBellComponent extends LocalizedComponent {
   protected readonly notifications = inject(NotificationService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -64,7 +66,7 @@ export class NotificationBellComponent extends LocalizedComponent {
   openItem(item: NotificationItem): void {
     this.open.set(false);
     if (!item.isRead) this.notifications.markRead(item).subscribe({ error: () => undefined });
-    const link = notificationLink(item);
+    const link = notificationLink(item, this.auth.currentUser()?.permissions);
     if (link) void this.router.navigate(link.commands, { state: link.state });
     else void this.router.navigate(['/notifications']);
   }
