@@ -227,6 +227,9 @@ public sealed class CampaignControllerTests
                 "Đã phê duyệt kế hoạch chiến dịch kinh doanh thành công."));
         }
 
+        public Task<CampaignWeeklyProgressDto> GetWeeklyProgressAsync(Guid id, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<CampaignListOverviewDto> GetCampaignsAsync(
             string? search,
             string? status,

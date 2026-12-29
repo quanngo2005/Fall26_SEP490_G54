@@ -61,6 +61,15 @@ public sealed record CampaignParticipantItemDto(
     int AssignedTasksCount,
     int CompletedTasksCount);
 
+/// <summary>
+/// Cumulative progress at the end of each week. <c>CustomersWithoutHistory</c> were handled before contacts were kept, so
+/// no week counts them.
+/// </summary>
+public sealed record CampaignWeeklyProgressDto(int CustomerTotal, int CustomersWithoutHistory, IReadOnlyList<CampaignWeekDto> Weeks);
+
+/// <summary><c>Contacts</c> is the number made in the week; <c>Handled</c> and <c>Agreed</c> add up since the start.</summary>
+public sealed record CampaignWeekDto(DateOnly From, DateOnly To, int Contacts, int Handled, int Agreed, decimal TimeElapsedPercent);
+
 public sealed record CampaignMetricsDto(
     int TotalWorksCount,
     int CompletedWorksCount,

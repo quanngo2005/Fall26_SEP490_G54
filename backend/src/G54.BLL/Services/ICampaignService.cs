@@ -18,6 +18,11 @@ public interface ICampaignService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
+    Task<CampaignWeeklyProgressDto> GetWeeklyProgressAsync(
+        Guid id,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
     Task<CampaignDetailDto> CreateCampaignAsync(
         CreateCampaignRequestDto request,
         Guid currentUserId,

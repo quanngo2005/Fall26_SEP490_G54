@@ -53,6 +53,17 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
         return Ok(ApiResponse.Ok(result, "Lấy thông tin chi tiết chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 
+    /// <summary>Handled and agreed customers at the end of each week, from the contact history.</summary>
+    [HttpGet("{id:guid}/weekly-progress")]
+    [ProducesResponseType<ApiResponse<CampaignWeeklyProgressDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [HasPermission("campaign", "read", PermissionScopes.Dept)]
+    public async Task<ActionResult<ApiResponse<CampaignWeeklyProgressDto>>> GetWeeklyProgress(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await campaignService.GetWeeklyProgressAsync(id, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     /// <summary>
     /// Creates a new campaign plan.
     /// </summary>
