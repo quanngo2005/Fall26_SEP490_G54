@@ -427,10 +427,10 @@ public sealed partial class WorkService
         var lastContact = await db.WorkActivities
             .Where(a => a.WorkId == work.Id && a.ContactResult != null)
             .OrderByDescending(a => a.CreatedAt)
-            .Select(a => new { a.Id, a.ActorEmployeeId, a.UndoneAt, UndoUntil = a.CreatedAt + WorkContactService.UndoWindow })
+            .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
-        var isUndoable = lastContact is { UndoneAt: null } && lastContact.ActorEmployeeId == viewerEmployeeId
-            && work.AssigneeEmployeeId == viewerEmployeeId && lastContact.UndoUntil >= time.GetUtcNow();
+        var isUndoable = lastContact is not null && lastContact.ActorEmployeeId == viewerEmployeeId && work.AssigneeEmployeeId == viewerEmployeeId
+            && await WorkContactService.IsUndoableAsync(db, lastContact, work, time.GetUtcNow(), cancellationToken);
         return MapToDetail(
             work,
             work.WorkType?.Name,
@@ -439,7 +439,7 @@ public sealed partial class WorkService
             assignee?.EmployeeCode,
             new DetailExtras(
                 checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose, canReopen,
-                isUndoable ? lastContact!.Id : null, isUndoable ? lastContact!.UndoUntil : null));
+                isUndoable ? lastContact!.Id : null, isUndoable ? lastContact!.CreatedAt + WorkContactService.UndoWindow : null));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>

@@ -169,7 +169,7 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         var note = NormalizeNote(entry);
         var work = customer.Work;
         var before = work is null ? null : Capture(work, customer);
-        var plan = ContactFlow.NextPlan(PendingPlan(work), entry.Channel, entry.Result, entry.NextStepType, entry.NextStepAt, now);
+        var plan = ContactFlow.NextPlan(PendingPlan(work), entry.Channel, entry.Result, entry.NextStepType, entry.NextStepAt, time.GetBusinessNow());
         var status = ContactFlow.NextStatus(customer.ContactStatus, entry.Channel, entry.Result, plan);
 
         WorkActivity? contact = null;
@@ -189,7 +189,7 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
             customer.CallAnswered = entry.Result != ContactResult.NoAnswer;
             customer.MissedCallCount += entry is { Result: ContactResult.NoAnswer, Channel: ContactChannel.Call } ? 1 : 0;
             customer.AppointmentAt = plan is { Type: ContactNextStep.Appointment } meeting ? meeting.At : null;
-            customer.MetAt = entry is { Result: ContactResult.Talked, Channel: ContactChannel.Meeting } ? entry.MetAt ?? now : customer.MetAt;
+            customer.MetAt = entry is { Result: ContactResult.Talked, Channel: ContactChannel.Meeting } ? entry.MetAt ?? time.GetBusinessNow().ToUniversalTime() : customer.MetAt;
         }
 
         customer.ContactStatus = status;
@@ -248,7 +248,7 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         }
 
         var now = time.GetUtcNow();
-        if (await UndoableStateAsync(contact, work, customer, now, cancellationToken) is not { } before)
+        if (await UndoableStateAsync(db, contact, work, customer?.ContactStatus, now, cancellationToken) is not { } before)
         {
             throw new BusinessRuleException(ErrorCodes.ContactUndoUnavailable, null, 409);
         }
@@ -300,7 +300,7 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         var now = time.GetUtcNow();
         var note = NormalizeNote(entry);
         var before = Capture(work, null);
-        var plan = ContactFlow.NextPlan(PendingPlan(work), entry.Channel, entry.Result, entry.NextStepType, entry.NextStepAt, now);
+        var plan = ContactFlow.NextPlan(PendingPlan(work), entry.Channel, entry.Result, entry.NextStepType, entry.NextStepAt, time.GetBusinessNow());
         work.Status = work.Status == WorkStatus.New ? WorkStatus.InProgress : work.Status;
         var contact = LogContact(null, work, null, employee.Id, entry, note, plan, before, now);
         await db.SaveChangesAsync(cancellationToken);
@@ -401,9 +401,17 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         return contact;
     }
 
+    /// <summary>Whether the author may still take <paramref name="contact"/> back, as shown on the work detail.</summary>
+    internal static async Task<bool> IsUndoableAsync(
+        AppDbContext db, WorkActivity contact, Work work, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var contactStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, cancellationToken);
+        return await UndoableStateAsync(db, contact, work, contactStatus, now, cancellationToken) is not null;
+    }
+
     /// <summary>The state to go back to, or null when the contact can no longer be taken back.</summary>
-    private async Task<State?> UndoableStateAsync(
-        WorkActivity contact, Work work, CampaignCustomer? customer, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<State?> UndoableStateAsync(
+        AppDbContext db, WorkActivity contact, Work work, CampaignContactStatus? contactStatus, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (contact.UndoneAt is not null || now - contact.CreatedAt > UndoWindow || contact.Detail is null)
         {
@@ -413,7 +421,7 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         var detail = JsonNode.Parse(contact.Detail)!;
         var before = detail[BeforeKey].Deserialize<State>(StateJson);
         var after = detail[AfterKey].Deserialize<State>(StateJson);
-        if (after is null || after.WorkStatus != work.Status || after.Outcome != work.Outcome || after.ContactStatus != customer?.ContactStatus)
+        if (after is null || after.WorkStatus != work.Status || after.Outcome != work.Outcome || after.ContactStatus != contactStatus)
         {
             return null;
         }

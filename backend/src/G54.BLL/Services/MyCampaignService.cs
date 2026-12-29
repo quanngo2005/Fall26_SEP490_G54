@@ -256,7 +256,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 new { outcome = work.Outcome, reasonCode = request.ReasonCode, reason, lostReason = customer.LostReason, lostNote = customer.LostNote },
                 now));
             work.Status = customer.ContactStatus == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
-            work.NextStepAt = customer.AppointmentAt > now ? customer.AppointmentAt : null;
+            work.NextStepAt = customer.AppointmentAt > _time.GetBusinessNow() ? customer.AppointmentAt : null;
             work.NextStepType = work.NextStepAt is null ? null : ContactNextStep.Appointment;
             work.Outcome = null;
             work.ExclusionConfirmedBy = null;
