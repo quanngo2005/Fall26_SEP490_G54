@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace G54.BLL.Services;
 
-public sealed class HandoverEscalationService(AppDbContext db, TimeProvider time) : IHandoverEscalationService
+public sealed class HandoverEscalationService(
+    AppDbContext db,
+    TimeProvider time,
+    INotifier? notifier = null) : IHandoverEscalationService
 {
     public async Task<int> EscalateOverdueAsync(TimeSpan sla, CancellationToken cancellationToken = default)
     {
@@ -12,6 +15,8 @@ public sealed class HandoverEscalationService(AppDbContext db, TimeProvider time
         var cutoff = now - sla;
 
         var overdue = await db.TaskHandovers
+            .Include(h => h.Work)
+            .Include(h => h.FromEmployee)
             .Include(h => h.ToEmployee)
             .Where(h => h.Status == HandoverStatus.Pending
                 && h.EscalatedAt == null
@@ -27,6 +32,24 @@ public sealed class HandoverEscalationService(AppDbContext db, TimeProvider time
         }
 
         await db.SaveChangesAsync(cancellationToken);
+
+        if (overdue.Count > 0 && notifier is not null)
+        {
+            var drafts = overdue
+                .Where(h => h.EscalatedToEmployeeId.HasValue && h.Work is not null && h.FromEmployee is not null && h.ToEmployee is not null)
+                .Select(h => AutomaticNotifications.HandoverOverdueReminder(
+                    h,
+                    h.Work,
+                    h.FromEmployee,
+                    h.ToEmployee,
+                    h.EscalatedToEmployeeId!.Value))
+                .ToList();
+            if (drafts.Count > 0)
+            {
+                await notifier.TryPublishAsync(drafts, cancellationToken);
+            }
+        }
+
         return overdue.Count;
     }
 }

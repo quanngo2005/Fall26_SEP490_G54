@@ -1312,6 +1312,7 @@ public sealed partial class TargetSetupService(
         }
 
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
+        var coveredDeptIds = new List<Guid>();
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             // Load all tracked branch-year rows and their children
@@ -1462,36 +1463,37 @@ public sealed partial class TargetSetupService(
                     departmentId: row.DepartmentId, year: year, cancellationToken: ct);
             }
 
-            var coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
-            var deptNotifyDrafts = new List<NotificationDraft>();
-            foreach (var deptId in coveredDeptIds)
-            {
-                try
-                {
-                    var detail = await departmentService.GetDepartmentAsync(userId, deptId, ct);
-                    if (detail.Manager is not null)
-                    {
-                        deptNotifyDrafts.Add(new NotificationDraft(
-                            detail.Manager.Id,
-                            NotificationType.TargetRevised,
-                            "Chỉ tiêu phòng ban đã được phát hành",
-                            $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
-                            NotificationSeverity.Important,
-                            NotificationRelatedType.Target,
-                            null));
-                    }
-                }
-                catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
-                {
-                    // Department resolution is best-effort for this notification; never block the publish on it.
-                }
-            }
-
-            if (deptNotifyDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(deptNotifyDrafts, ct);
-            }
+            coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
         }, cancellationToken);
+
+        var deptNotifyDrafts = new List<NotificationDraft>();
+        foreach (var deptId in coveredDeptIds)
+        {
+            try
+            {
+                var detail = await departmentService.GetDepartmentAsync(userId, deptId, cancellationToken);
+                if (detail.Manager is not null)
+                {
+                    deptNotifyDrafts.Add(new NotificationDraft(
+                        detail.Manager.Id,
+                        NotificationType.TargetRevised,
+                        "Chỉ tiêu phòng ban đã được phát hành",
+                        $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
+                        NotificationSeverity.Important,
+                        NotificationRelatedType.Target,
+                        null));
+                }
+            }
+            catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+            {
+                // Department resolution is best-effort for this notification; never block the publish on it.
+            }
+        }
+
+        if (deptNotifyDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(deptNotifyDrafts, cancellationToken);
+        }
 
         // 6. Load updated counts and return result
         var now2 = DateTimeOffset.UtcNow;
@@ -2001,6 +2003,7 @@ public sealed partial class TargetSetupService(
             throw new BusinessRuleException(ErrorCodes.TargetEmployeePublishBlocked, null, 422, blockers);
         }
 
+        List<NotificationDraft> publishDrafts = [];
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTimeOffset.UtcNow;
@@ -2078,8 +2081,8 @@ public sealed partial class TargetSetupService(
                     cancellationToken: ct);
             }
 
-            // D20: persist a notification for every employee newly covered by this publish.
-            var publishDrafts = coveredEmployeeIds
+            // D20: prepare notifications for every employee newly covered by this publish (sent after commit).
+            publishDrafts = coveredEmployeeIds
                 .Select(employeeId => new NotificationDraft(
                     employeeId,
                     NotificationType.TargetRevised,
@@ -2089,11 +2092,12 @@ public sealed partial class TargetSetupService(
                     NotificationRelatedType.Target,
                     null))
                 .ToList();
-            if (publishDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(publishDrafts, ct);
-            }
         }, cancellationToken);
+
+        if (publishDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(publishDrafts, cancellationToken);
+        }
 
         return new PublishEmployeesResultDto(
             PublishedAt: DateTimeOffset.UtcNow,

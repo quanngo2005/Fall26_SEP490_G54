@@ -386,4 +386,16 @@ describe('WorkAnnouncementComposerComponent', () => {
     expect(works.list).toHaveBeenCalledWith({ page: 1, pageSize: 50 });
     expect(text(el.querySelector('.preview-link-tag'))).toContain('WK-1042');
   });
+
+  it('Composer_CancelFromNotifications_ReturnsToNotificationInbox', async () => {
+    await configure({ from: 'notifications' });
+    const router = TestBed.inject(Router);
+    const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = create();
+    const el = root(fixture);
+
+    expect(text(el.querySelector('.ui-page-actions button'))).toBe('Quay lại hộp thư thông báo');
+    el.querySelector<HTMLButtonElement>('#announcement-cancel')!.click();
+    expect(navSpy).toHaveBeenCalledOnceWith(['/notifications']);
+  });
 });

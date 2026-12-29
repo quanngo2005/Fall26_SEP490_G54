@@ -29,16 +29,45 @@
         </button>
       </header>
 
+      <div class="panel-tabs" role="tablist" [attr.aria-label]="t.filterStatus">
+        <button
+          type="button"
+          role="tab"
+          class="panel-tab"
+          [class.is-active]="tab() === 'all'"
+          [attr.aria-selected]="tab() === 'all'"
+          (click)="selectTab('all')"
+        >
+          {{t.tabAll}}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="panel-tab"
+          [class.is-active]="tab() === 'unread'"
+          [attr.aria-selected]="tab() === 'unread'"
+          (click)="selectTab('unread')"
+        >
+          {{t.tabUnread}}
+          @if (notifications.unreadCount() > 0) {
+            <span class="panel-tab-count">{{badgeText}}</span>
+          }
+        </button>
+      </div>
+
       <div class="panel-body" [attr.aria-busy]="notifications.recentLoading()">
         @if (notifications.recentFailed() && notifications.recent().length === 0) {
-          <p class="state state-error" role="alert">{{t.loadFailed}}</p>
+          <div class="state state-error" role="alert">
+            <p>{{t.loadFailed}}</p>
+            <button type="button" class="retry-button" (click)="retry()">{{t.retry}}</button>
+          </div>
         } @else if (notifications.recentLoading() && notifications.recent().length === 0) {
           <p class="state" role="status">{{t.loading}}</p>
-        } @else if (notifications.recent().length === 0) {
-          <p class="state">{{t.empty}}</p>
+        } @else if (visibleItems().length === 0) {
+          <p class="state">{{tab() === 'unread' ? t.bellEmptyUnread : t.empty}}</p>
         } @else {
           <ul class="items">
-            @for (item of notifications.recent(); track item.id) {
+            @for (item of visibleItems(); track item.id) {
               <li>
                 <button
                   type="button"
@@ -49,13 +78,21 @@
                 >
                   <span class="dot" aria-hidden="true"></span>
                   <span class="item-main">
-                    <span class="item-title">{{item.title}}</span>
+                    <span class="item-title-row">
+                      <span class="item-title">{{item.title}}</span>
+                      @if (item.severity === 'IMPORTANT') {
+                        <span class="item-important-tag">{{t.severities.IMPORTANT}}</span>
+                      }
+                    </span>
                     @if (item.body) {
                       <span class="item-body">{{item.body}}</span>
                     }
                     <span class="item-meta">
                       <span class="item-type">{{typeLabel(item)}}</span>
-                      <span class="item-time">{{time(item)}}</span>
+                      <span class="item-sep" aria-hidden="true">·</span>
+                      <span class="item-sender">{{item.senderName ?? t.system}}</span>
+                      <span class="item-sep" aria-hidden="true">·</span>
+                      <span class="item-time" [attr.title]="exactTime(item)">{{time(item)}}</span>
                     </span>
                   </span>
                 </button>

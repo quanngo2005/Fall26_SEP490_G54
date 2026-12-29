@@ -26,7 +26,18 @@ public sealed class GlobalExceptionHandler(
     {
         if (LastAlertAt.Count > MaxTrackedAlerts)
         {
-            LastAlertAt.Clear();
+            foreach (var entry in LastAlertAt)
+            {
+                if (now - entry.Value >= AlertWindow)
+                {
+                    LastAlertAt.TryRemove(entry.Key, out _);
+                }
+            }
+
+            if (LastAlertAt.Count > MaxTrackedAlerts)
+            {
+                LastAlertAt.Clear();
+            }
         }
 
         var alert = false;

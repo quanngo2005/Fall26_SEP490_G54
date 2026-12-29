@@ -85,9 +85,14 @@ describe('Notification bell and toasts', () => {
       );
     fixture.detectChanges();
 
+    // Opens on 'all' when unreadCount was 0 before click; switches cleanly to 'unread' tab
     expect(root.querySelectorAll('.item').length).toBe(2);
     expect(root.querySelector('.item.is-unread .item-title')?.textContent).toContain('Title a');
     expect(root.querySelector('.panel')).not.toBeNull();
+
+    fixture.componentInstance.selectTab('unread');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.item').length).toBe(1);
   });
 
   it('shows the empty and error states', () => {
@@ -107,6 +112,14 @@ describe('Notification bell and toasts', () => {
     http.expectOne((r) => r.url === url).flush({}, { status: 500, statusText: 'Error' });
     fixture.detectChanges();
     expect(root.querySelector('.state-error')?.textContent).toContain('Không tải được');
+
+    (root.querySelector('.retry-button') as HTMLButtonElement).click();
+    http.expectOne(`${url}/unread-count`).flush(envelope({ count: 0 }));
+    http
+      .expectOne((r) => r.url === url)
+      .flush(envelope({ items: [], totalCount: 0, page: 1, pageSize: 8 }));
+    fixture.detectChanges();
+    expect(root.querySelector('.state-error')).toBeNull();
   });
 
   it('opens an item: marks it read and goes to its screen', () => {
@@ -186,5 +199,42 @@ describe('Notification bell and toasts', () => {
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalled();
     expect(root.querySelectorAll('.toast').length).toBe(0);
+  });
+
+  it('routes an employee clicking a campaign notification to /my-campaigns/:id', () => {
+    const auth = TestBed.inject(AuthService) as unknown as {
+      currentUser: ReturnType<typeof signal<{ permissions: string[] } | null>>;
+    };
+    auth.currentUser.set({ permissions: ['NOTIFICATION_READ', 'CAMPAIGN_CONTACT'] });
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+
+    const fixture = render();
+    const campaignItem = item('c-note', {
+      type: 'CAMPAIGN_DECIDED',
+      relatedType: 'CAMPAIGN',
+      relatedId: 'cmp-42',
+    });
+    fixture.componentInstance.openItem(campaignItem);
+    http.expectOne(`${url}/c-note/read`).flush(envelope({ ...campaignItem, isRead: true }));
+
+    expect(navigate).toHaveBeenCalledWith(['/my-campaigns', 'cmp-42'], { state: undefined });
+  });
+
+  it('shows overflow summary pill on toasts and navigates to inbox on click', () => {
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(NotificationToastsComponent);
+    service.toasts.set([item('s1', { type: 'SYSTEM_ALERT', severity: 'IMPORTANT' })]);
+    service.overflowToastCount.set(3);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(root.querySelector('.toast.is-alert')).not.toBeNull();
+    const overflowBtn = root.querySelector('.toast-overflow') as HTMLButtonElement;
+    expect(overflowBtn.textContent).toContain('+3');
+    overflowBtn.click();
+    expect(service.overflowToastCount()).toBe(0);
+    expect(navigate).toHaveBeenCalledWith(['/notifications']);
   });
 });

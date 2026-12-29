@@ -411,9 +411,15 @@ public sealed partial class AppealService(
         }
 
         LogAppealAction(logger, $"FILE_{appealType}", appeal.Id, caller.Employee.Id, null);
-        if (notifier is not null && AutomaticNotifications.EvaluationAppealFiled(appeal, evaluation.EvaluationPeriod, caller.Employee) is { } draft)
+        if (notifier is not null)
         {
-            await notifier.TryPublishAsync([draft], cancellationToken);
+            var managerIds = await NotificationRecipients.ActiveDirectManagersOrDeptManagersAsync(db, caller.Employee, cancellationToken);
+            var drafts = AutomaticNotifications.EvaluationAppealFiledToManagers(
+                appeal, evaluation.EvaluationPeriod, caller.Employee, managerIds);
+            if (drafts.Count > 0)
+            {
+                await notifier.TryPublishAsync(drafts, cancellationToken);
+            }
         }
 
         return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
@@ -570,9 +576,27 @@ public sealed partial class AppealService(
         LogAppealAction(logger, $"DM_{action}", appeal.Id, caller.Employee.Id, null);
         if (notifier is not null)
         {
-            await notifier.TryPublishAsync(
-                [AutomaticNotifications.EvaluationAppealDecided(appeal, appeal.PerformanceEvaluation.EvaluationPeriod, caller.Employee, notificationCode, note)],
-                cancellationToken);
+            var drafts = new List<NotificationDraft>
+            {
+                AutomaticNotifications.EvaluationAppealDecided(appeal, appeal.PerformanceEvaluation.EvaluationPeriod, caller.Employee, notificationCode, note),
+            };
+            if (action != DmAppealActions.Return)
+            {
+                var toBm = appeal.AppealType == AppealTargetTypes.Work;
+                var queueRecipients = toBm
+                    ? await NotificationRecipients.ActiveBranchManagersInBranchAsync(db, appeal.Employee.DepartmentId, cancellationToken)
+                    : await NotificationRecipients.ActiveVerifiersAsync(db, cancellationToken);
+                drafts.AddRange(AutomaticNotifications.AppealForwarded(
+                    appeal,
+                    appeal.PerformanceEvaluation.EvaluationPeriod,
+                    caller.Employee,
+                    appeal.Employee,
+                    queueRecipients,
+                    toBranchManager: toBm,
+                    note));
+            }
+
+            await notifier.TryPublishAsync(drafts, cancellationToken);
         }
 
         return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);

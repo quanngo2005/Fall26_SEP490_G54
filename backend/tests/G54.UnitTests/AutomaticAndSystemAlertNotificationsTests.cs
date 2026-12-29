@@ -109,6 +109,94 @@ public sealed class AutomaticAndSystemAlertNotificationsTests
 
         var sysAlerts = AutomaticNotifications.SystemAlertForAdmins([admin.Id], "Cảnh báo lỗi hệ thống", "TraceId 123");
         Assert.Equal(NotificationType.SystemAlert, Assert.Single(sysAlerts).Type);
+
+        var kpi = new KpiDefinition { Id = Guid.NewGuid(), Code = "KPI-1", Name = "CASA" };
+        Assert.Equal(NotificationType.KpiSubmitted, Assert.Single(AutomaticNotifications.KpisBatchSubmitted([kpi], admin.Id, [manager.Id])).Type);
+        Assert.Equal(NotificationType.KpiDeactivated, Assert.Single(AutomaticNotifications.KpisBatchDeactivated([kpi], period, "Đổi chính sách", admin.Id, [manager.Id])).Type);
+        Assert.Equal(NotificationType.EvaluationProfileSubmitted, Assert.Single(AutomaticNotifications.EvaluationProfilesBatchSubmitted([profile], admin.Id, [manager.Id])).Type);
+
+        var fwdQa = AutomaticNotifications.AppealForwarded(appeal, period, manager, staff, [qa.Id, manager.Id, staff.Id], toBranchManager: false, "Nhờ QA kiểm tra");
+        Assert.Equal(qa.Id, Assert.Single(fwdQa).RecipientEmployeeId);
+        Assert.Equal(NotificationType.AppealFiled, fwdQa[0].Type);
+        Assert.Contains("QA", fwdQa[0].Title, StringComparison.Ordinal);
+
+        var fwdBm = AutomaticNotifications.AppealForwarded(appeal, period, manager, staff, [admin.Id], toBranchManager: true, null);
+        Assert.Equal(admin.Id, Assert.Single(fwdBm).RecipientEmployeeId);
+        Assert.Contains("Giám đốc", fwdBm[0].Title, StringComparison.Ordinal);
+
+        var handover = new TaskHandover { Id = Guid.NewGuid(), WorkId = work.Id, FromEmployeeId = staff.Id, ToEmployeeId = qa.Id };
+        var reminder = AutomaticNotifications.HandoverOverdueReminder(handover, work, staff, qa, manager.Id);
+        Assert.Equal(NotificationType.HandoverRequested, reminder.Type);
+        Assert.Equal(manager.Id, reminder.RecipientEmployeeId);
+        Assert.Equal(NotificationRelatedType.Handover, reminder.RelatedType);
+    }
+
+    [Fact]
+    public async Task NotificationRecipients_ScopesBranchManagersToDepartmentBranch_AndFallsBackWhenDirectManagerInactive()
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var br1 = new Department { Id = Guid.NewGuid(), Code = "BR1", Name = "Branch 1", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
+        var br2 = new Department { Id = Guid.NewGuid(), Code = "BR2", Name = "Branch 2", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
+        var dept1 = new Department { Id = Guid.NewGuid(), Code = "D1", Name = "Dept 1", ParentDepartmentId = br1.Id, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active };
+        var team1 = new Department { Id = Guid.NewGuid(), Code = "T1", Name = "Team 1", ParentDepartmentId = dept1.Id, LevelType = DepartmentLevelType.Team, Status = RecordStatus.Active };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "POS", Title = "Pos", Status = RecordStatus.Active };
+        var bmRole = new Role { Id = Guid.NewGuid(), Code = "BRANCH_MANAGER", Name = "BM", Status = RecordStatus.Active };
+        var dmRole = new Role { Id = Guid.NewGuid(), Code = "DEPT_MANAGER", Name = "DM", Status = RecordStatus.Active };
+
+        var bm1 = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM1", FullName = "BM One", Email = "bm1@t", DepartmentId = br1.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active };
+        var bm2 = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM2", FullName = "BM Two", Email = "bm2@t", DepartmentId = br2.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active };
+        var dm1 = new Employee { Id = Guid.NewGuid(), EmployeeCode = "DM1", FullName = "DM One", Email = "dm1@t", DepartmentId = dept1.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active };
+        var inactiveMgr = new Employee { Id = Guid.NewGuid(), EmployeeCode = "OLD", FullName = "Inactive Mgr", Email = "old@t", DepartmentId = dept1.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Inactive };
+        var staff = new Employee { Id = Guid.NewGuid(), EmployeeCode = "EMP", FullName = "Staff", Email = "emp@t", DepartmentId = team1.Id, JobPositionId = pos.Id, ManagerId = inactiveMgr.Id, Status = EmployeeStatus.Active };
+
+        var bm1Acc = new Account { Id = Guid.NewGuid(), EmployeeId = bm1.Id, Username = "bm1", PasswordHash = "h" };
+        var bm2Acc = new Account { Id = Guid.NewGuid(), EmployeeId = bm2.Id, Username = "bm2", PasswordHash = "h" };
+        var dm1Acc = new Account { Id = Guid.NewGuid(), EmployeeId = dm1.Id, Username = "dm1", PasswordHash = "h" };
+
+        db.AddRange(br1, br2, dept1, team1, pos, bmRole, dmRole, bm1, bm2, dm1, inactiveMgr, staff, bm1Acc, bm2Acc, dm1Acc);
+        db.UserRoles.AddRange(
+            new UserRole { Id = Guid.NewGuid(), AccountId = bm1Acc.Id, RoleId = bmRole.Id },
+            new UserRole { Id = Guid.NewGuid(), AccountId = bm2Acc.Id, RoleId = bmRole.Id },
+            new UserRole { Id = Guid.NewGuid(), AccountId = dm1Acc.Id, RoleId = dmRole.Id });
+        await db.SaveChangesAsync();
+
+        var bms = await NotificationRecipients.ActiveBranchManagersInBranchAsync(db, dept1.Id);
+        Assert.Equal([bm1.Id], bms);
+
+        var resolvedManagers = await NotificationRecipients.ActiveDirectManagersOrDeptManagersAsync(db, staff);
+        Assert.Equal([dm1.Id], resolvedManagers);
+    }
+
+    [Fact]
+    public async Task HandoverEscalationService_PublishesReminderNotificationWhenNotifierProvided()
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var deptId = Guid.NewGuid();
+        var posId = Guid.NewGuid();
+        var mgr = new Employee { Id = Guid.NewGuid(), EmployeeCode = "MGR", FullName = "Manager", Email = "m@t", DepartmentId = deptId, JobPositionId = posId, Status = EmployeeStatus.Active };
+        var from = new Employee { Id = Guid.NewGuid(), EmployeeCode = "FROM", FullName = "From", Email = "f@t", DepartmentId = deptId, JobPositionId = posId, ManagerId = mgr.Id, Status = EmployeeStatus.Active };
+        var to = new Employee { Id = Guid.NewGuid(), EmployeeCode = "TO", FullName = "To", Email = "t@t", DepartmentId = deptId, JobPositionId = posId, ManagerId = mgr.Id, Status = EmployeeStatus.Active };
+        var work = new Work { Id = Guid.NewGuid(), Code = "W-ESC", Title = "Work", AssigneeEmployeeId = from.Id, Priority = WorkPriority.Medium, Status = WorkStatus.InProgress, UpdatedAt = Now };
+        var handover = new TaskHandover { Id = Guid.NewGuid(), WorkId = work.Id, FromEmployeeId = from.Id, ToEmployeeId = to.Id, Reason = "Nghỉ phép", HandoverAt = Now.AddHours(-6), Status = HandoverStatus.Pending, UpdatedAt = Now.AddHours(-6) };
+        db.AddRange(mgr, from, to, work, handover);
+        await db.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new HandoverEscalationService(db, new FixedTime(Now), notifier);
+        var count = await service.EscalateOverdueAsync(TimeSpan.FromHours(4));
+
+        Assert.Equal(1, count);
+        var draft = Assert.Single(notifier.Drafts);
+        Assert.Equal(mgr.Id, draft.RecipientEmployeeId);
+        Assert.Equal(NotificationType.HandoverRequested, draft.Type);
+        Assert.Equal(handover.Id, draft.RelatedId);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     [Fact]

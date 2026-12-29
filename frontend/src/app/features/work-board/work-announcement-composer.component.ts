@@ -73,9 +73,11 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
 
   private recipientsSub?: Subscription;
   private relatedSub?: Subscription;
+  private relatedSearchTimer?: ReturnType<typeof setTimeout>;
 
   protected readonly titleMax = TITLE_MAX;
   protected readonly bodyMax = BODY_MAX;
+  protected readonly fromNotifications = signal(false);
 
   protected readonly targetMode = signal<AnnouncementTargetMode>('all');
   protected readonly recipients = signal<NotificationRecipientOption[]>([]);
@@ -94,9 +96,20 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
 
   protected readonly relatedType = signal<RelatedLinkChoice>('NONE');
   protected readonly relatedId = signal('');
+  protected readonly relatedSearch = signal('');
   protected readonly relatedOptions = signal<RelatedRecordOption[]>([]);
   protected readonly relatedLoading = signal(false);
   protected readonly relatedFailed = signal(false);
+
+  protected readonly visibleRelatedOptions = computed(() => {
+    const q = this.relatedSearch().trim().toLowerCase();
+    const list = this.relatedOptions();
+    if (!q) return list;
+    const selectedId = this.relatedId();
+    return list.filter(
+      (opt) => opt.id === selectedId || `${opt.code} ${opt.label}`.toLowerCase().includes(q),
+    );
+  });
 
   protected readonly sending = signal(false);
   protected readonly sendError = signal<string | null>(null);
@@ -192,7 +205,9 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
     this.destroyRef.onDestroy(() => {
       this.recipientsSub?.unsubscribe();
       this.relatedSub?.unsubscribe();
+      clearTimeout(this.relatedSearchTimer);
     });
+    this.fromNotifications.set(this.route.snapshot.queryParamMap.get('from') === 'notifications');
     this.loadRecipients();
     this.applyInitialQueryParams();
   }
@@ -255,8 +270,10 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
   }
 
   protected onRelatedTypeChange(nextType: RelatedLinkChoice): void {
+    clearTimeout(this.relatedSearchTimer);
     this.relatedType.set(nextType);
     this.relatedId.set('');
+    this.relatedSearch.set('');
     this.relatedOptions.set([]);
     this.relatedFailed.set(false);
     if (nextType === 'NONE') {
@@ -267,19 +284,38 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
     this.loadRelatedOptions(nextType);
   }
 
-  protected loadRelatedOptions(type: AnnouncementRelatedType): void {
+  protected onRelatedSearchInput(event: Event): void {
+    const query = (event.target as HTMLInputElement).value;
+    this.relatedSearch.set(query);
+    const type = this.relatedType();
+    if (type === 'NONE') return;
+    clearTimeout(this.relatedSearchTimer);
+    this.relatedSearchTimer = setTimeout(() => this.loadRelatedOptions(type, query.trim()), 300);
+  }
+
+  protected loadRelatedOptions(type: AnnouncementRelatedType, search = ''): void {
     this.relatedSub?.unsubscribe();
     this.relatedLoading.set(true);
     this.relatedFailed.set(false);
 
+    const preserveSelected = (loaded: RelatedRecordOption[]): RelatedRecordOption[] => {
+      const selectedId = this.relatedId();
+      if (!selectedId || loaded.some((opt) => opt.id === selectedId)) return loaded;
+      const existing = this.relatedOptions().find((opt) => opt.id === selectedId);
+      return existing ? [existing, ...loaded] : loaded;
+    };
+
     if (type === 'WORK') {
+      const filter = search
+        ? { keyword: search, page: 1, pageSize: RELATED_PAGE_SIZE }
+        : { page: 1, pageSize: RELATED_PAGE_SIZE };
       this.relatedSub = this.works
-        .list({ page: 1, pageSize: RELATED_PAGE_SIZE })
+        .list(filter)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (page) => {
             this.relatedOptions.set(
-              page.items.map((w) => ({ id: w.id, code: w.code, label: w.title })),
+              preserveSelected(page.items.map((w) => ({ id: w.id, code: w.code, label: w.title }))),
             );
             this.relatedLoading.set(false);
           },
@@ -292,13 +328,18 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
       return;
     }
 
+    const campaignFilter = search
+      ? { search, page: 1, pageSize: RELATED_PAGE_SIZE }
+      : { page: 1, pageSize: RELATED_PAGE_SIZE };
     this.relatedSub = this.campaigns
-      .list({ page: 1, pageSize: RELATED_PAGE_SIZE })
+      .list(campaignFilter)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (overview) => {
           this.relatedOptions.set(
-            overview.campaigns.items.map((c) => ({ id: c.id, code: c.code, label: c.name })),
+            preserveSelected(
+              overview.campaigns.items.map((c) => ({ id: c.id, code: c.code, label: c.name })),
+            ),
           );
           this.relatedLoading.set(false);
         },
@@ -352,7 +393,16 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
   }
 
   protected cancel(): void {
+    if (this.fromNotifications()) {
+      void this.router.navigate(['/notifications']);
+      return;
+    }
     void this.router.navigate(['/my-work'], { queryParams: { view: 'monitor' } });
+  }
+
+  protected composeAnother(): void {
+    this.sentCount.set(null);
+    this.sendError.set(null);
   }
 
   protected submit(): void {
@@ -442,6 +492,7 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
     this.severity.set('NORMAL');
     this.relatedType.set('NONE');
     this.relatedId.set('');
+    this.relatedSearch.set('');
     this.relatedOptions.set([]);
   }
 

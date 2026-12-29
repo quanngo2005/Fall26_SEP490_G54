@@ -40,14 +40,14 @@ Envelope, quy ước route, enum, thời gian: xem `API_CONVENTIONS.md`.
 
 ### Quyền
 
-| Quyền | SYSTEM_ADMIN | BRANCH_MANAGER | DEPT_MANAGER | VERIFIER / HR_OFFICER | EMPLOYEE |
+| Quyền | SYSTEM_ADMIN | BRANCH_MANAGER | DEPT_MANAGER | VERIFIER | EMPLOYEE |
 |---|---|---|---|---|---|
 | `notification:send` | `All` | `Branch` | `Dept` | không có | không có |
 | `notification:read` | `All` | `Own` | `Own` | `Own` | `Own` |
 
 Theo thiết kế, `notification:read` chỉ mở hộp thư **của chính người gọi**; scope `All` của Admin chỉ để khớp quy ước admin có mọi quyền ở `All`, không cho đọc thư của người khác.
 
-Quyền được seed bởi migration `AddNotifications`; `ExpandNotificationsAndPermissions` cấp thêm `notification:read` (`Own`) cho `VERIFIER`, `HR_OFFICER` (và `seed_dev_data.sql`).
+Quyền được seed bởi migration `AddNotifications`, `ExpandNotificationsAndPermissions` và `01_master_data.sql`. Cả REST endpoints và SignalR Hub (`/hubs/notifications`) đều bắt buộc quyền `notification:read` (`Own`).
 
 ## 3. Gửi thông cáo — `POST /notifications`
 
@@ -57,7 +57,7 @@ Quyền được seed bởi migration `AddNotifications`; `ExpandNotificationsAn
 | `body` | không | Tối đa 2000 ký tự |
 | `severity` | không | `NORMAL` (mặc định) hoặc `IMPORTANT` |
 | `recipientEmployeeIds` | không | Chọn người nhận. Bỏ trống = **mọi nhân viên đang `ACTIVE` trong phạm vi** `notification:send` của người gửi |
-| `relatedType` + `relatedId` | không | Đính kèm liên kết: `WORK` hoặc `CAMPAIGN` và id của nó. Phải gửi cùng nhau, bản ghi phải tồn tại |
+| `relatedType` + `relatedId` | không | Đính kèm liên kết: `WORK` hoặc `CAMPAIGN` và id của nó. Phải gửi cùng nhau, bản ghi phải tồn tại và **nằm trong phạm vi `notification:send`** của người gửi (ngoài phạm vi trả `403 FORBIDDEN`) |
 
 Quy tắc:
 
@@ -94,34 +94,37 @@ Các sự kiện **đã có** thông báo (người nhận → `type`). Người
 
 | Sự kiện | Người nhận | `type` (độ quan trọng) |
 |---|---|---|
-| Nhân viên tạo yêu cầu bàn giao | Người nhận bàn giao (`IMPORTANT`), quản lý trực tiếp của người giao | `HANDOVER_REQUESTED` |
+| Nhân viên tạo yêu cầu bàn giao | Quản lý trực tiếp của người giao (`IMPORTANT`) — người nhận chỉ được báo khi bàn giao được duyệt | `HANDOVER_REQUESTED` |
+| Yêu cầu bàn giao quá SLA (job leo thang) | Quản lý nhận leo thang (`IMPORTANT`) | `HANDOVER_REQUESTED` |
 | Người nhận/quản lý quyết định bàn giao | Người giao, người nhận mới | `HANDOVER_ACCEPTED` / `HANDOVER_REJECTED` / `HANDOVER_TRANSFERRED` |
 | Job quá hạn chuyển công việc sang `OVERDUE` | Người thực hiện (`IMPORTANT`), quản lý trực tiếp | `WORK_OVERDUE` |
 | Quản lý sửa kế hoạch công việc | Người thực hiện (`IMPORTANT`) | `WORK_PLAN_UPDATED` |
 | Quản lý giao công việc mới (`POST /works`) | Người được giao | `WORK_ASSIGNED` |
 | Sinh hàng loạt đầu việc chiến dịch | Mỗi người tham gia (một thông báo tóm tắt) | `WORK_ASSIGNED`, `relatedType = CAMPAIGN` |
-| Nhân viên nộp kết quả | Quản lý trực tiếp của người nộp | `SUBMISSION_SUBMITTED` |
+| Nhân viên nộp kết quả | Quản lý trực tiếp (hoặc Trưởng phòng gần nhất nếu quản lý không hoạt động) | `SUBMISSION_SUBMITTED` |
 | Thẩm định kết quả (duyệt / yêu cầu bổ sung / từ chối) | Người nộp (`IMPORTANT` khi bổ sung hoặc từ chối) | `SUBMISSION_DECIDED` |
 | Mã giao dịch đối soát **không khớp** Core Banking (khi nhân viên thêm mã hoặc sau khi import) | Người thực hiện (`IMPORTANT`), quản lý trực tiếp | `TRANSACTION_MISMATCH`, `relatedType = WORK` |
-| Import giao dịch / nhân sự xong nhưng có dòng lỗi | Người import (giao dịch) hoặc mọi Admin đang hoạt động (nhân sự) | `IMPORT_COMPLETED_WITH_ERRORS` (`IMPORTANT`) |
+| Import giao dịch / nhân sự / đánh giá dịch vụ xong nhưng có dòng lỗi | Người import (giao dịch, đánh giá) hoặc mọi Admin đang hoạt động (nhân sự) | `IMPORT_COMPLETED_WITH_ERRORS` (`IMPORTANT`) |
 | QA ghi nhận / xác nhận sự kiện rủi ro | Nhân viên bị ghi nhận, quản lý trực tiếp (`IMPORTANT`) | `RISK_EVENT_RECORDED` |
 | Đảo sự kiện rủi ro (gỡ điểm phạt) | Nhân viên bị ghi nhận, quản lý trực tiếp | `RISK_EVENT_REVERSED` |
 | QA gắn cờ chất lượng (trực tiếp hoặc mẫu 5% không đạt) | Nhân viên, quản lý trực tiếp | `QUALITY_FLAG_RAISED` |
 | QA yêu cầu làm lại | Nhân viên và người thực hiện | `REWORK_REQUESTED` |
-| Nhân viên gửi khiếu nại kết quả | Quản lý trực tiếp của người gửi (`IMPORTANT`) | `APPEAL_FILED` |
-| Quyết định khiếu nại (chấp nhận / yêu cầu bổ sung / từ chối) | Người gửi khiếu nại (`IMPORTANT`) | `APPEAL_DECIDED` |
-| Trưởng phòng trình duyệt bảng hiệu chuẩn | Mọi Giám đốc chi nhánh đang hoạt động và quản lý trực tiếp của người trình (`IMPORTANT`) | `CALIBRATION_SUBMITTED`, `relatedType = EVALUATION_PERIOD` |
+| Nhân viên gửi khiếu nại kết quả / đánh giá kỳ | Quản lý trực tiếp (hoặc Trưởng phòng gần nhất, `IMPORTANT`) | `APPEAL_FILED` |
+| Trưởng phòng chuyển tiếp khiếu nại lên QA (`FORWARD_QA`) hoặc Giám đốc chi nhánh (`FORWARD_BM`) | Bộ phận QA hoặc Giám đốc chi nhánh của chi nhánh tương ứng (`IMPORTANT`), đồng thời báo người khiếu nại (`APPEAL_DECIDED`) | `APPEAL_FILED` / `APPEAL_DECIDED` |
+| Quyết định khiếu nại (chấp nhận / trả về / từ chối / đồng bộ Hội sở) | Người gửi khiếu nại (`IMPORTANT`) | `APPEAL_DECIDED` |
+| Trưởng phòng trình duyệt bảng hiệu chuẩn | Giám đốc chi nhánh **cùng chi nhánh** và quản lý trực tiếp của người trình (`IMPORTANT`) | `CALIBRATION_SUBMITTED`, `relatedType = EVALUATION_PERIOD` |
 | Giám đốc chi nhánh duyệt / trả lại hiệu chuẩn | Các Trưởng phòng của phòng đó (`IMPORTANT`) | `CALIBRATION_DECIDED` |
-| Hệ thống tính xong đánh giá, chuyển `DRAFT` → `CALCULATED` | Nhân viên được đánh giá (`IMPORTANT`) | `EVALUATION_CALCULATED`, `relatedType = EVALUATION_PERIOD` |
-| Trưởng phòng nộp đánh giá lên giám đốc (`SUBMITTED`) | Mọi Giám đốc chi nhánh đang hoạt động (`IMPORTANT`) | `EVALUATION_SUBMITTED_TO_BRANCH` |
-| Giám đốc trả về để kiểm tra lại (`CALCULATED`) | Trưởng phòng của nhân viên, kèm lý do (`IMPORTANT`) | `EVALUATION_RETURNED` |
-| Giám đốc xác nhận hạng chốt (`FINAL`) | Trưởng phòng của nhân viên (`IMPORTANT`) | `EVALUATION_FINALIZED` |
-| Khóa kỳ đánh giá (công bố kết quả) | Mọi nhân viên đang hoạt động có đánh giá trong kỳ (`IMPORTANT`) | `RESULT_PUBLISHED` |
+| Hoàn tất tính điểm hoặc công bố số liệu đánh giá kỳ (`DRAFT` → `CALCULATED`) | Nhân viên được đánh giá (`IMPORTANT`) | `EVALUATION_CALCULATED`, `relatedType = EVALUATION_PERIOD` |
+| Công bố kết quả đánh giá kỳ | Mọi nhân viên đang hoạt động có đánh giá trong kỳ (`IMPORTANT`) | `RESULT_PUBLISHED` |
 | Kỳ đánh giá bị khóa khi kết quả còn `SUBMITTED` / `UNDER_REVIEW`, kết quả được chuyển sang kỳ kế tiếp | Người nộp kết quả (`IMPORTANT`), mỗi người một thông báo | `RESULT_CARRIED_OVER`, `relatedType = EVALUATION_PERIOD` (kỳ nhận kết quả) |
-| Duyệt / từ chối kế hoạch chiến dịch | Người tham gia chiến dịch (`IMPORTANT` khi từ chối) | `CAMPAIGN_DECIDED` |
-| Duyệt KPI | Người trình và người yêu cầu KPI (`IMPORTANT`) | `KPI_APPROVED` / `KPI_REJECTED` |
+| Nhắc trước hạn tự động khóa kỳ đánh giá (`preCloseCheckDays`) | Trưởng phòng, Giám đốc chi nhánh (theo cây đơn vị), QA (`IMPORTANT`) | `SYSTEM_ALERT`, `relatedType = EVALUATION_PERIOD` |
+| Duyệt / từ chối / hoàn tất / hủy kế hoạch chiến dịch | Người tham gia và người tạo chiến dịch (`IMPORTANT` khi từ chối hoặc đóng chiến dịch có việc bị hủy) | `CAMPAIGN_DECIDED` |
+| Chiến dịch `RUNNING` quá hạn kết thúc | Người tạo chiến dịch (`IMPORTANT`, mỗi chiến dịch 1 lần) | `CAMPAIGN_END_REMINDER`, `relatedType = CAMPAIGN` |
+| Admin gửi duyệt hàng loạt / lên lịch ngừng hiệu lực KPI | Giám đốc chi nhánh (`IMPORTANT`) | `KPI_SUBMITTED` / `KPI_DEACTIVATED` |
+| Duyệt / từ chối KPI | Người trình và người yêu cầu KPI (`IMPORTANT`) | `KPI_APPROVED` / `KPI_REJECTED` |
+| Admin gửi duyệt hàng loạt hồ sơ đánh giá | Giám đốc chi nhánh (`IMPORTANT`) | `EVALUATION_PROFILE_SUBMITTED` |
 | Duyệt / từ chối hồ sơ đánh giá | Mọi Admin đang hoạt động (`IMPORTANT`) | `EVALUATION_PROFILE_DECIDED` |
-| Điều chỉnh chỉ tiêu giữa kỳ | Nhân viên bị ảnh hưởng (`IMPORTANT`) | `TARGET_REVISED` |
+| Phát hành / điều chỉnh / chuyển chỉ tiêu / nhắc cân đối | Nhân viên hoặc Trưởng phòng bị ảnh hưởng (`IMPORTANT`) | `TARGET_REVISED` |
 | **Ngoại lệ**: lỗi chưa xử lý (HTTP 500) | Mọi Admin đang hoạt động (`IMPORTANT`), kèm `traceId` | `SYSTEM_ALERT` |
 | **Ngoại lệ**: tài khoản bị khóa vì đăng nhập / đổi mật khẩu sai quá số lần | Mọi Admin đang hoạt động (`IMPORTANT`), kèm mã nhân viên, IP | `SYSTEM_ALERT` |
 
@@ -152,11 +155,11 @@ await connection.start();
 
 ### Phía Angular
 
-- `NotificationService` (`core/notification.service.ts`) gọi REST và giữ kết nối SignalR (`@microsoft/signalr`); kết nối mở khi đăng nhập, đóng khi đăng xuất, tự lấy lại token hết hạn trước khi (tái) kết nối.
+- `NotificationService` (`core/notification.service.ts`) gọi REST và giữ kết nối SignalR (`@microsoft/signalr`); kết nối mở khi đăng nhập, đóng khi đăng xuất, tự lấy lại token hết hạn trước khi (tái) kết nối và tự đặt lịch thử lại sau `onclose`; chống trùng lặp theo `seenIds` (tối đa 200 id) và đồng bộ trạng thái đọc giữa Chuông, Popup và trang `/notifications`.
 - Chuông ở header (`app-notification-bell`): số chưa đọc, danh sách 8 thông báo mới nhất, "Đánh dấu tất cả đã đọc", "Xem tất cả".
-- Popup (`app-notification-toasts`) cho thông báo `IMPORTANT` vừa đến, tự tắt sau 8 giây.
-- Trang `/notifications`: lọc theo trạng thái đọc, loại, mức độ, từ khóa; phân trang; mở thông báo = đánh dấu đã đọc + đi tới màn hình liên quan; người có `notification:send` gửi thông cáo (tất cả trong phạm vi hoặc chọn người nhận).
-- Màn hình mở ra theo `type`/`relatedType` (hàm `notificationLink`): `WORK` → `/my-work?workId=`, `CAMPAIGN` → `/campaigns/:id`, `SUBMISSION_SUBMITTED` → `/review-verify/:id`, `APPEAL_FILED` → `/appeals/department/:id`, `APPEAL_DECIDED` → `/appeals/mine`, `CALIBRATION_SUBMITTED` → `/branch-performance/evaluations/:id/approval`, `RESULT_PUBLISHED` → `/my-evaluation`, v.v.
+- Popup (`app-notification-toasts`) cho thông báo `IMPORTANT` vừa đến, tự tắt sau 8 giây (dọn timer khi đóng/đăng xuất).
+- Trang `/notifications`: lọc theo trạng thái đọc, loại, mức độ, từ khóa; phân trang; mở thông báo = đánh dấu đã đọc + đi tới màn hình liên quan; người có `notification:send` bấm **"Gửi thông cáo"** mở trình soạn hợp nhất `/work-announcements?from=notifications` (chọn toàn phạm vi / theo vị trí / theo nhân viên, gắn Công việc hoặc Chiến dịch).
+- Màn hình mở ra theo `type`/`relatedType` và **quyền của người xem** (`notificationLink(item, permissions)` dùng `history.state` thay vì query/path ID): `WORK` → `/my-work` (`state.workId`), `HANDOVER` → `/handovers`, `CAMPAIGN` → `/campaigns/detail` (`state.campaignId`) nếu có `CAMPAIGN_READ` hoặc `/my-campaigns/:id` cho nhân viên có `CAMPAIGN_CONTACT`, `SUBMISSION_SUBMITTED` → `/review-verify` (`state.submissionId`), `SUBMISSION_DECIDED` / `RESULT_CARRIED_OVER` → `/submissions`, `APPEAL_FILED` → `/appeals/department/detail` (`state.appealId`), `APPEAL_DECIDED` → `/appeals/mine` (`state.appealId`), `CALIBRATION_SUBMITTED` → `/branch-performance/evaluations/approval` (`state.periodId`), `CALIBRATION_DECIDED` → `/evaluations`, `EVALUATION_CALCULATED` / `RESULT_PUBLISHED` → `/my-evaluation`, `TARGET_REVISED` → `/target-allocation` (nếu có `TARGET_MANAGE`) hoặc `/my-targets`, `RISK_EVENT_*` → `/risk-events` (hoặc `/my-evaluation`), `QUALITY_FLAG_RAISED` → `/qa-queue` (hoặc `/submissions`), `KPI_*` → `/kpi-definitions`, `EVALUATION_PROFILE_*` → `/evaluation-profiles/detail` (`state.profileId`), `SYSTEM_ALERT` trên `EVALUATION_PERIOD` → màn đánh giá/QA theo quyền.
 
 ## 7. Mã lỗi
 
