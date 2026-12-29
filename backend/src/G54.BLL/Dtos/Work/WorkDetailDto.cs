@@ -35,4 +35,5 @@ public sealed record WorkDetailDto(
     DateOnly? EffectiveDeadline = null,
     string? Outcome = null,
     DateTimeOffset? CompletedAt = null,
-    bool CanClose = false);
+    bool CanClose = false,
+    bool CanReopen = false);

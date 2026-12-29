@@ -2057,7 +2057,31 @@ public sealed class CampaignServiceTests
             };
 
             await context.BusinessCampaigns.AddAsync(campaign);
-            await context.Works.AddRangeAsync(openWork, submittedWork, leadWorkWithoutCampaignLink);
+            // The customer agreed and the result was sent back: the employee still has to finish it.
+            var agreedLeadWork = new Work
+            {
+                Id = Guid.NewGuid(),
+                Code = "TSK-LEAD-2",
+                Title = "Agreed lead work",
+                BusinessCampaignId = campaign.Id,
+                AssigneeEmployeeId = emp1.Id,
+                CreatedBy = emp1.Id,
+                WorkTypeId = workType.Id,
+                Status = WorkStatus.InProgress,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.Works.AddRangeAsync(openWork, submittedWork, leadWorkWithoutCampaignLink, agreedLeadWork);
+            await context.CampaignCustomers.AddAsync(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-AGREED",
+                CustomerName = "KH Agreed",
+                AssigneeEmployeeId = emp1.Id,
+                ContactStatus = CampaignContactStatus.Closed,
+                WorkId = agreedLeadWork.Id,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
             await context.CampaignCustomers.AddAsync(new CampaignCustomer
             {
                 Id = Guid.NewGuid(),
@@ -2076,6 +2100,8 @@ public sealed class CampaignServiceTests
             Assert.Equal(WorkStatus.Cancelled, (await context.Works.FindAsync(openWork.Id))!.Status);
             Assert.Equal(WorkStatus.Submitted, (await context.Works.FindAsync(submittedWork.Id))!.Status);
             Assert.Equal(WorkStatus.Cancelled, (await context.Works.FindAsync(leadWorkWithoutCampaignLink.Id))!.Status);
+            Assert.Equal(WorkStatus.InProgress, (await context.Works.FindAsync(agreedLeadWork.Id))!.Status);
+            Assert.NotNull((await context.Works.FindAsync(openWork.Id))!.CompletedAt);
 
             var activities = await context.WorkActivities
                 .Where(a => a.WorkId == openWork.Id || a.WorkId == leadWorkWithoutCampaignLink.Id)

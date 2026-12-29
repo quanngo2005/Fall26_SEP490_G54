@@ -248,12 +248,6 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
             await ImportAsync(db, work, "GN001", 50 * Million, Day);
         }
 
-        async Task<Exception?> InOwnScopeAsync(Func<AppDbContext, Task> action)
-        {
-            await using var own = _provider!.CreateAsyncScope();
-            return await Record.ExceptionAsync(() => action(own.ServiceProvider.GetRequiredService<AppDbContext>()));
-        }
-
         var errors = await Task.WhenAll(
             InOwnScopeAsync(d => Works(d).ChangeStatusAsync(
                 work.Id, work.AssigneeEmployeeId, new WorkStatusDto { Status = "DONE", Outcome = WorkOutcome.Refused })),
@@ -279,6 +273,37 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         {
             Assert.NotNull(errors[0]);
         }
+    }
+
+    // CAMPAIGN_CONTRACT §5 · two requests reopen the same lost customer: one wins, the other is told it is no longer lost.
+    [PostgresFact]
+    public async Task ReopeningALostCustomerTwice_SucceedsOnce()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var customer = await WorkReopenTests.AddLeadAsync(db, work);
+        await WorkReopenTests.Leads(db).UpdateContactAsync(
+            customer.BusinessCampaignId, customer.Id, work.AssigneeEmployeeId, new("LOST", null, null, null, LostReason: "REFUSED"));
+
+        Task ReopenAsync(AppDbContext d) => WorkReopenTests.Leads(d).ReopenAsync(
+            customer.BusinessCampaignId, customer.Id, work.AssigneeEmployeeId, new("MORE_WORK", "Khách gọi lại"));
+        var errors = await Task.WhenAll(InOwnScopeAsync(ReopenAsync), InOwnScopeAsync(ReopenAsync));
+
+        Assert.Single(errors, e => e is null);
+        var refused = Assert.IsType<BusinessRuleException>(errors.Single(e => e is not null));
+        Assert.Equal(("CAMPAIGN_CUSTOMER_NOT_LOST", 409), (refused.ErrorCode, refused.StatusCode));
+        Assert.Equal(1, await db.WorkActivities.CountAsync(a => a.WorkId == work.Id && a.Action == "REOPENED"));
+
+        var metrics = await new CampaignService(db, NullLogger<CampaignService>.Instance, Clock, CampaignTestAccess.All(db))
+            .GetCampaignByIdAsync(customer.BusinessCampaignId, Guid.NewGuid());
+        Assert.Equal((0, 0), (metrics.Metrics.CustomerLost, metrics.Metrics.CustomerVerified));
+    }
+
+    private async Task<Exception?> InOwnScopeAsync(Func<AppDbContext, Task> action)
+    {
+        await using var own = _provider!.CreateAsyncScope();
+        return await Record.ExceptionAsync(() => action(own.ServiceProvider.GetRequiredService<AppDbContext>()));
     }
 
     private static WorkService Works(AppDbContext db) => new(

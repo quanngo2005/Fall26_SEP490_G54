@@ -63,4 +63,5 @@ public sealed record WorkListItemDto(
     DateOnly? EffectiveDeadline,
     string? Outcome,
     DateTimeOffset? CompletedAt,
-    bool CanClose);
+    bool CanClose,
+    bool CanReopen);

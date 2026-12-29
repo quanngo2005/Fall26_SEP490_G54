@@ -398,7 +398,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         return null;
     }
 
-    internal static CampaignCustomerDto ToDto(CampaignCustomer c, Employee? assignee, WorkType? closedWorkType)
+    internal static CampaignCustomerDto ToDto(CampaignCustomer c, Employee? assignee, WorkType? closedWorkType, bool viewerCanReopen = false)
     {
         return new CampaignCustomerDto(
             c.Id,
@@ -419,7 +419,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.LostNote,
             c.WorkId,
             c.Work?.Status.ToEnumString(),
-            c.UpdatedAt);
+            c.UpdatedAt,
+            viewerCanReopen && c.ContactStatus == CampaignContactStatus.Lost);
     }
 
     private async Task<CampaignCustomerSummaryDto> BuildSummaryAsync(Guid campaignId, CancellationToken ct)

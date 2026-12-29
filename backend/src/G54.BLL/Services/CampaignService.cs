@@ -1006,8 +1006,10 @@ public sealed partial class CampaignService(
             .Select(c => c.WorkId!.Value)
             .ToListAsync(cancellationToken);
 
+        // The Work of a customer who agreed is still being finished (a reopened or returned result), so it stays.
         var worksToCancel = await db.Works
             .Where(w => (w.BusinessCampaignId == campaign.Id || leadWorkIds.Contains(w.Id))
+                && !db.CampaignCustomers.Any(c => c.WorkId == w.Id && c.ContactStatus == CampaignContactStatus.Closed)
                 && (w.Status == WorkStatus.New || w.Status == WorkStatus.InProgress
                     || w.Status == WorkStatus.HandedOver || w.Status == WorkStatus.Overdue))
             .ToListAsync(cancellationToken);
@@ -1021,6 +1023,7 @@ public sealed partial class CampaignService(
         foreach (var work in worksToCancel)
         {
             work.Status = WorkStatus.Cancelled;
+            work.CompletedAt = now;
             work.UpdatedAt = now;
             db.WorkActivities.Add(new WorkActivity
             {

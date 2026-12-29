@@ -283,11 +283,14 @@ public sealed class QualityAssuranceServiceTests : IDisposable
     public async Task RequestRework_WhenTheWorkIsAlreadyClosedAsDone_StillReopensIt()
     {
         var (_, qa, work, submission, _) = await SeedApprovedAsync(workStatus: WorkStatus.Done);
+        (work.Outcome, work.CompletedAt) = (WorkOutcome.Success, Now);
+        await _db.SaveChangesAsync();
         var flag = await Service.CreateFlagAsync(submission.Id, qa.Id, new CreateQualityFlagDto(LongReason, null));
 
         await Service.RequestReworkAsync(flag.Id, qa.Id, new RequestReworkDto("Làm lại báo cáo và đính kèm chứng từ."));
 
-        Assert.Equal(WorkStatus.InProgress, (await _db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+        var stored = await _db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id);
+        Assert.Equal((WorkStatus.InProgress, null, null), (stored.Status, stored.Outcome, stored.CompletedAt));
     }
 
     [Fact]

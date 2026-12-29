@@ -216,7 +216,7 @@ public sealed partial class WorkService(
         await EnsureCanChangeStatusAsync(work, actor, target, dto.Outcome is not null, cancellationToken);
 
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(unitOfWork.Repository<CampaignCustomer>().Query(), work.Id, cancellationToken);
-        if (leadStatus is not null)
+        if (!LeadAllows(leadStatus, work.Status, action, dto.Outcome))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, null, StatusCodes.Status409Conflict);
         }
@@ -225,6 +225,10 @@ public sealed partial class WorkService(
         if (dto.Outcome is not null)
         {
             await CloseAsync(work, actor, dto, target, cancellationToken);
+        }
+        else if (action == WorkAction.Resume)
+        {
+            Reopen(work, actor, dto);
         }
         else
         {
@@ -311,7 +315,7 @@ public sealed partial class WorkService(
         var target = EnumApiFormat.ParseRequiredEnum<WorkStatus>(NormalizeStatusInput(dto.Status), "status");
         var action = target switch
         {
-            WorkStatus.InProgress => WorkAction.Start,
+            WorkStatus.InProgress => dto.ReasonCode is null ? WorkAction.Start : WorkAction.Resume,
             WorkStatus.Done => WorkAction.Complete,
             WorkStatus.Cancelled => WorkAction.Cancel,
             _ => throw new ValidationException(
@@ -327,6 +331,11 @@ public sealed partial class WorkService(
         if (action == WorkAction.Cancel && string.IsNullOrWhiteSpace(reason))
         {
             throw new ValidationException("Lý do là bắt buộc khi hủy công việc.");
+        }
+
+        if (action == WorkAction.Resume && !ReopenReasons.Contains(dto.ReasonCode))
+        {
+            throw new ValidationException($"reasonCode khi mở lại phải là một trong: {string.Join(", ", ReopenReasons)}.");
         }
 
         if (dto.Outcome is null && dto.MistakenTransactionIds is { Count: > 0 })
@@ -350,7 +359,7 @@ public sealed partial class WorkService(
         return actor;
     }
 
-    /// <summary>The assignee starts work; the assignee's direct manager completes or cancels it.</summary>
+    /// <summary>The assignee starts or reopens work; the assignee's direct manager completes or cancels it.</summary>
     private async Task EnsureCanChangeStatusAsync(
         Work work,
         Employee actor,
@@ -367,7 +376,7 @@ public sealed partial class WorkService(
         {
             if (work.AssigneeEmployeeId != actor.Id)
             {
-                throw new ForbiddenException("Chỉ người được giao việc mới có quyền bắt đầu công việc.");
+                throw new ForbiddenException("Chỉ người được giao việc mới có quyền bắt đầu hoặc mở lại công việc.");
             }
 
             return;
@@ -420,7 +429,8 @@ public sealed partial class WorkService(
             EffectiveDeadline: extras is null ? work.PlannedEndDate : extras.EffectiveDeadline,
             Outcome: work.Outcome,
             CompletedAt: work.CompletedAt,
-            CanClose: extras?.CanClose ?? false);
+            CanClose: extras?.CanClose ?? false,
+            CanReopen: extras?.CanReopen ?? false);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)

@@ -25,7 +25,8 @@ public sealed record CampaignCustomerDto(
     string? LostNote,
     Guid? WorkId,
     string? WorkStatus,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool CanReopen = false);
 
 public sealed record CampaignCustomerStatusCountDto(string Status, int Count);
 
@@ -90,4 +91,7 @@ public sealed record UpdateCampaignCustomerContactRequestDto(
     IReadOnlyList<string>? TransactionCodes = null,
     string? Note = null,
     string? LostReason = null,
-    string? CustomerCif = null);
+    string? CustomerCif = null,
+    IReadOnlyList<Guid>? MistakenTransactionIds = null);
+
+public sealed record ReopenCampaignCustomerRequestDto(string? ReasonCode, string? Reason);

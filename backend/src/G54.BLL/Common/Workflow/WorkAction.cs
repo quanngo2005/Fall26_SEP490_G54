@@ -32,6 +32,9 @@ public enum WorkAction
     /// <summary>The assignee (or their direct manager) stops the work without a result.</summary>
     Stop,
 
+    /// <summary>The assignee takes back work that has ended; its KPI, submissions and matched codes stay.</summary>
+    Resume,
+
     /// <summary>QA sends an already verified (or closed) work back to the assignee for rework.</summary>
     Rework,
 

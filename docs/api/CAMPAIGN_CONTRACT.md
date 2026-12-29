@@ -209,7 +209,9 @@ rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` w
 
 - `customerHandled`: customers the bank has actually reached: `contactStatus` is not `NOT_CONTACTED`, and a `CALLED` row
   counts only with `callAnswered = true`. A missed call is not handled. Unassigned customers count in the total only.
-- `customerVerified`: `CLOSED` customers whose Work is `VERIFIED` or `DONE`.
+- `customerVerified`: `CLOSED` customers whose result is confirmed. When the KPI of the work type takes its number from Core
+  (`DataSource = TRANSACTION`), that is a Work with a `MATCHED` transaction code; otherwise a Work that is `VERIFIED` or `DONE`.
+  Reopening a Work with a matched code does not lower the count.
 - `customerLost`: rows with `contactStatus = LOST`. `customerTotal - customerClosed - customerLost` customers are still open.
 - `progressPercent`: `customerHandled / customerTotal × 100` (1 decimal). A campaign without customers uses
   `completedWorksCount / totalWorksCount × 100` instead; `0` without works.
@@ -435,6 +437,7 @@ itself never writes KPI; only the reconciled Work does.
 | `GET` | `/my-campaigns` | Lists campaigns where the caller has assigned customers, with per-status counts. | `[Authorize]` `campaign_customer:update` (Own) |
 | `GET` | `/my-campaigns/{campaignId}/customers` | Lists the caller's own customers in the campaign. | `[Authorize]` `campaign_customer:update` (Own) |
 | `PATCH` | `/my-campaigns/{campaignId}/customers/{customerId}/contact` | Updates the contact status/result of the caller's own customer. | `[Authorize]` `campaign_customer:update` (Own) |
+| `POST` | `/my-campaigns/{campaignId}/customers/{customerId}/reopen` | Reopens the caller's own `LOST` customer and its Work. | `[Authorize]` `campaign_customer:update` (Own) |
 
 File endpoints (`import/template`, `import/preview`, `import/commit`) follow the same notation as
 `DATA_IMPORT_CONTRACT.md` §`/data-imports/employees/*`: `template` returns `200` with an `.xlsx` body and no
@@ -466,9 +469,12 @@ and commit.
   "lostNote": null,
   "workId": "f0000000-0000-0000-0000-000000000001",
   "workStatus": "IN_PROGRESS",
-  "updatedAt": "2026-11-23T10:00:00Z"
+  "updatedAt": "2026-11-23T10:00:00Z",
+  "canReopen": false
 }
 ```
+
+`canReopen` is true only for the assignee, on a `LOST` customer of a `RUNNING` campaign they still participate in.
 
 `customerCif` is null while the customer has no CIF; the Work's `customerCif` is null too until then.
 
@@ -497,8 +503,18 @@ Request DTOs:
 }
 
 // the same PATCH, the customer cannot be won
-{ "status": "LOST", "lostReason": "REFUSED", "note": "KH đang dùng ngân hàng khác" }
+{ "status": "LOST", "lostReason": "REFUSED", "note": "KH đang dùng ngân hàng khác", "mistakenTransactionIds": [] }
+
+// POST my-campaigns/{campaignId}/customers/{customerId}/reopen (ReopenCampaignCustomerRequestDto)
+{ "reasonCode": "CLOSED_BY_MISTAKE", "reason": "Bấm nhầm, khách vẫn đang trao đổi" }
 ```
+
+`mistakenTransactionIds` (optional) applies to `status = LOST` only, any other status with it is `VALIDATION_ERROR`. The rules are those of
+`WORK_LIFECYCLE_CONTRACT.md` §6.
+
+Reopen requires both fields: `reasonCode` is `CLOSED_BY_MISTAKE | MORE_WORK`, `reason` has 1–500 characters. The customer returns to the
+furthest step recorded before (`MET`, `APPOINTMENT_SET`, `CALLED`, else `NOT_CONTACTED`) and its Work follows (§5.6). `lostReason` and
+`lostNote` are cleared; the old values stay in the `REOPENED` activity of the Work.
 
 `lostReason` applies to `status = LOST` only and is required there (§5.3). For `LOST`, `note` (≤1000 chars) is required when
 `lostReason` is `OTHER`, optional otherwise, and is stored as `lostNote`: it never replaces the
@@ -528,7 +544,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 ### 5.3 Enum wire values
 
 `contactStatus` (`campaign_contact_status`): `NOT_CONTACTED | CALLED | APPOINTMENT_SET | MET | CLOSED | LOST`. `CLOSED` and
-`LOST` are final.
+`LOST` are final results: the contact update refuses them. A `LOST` customer can be reopened (§5.2), a `CLOSED` one cannot.
 
 `lostReason`: `REFUSED | UNREACHABLE | NOT_ELIGIBLE | ALREADY_HAS_PRODUCT | OTHER`.
 
@@ -537,16 +553,17 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 | Error Code | HTTP Status | Context / Trigger Condition |
 | :--- | :--- | :--- |
 | `CAMPAIGN_CUSTOMER_CLOSED` | 409 | The customer row already has a final result (`CLOSED` or `LOST`) and a contact update or a reassignment was attempted. |
+| `CAMPAIGN_CUSTOMER_NOT_LOST` | 409 | Reopen of a customer that is not `LOST`, including the second of two overlapping requests. |
 | `CAMPAIGN_CUSTOMER_CIF_TAKEN` | 409 | On `CLOSED`: the `customerCif` sent for a customer without a CIF already belongs to another customer of the campaign. Nothing is saved. |
-| `CAMPAIGN_NOT_RUNNING` | 409 | Import: the campaign is not `PLANNED` or `RUNNING`. Allocate, reassign and contact update: the campaign is not `RUNNING`. |
+| `CAMPAIGN_NOT_RUNNING` | 409 | Import: the campaign is not `PLANNED` or `RUNNING`. Allocate, reassign, contact update and reopen: the campaign is not `RUNNING`. |
 | `WORK_TYPE_NOT_IN_CAMPAIGN` | 400 | The campaign's work type is inactive at close time. |
 | `CAMPAIGN_HAS_ASSIGNMENTS` | 409 | `PUT /campaigns/{id}`: changing the work type or removing a participant while the campaign already has customers assigned or Works generated. Reassign first. |
-| `CAMPAIGN_WORK_LOCKED` | 409 | A generic Work endpoint (status change, hand over, result submission, transaction codes) was called on a **lead Work** (a Work referenced by `campaign_customer.work_id`) whose customer is not `CLOSED`, or a status change / hand over on any lead Work; or the last transaction code of a lead Work was removed. |
+| `CAMPAIGN_WORK_LOCKED` | 409 | A generic Work endpoint (status change, hand over, result submission, transaction codes) was called on a **lead Work** (a Work referenced by `campaign_customer.work_id`) whose customer is not `CLOSED`, or a status change / hand over on any lead Work (two exceptions: §5.6); or the last transaction code of a lead Work was removed. |
 | `WORK_TRANSACTION_LIMIT` / `WORK_TRANSACTION_DUPLICATE` | 400 / 409 | On `CLOSED`: more than 10 codes, or a code already used by another Work (rejected immediately). |
 | `CAMPAIGN_NOT_COMPLETABLE` | 409 | `complete`/`cancel` on a campaign whose status does not allow it (§5.7). |
 | `EMPLOYEE_NOT_PARTICIPANT` | 400 | The target employee of allocate/reassign is not an active participant of the campaign; or, on a contact update, the caller is no longer an active participant (removed from the campaign or `INACTIVE`, BR-41). |
 | `NOT_FOUND` | 404 | Campaign or customer row not found, or the customer row does not belong to the caller (own-scope PATCH). |
-| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`, `customerCif` for `CLOSED` when the customer has no CIF, `lostReason` for `LOST`, `note` for `LOST` with reason `OTHER`), an unknown `lostReason`, a `LOST` note over 1000 characters, more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
+| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`, `customerCif` for `CLOSED` when the customer has no CIF, `lostReason` for `LOST`, `note` for `LOST` with reason `OTHER`), an unknown `lostReason`, a `LOST` note over 1000 characters, `mistakenTransactionIds` with another status than `LOST`, a reopen without a valid `reasonCode` and `reason`, more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
 
 ### 5.5 Validation
 
@@ -557,7 +574,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 - Allocate and reassign only when the campaign is `RUNNING`: customers may be imported before approval, not split. An import never assigns an employee or creates a Work. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` or `LOST` row and requires the target employee to be an active participant.
 - A contact update row must belong to the caller (own scope), the campaign must be `RUNNING`, and the caller must still be an active participant (a removed or `INACTIVE` participant keeps the rows but cannot update them).
 - A customer is held by one employee of the campaign at a time. Only that employee updates the row, and only a reassignment by a manager changes who it is. Allocate, reassign and contact update lock the customer row before reading it, so of two overlapping requests the second sees the result of the first: the former assignee gets `NOT_FOUND`, a second final result gets `CAMPAIGN_CUSTOMER_CLOSED`, and a second allocate skips customers that are already assigned. The rule is per campaign: two campaigns may give the same customer to different employees.
-- `CLOSED` and `LOST` are terminal states: no further contact updates once a row has one of them. `LOST` is reachable from every open status, including `NOT_CONTACTED`.
+- No further contact updates once a row is `CLOSED` or `LOST`; a `LOST` row takes them again after it is reopened. `LOST` is reachable from every open status, including `NOT_CONTACTED`.
 - `LOAD_BALANCING` counts open customers only, so a `CLOSED` or `LOST` customer adds no load.
 - A campaign has exactly one work type: `POST /campaigns` and `PUT /campaigns/{id}` require `workTypeIds` of length 1. `batch-generate-work` requires its `workTypeId` to be the campaign's work type (`WORK_TYPE_NOT_IN_CAMPAIGN` otherwise) and no longer adds a work type to the campaign; its Works have no lead and are not locked. Campaigns that already hold several work types are cleaned by a data migration (§5.6).
 - Allocate and reassign maintain the Work (§5.6). Assigning a customer that has nobody yet through `PUT .../assignee` creates its Work, as allocate does. Reassigning a row that already has a contact status keeps the status and all recorded values.
@@ -577,9 +594,13 @@ moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name
 | `NOT_CONTACTED` | `NEW` |
 | `CALLED`, `APPOINTMENT_SET`, `MET` | `IN_PROGRESS` |
 | `CLOSED` | `SUBMITTED` (then follows the normal verification / reconciliation outcome) |
-| `LOST` | `CANCELLED` (`WorkAction.Cancel`, one `WorkActivity`); no result can be submitted for it any more |
+| `LOST`: `REFUSED`, `ALREADY_HAS_PRODUCT` | `DONE`, `outcome = REFUSED` |
+| `LOST`: `UNREACHABLE` | `CANCELLED`, `outcome = UNREACHABLE` |
+| `LOST`: `NOT_ELIGIBLE` | `CANCELLED`, `outcome = NOT_ELIGIBLE` |
+| `LOST`: `OTHER` | `CANCELLED`, `outcome = DISCONTINUED` |
 
-- A lead Work changes status only through `/my-campaigns/...`; `PATCH /works/{id}/status` and hand over always return `CAMPAIGN_WORK_LOCKED`. Result submission and `POST/DELETE /works/{id}/transactions` are allowed from My Work only once the customer is `CLOSED` (re-submit after `REJECTED`, or adding a code to a legacy Work). Removing the **last** code of a lead Work is refused (add the new code first). The customer stays `CLOSED`; `CampaignCustomerDto.workStatus` lets the list show `Kết quả bị từ chối` with a link to the Work.
+- `LOST` sets `completedAt` and records one `WorkActivity` (`CLOSED` or `STOPPED`). While a result is waiting for a decision (`SUBMITTED`) it is refused with `WORK_INVALID_STATE` (409).
+- A lead Work changes status only through `/my-campaigns/...`; `PATCH /works/{id}/status` and hand over return `CAMPAIGN_WORK_LOCKED`. Two exceptions, for the assignee and only while the customer is `CLOSED`: reopening the Work from `VERIFIED` or `DONE`, and closing it again (`DONE` with `outcome = SUCCESS`) from `IN_PROGRESS` or `OVERDUE`. Result submission and `POST/DELETE /works/{id}/transactions` are allowed from My Work only once the customer is `CLOSED` (re-submit after `REJECTED`, or adding a code to a legacy Work). Removing the **last** code of a lead Work is refused (add the new code first). The customer stays `CLOSED`; `CampaignCustomerDto.workStatus` lets the list show `Kết quả bị từ chối` with a link to the Work.
 - Works created by `batch-generate-work` or manually with a `businessCampaignId` have no lead and keep the normal Work rules.
 - Lead Works have no `plannedEndDate`, so the overdue job and every overdue / on-time count skip them. They still count toward KPI once verified.
 - Notifications: allocating customers sends one aggregate notification per employee (`Bạn được giao {n} khách hàng trong chiến dịch {code}`), never one per Work.
@@ -592,7 +613,7 @@ moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name
 
 | Action | From | To | Effect on Works |
 | :--- | :--- | :--- | :--- |
-| `POST /campaigns/{id}/complete` | `RUNNING` | `COMPLETED` | Works not yet `SUBMITTED` become `CANCELLED` (`WorkAction.Cancel`); `SUBMITTED` and later are kept. Allowed with unclosed customers. |
+| `POST /campaigns/{id}/complete` | `RUNNING` | `COMPLETED` | Works not yet `SUBMITTED` become `CANCELLED` (`WorkAction.Cancel`); `SUBMITTED` and later are kept, and so is every Work whose customer is `CLOSED`. Allowed with unclosed customers. |
 | `POST /campaigns/{id}/cancel` | `PLANNED`, `RUNNING` | `CANCELLED` | Same as complete. Body `{ "reason": "..." }`, required, ≤1000 chars, stored in the audit log. |
 
 - Both run in one transaction and are refused with `CAMPAIGN_NOT_COMPLETABLE` (409) from any other status.

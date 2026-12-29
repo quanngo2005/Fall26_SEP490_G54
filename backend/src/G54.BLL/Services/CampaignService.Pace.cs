@@ -109,7 +109,10 @@ public sealed partial class CampaignService
                 Handled = c.CampaignCustomers.AsQueryable().Count(IsHandled),
                 Closed = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed),
                 Verified = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed
-                    && x.Work != null && WorkStatusGroups.Completed.Contains(x.Work.Status)),
+                    && x.Work != null
+                    && (x.Work.WorkType != null && x.Work.WorkType.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
+                        ? db.WorkTransactions.Any(t => t.WorkId == x.WorkId && t.Status == WorkTransactionStatus.Matched)
+                        : WorkStatusGroups.Completed.Contains(x.Work.Status))),
                 Lost = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Lost),
             })
             .ToListAsync(cancellationToken);

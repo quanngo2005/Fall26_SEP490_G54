@@ -35,7 +35,8 @@ public sealed partial class WorkService
         bool CanUpdateChecklist,
         WorkKpiStatusDto Kpi,
         DateOnly? EffectiveDeadline,
-        bool CanClose);
+        bool CanClose,
+        bool CanReopen);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -413,15 +414,16 @@ public sealed partial class WorkService
             .WithDeadline()
             .Select(w => w.Deadline)
             .FirstOrDefaultAsync(cancellationToken);
-        var isLeadWork = await db.CampaignCustomers.AnyAsync(c => c.WorkId == work.Id, cancellationToken);
-        var canClose = CanClose(work.Status, work.AssigneeEmployeeId, assignee?.ManagerId, viewerEmployeeId, isLeadWork);
+        var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, cancellationToken);
+        var canClose = CanClose(work.Status, work.AssigneeEmployeeId, assignee?.ManagerId, viewerEmployeeId, leadStatus);
+        var canReopen = CanReopen(work.Status, work.AssigneeEmployeeId, viewerEmployeeId, leadStatus);
         return MapToDetail(
             work,
             work.WorkType?.Name,
             work.BusinessCampaign?.Name,
             assignee?.FullName,
             assignee?.EmployeeCode,
-            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose));
+            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose, canReopen));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>

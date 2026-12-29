@@ -531,7 +531,7 @@ public sealed class MyCampaignServiceTests
     [InlineData(CampaignContactStatus.Called, WorkStatus.InProgress)]
     [InlineData(CampaignContactStatus.AppointmentSet, WorkStatus.InProgress)]
     [InlineData(CampaignContactStatus.Met, WorkStatus.InProgress)]
-    public async Task UpdateContactAsync_Lost_StoresTheReason_CancelsTheWork_AndLocksItsResults(
+    public async Task UpdateContactAsync_Lost_StoresTheReason_ClosesTheWork_AndLocksItsResults(
         CampaignContactStatus from, WorkStatus workStatus)
     {
         var f = await CreateAsync();
@@ -544,11 +544,11 @@ public sealed class MyCampaignServiceTests
         var dto = new UpdateCampaignCustomerContactRequestDto("LOST", null, null, null, null, "  Đang dùng ngân hàng khác ", "REFUSED");
         var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
 
-        Assert.Equal(("LOST", "REFUSED", "CANCELLED"), (result.ContactStatus, result.LostReason, result.WorkStatus));
+        Assert.Equal(("LOST", "REFUSED", "DONE"), (result.ContactStatus, result.LostReason, result.WorkStatus));
         Assert.Equal("Đang dùng ngân hàng khác", result.LostNote);
         Assert.Equal("Ghi chú nhập từ file", result.Note);
         var activity = Assert.Single(await f.Db.WorkActivities.Where(a => a.WorkId == work.Id).ToListAsync());
-        Assert.Equal((f.Emp1.Id, "STATUS_CHANGED", "Hủy công việc do khách hàng không thành công."),
+        Assert.Equal((f.Emp1.Id, "CLOSED", "Đóng công việc: Khách từ chối. Đang dùng ngân hàng khác"),
             (activity.ActorEmployeeId, activity.Action, activity.Message));
 
         var locked = await Assert.ThrowsAsync<BusinessRuleException>(() => new WorkTransactionService(f.Db, TimeProvider.System)

@@ -4,16 +4,25 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.Work;
+using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace G54.BLL.Services;
 
-// PATCH /works/{id}/status with an outcome (WORK_LIFECYCLE_CONTRACT.md §6): the assignee ends their own work.
+// PATCH /works/{id}/status with an outcome (WORK_LIFECYCLE_CONTRACT.md §6): the assignee ends their own work, or reopens it.
 public sealed partial class WorkService
 {
     private const int MaxReasonCodeLength = 50;
+
+    private const string NoteOnly = "NOTE_ONLY";
+
+    /// <summary>Reasons to reopen a lost campaign customer: a note alone does not need the customer back.</summary>
+    internal static readonly string[] CampaignReopenReasons = ["CLOSED_BY_MISTAKE", "MORE_WORK"];
+
+    // Built after CampaignReopenReasons: static fields initialise in this order.
+    private static readonly string[] ReopenReasons = [NoteOnly, .. CampaignReopenReasons];
 
     private static readonly Dictionary<string, (WorkStatus Status, string Label)> Outcomes = new(StringComparer.Ordinal)
     {
@@ -28,7 +37,7 @@ public sealed partial class WorkService
     /// <summary>Applies the outcome to <paramref name="work"/>, whose row the caller has locked. Saved by the caller.</summary>
     private async Task CloseAsync(Work work, Employee actor, WorkStatusDto dto, WorkStatus target, CancellationToken cancellationToken)
     {
-        var (requiredStatus, label) = ParseOutcome(dto);
+        var requiredStatus = ParseOutcome(dto);
         if (requiredStatus != target)
         {
             throw new ValidationException($"Kết quả {dto.Outcome} chỉ đi với trạng thái {requiredStatus.ToEnumString()}.");
@@ -41,7 +50,7 @@ public sealed partial class WorkService
 
         var now = time.GetUtcNow();
         await CloseSubmissionsAsync(work.Id, now, cancellationToken);
-        await MarkMistakenAsync(work.Id, dto.MistakenTransactionIds ?? [], now, cancellationToken);
+        await MarkMistakenAsync(db, work.Id, dto.MistakenTransactionIds ?? [], now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         work.Status = nextStatus;
@@ -49,19 +58,63 @@ public sealed partial class WorkService
         work.UpdatedAt = now;
         await SetCompletedAtAsync(work, now, cancellationToken);
 
-        var reason = string.IsNullOrWhiteSpace(dto.Reason) ? null : dto.Reason.Trim();
-        var verb = target == WorkStatus.Done ? "Đóng công việc" : "Ngừng công việc";
-        await AddActivityAsync(
-            work.Id,
-            actor.Id,
-            target == WorkStatus.Done ? "CLOSED" : "STOPPED",
-            reason is null ? $"{verb}: {label}" : $"{verb}: {label}. {reason}",
-            cancellationToken,
-            JsonSerializer.Serialize(
-                new { outcome = dto.Outcome, reasonCode = dto.ReasonCode, reason, mistakenTransactionIds = dto.MistakenTransactionIds ?? [] }));
+        db.WorkActivities.Add(EndedActivity(work, actor.Id, dto.ReasonCode, TrimToNull(dto.Reason), dto.MistakenTransactionIds, now));
     }
 
-    private static (WorkStatus Status, string Label) ParseOutcome(WorkStatusDto dto)
+    /// <summary>Takes back ended work whose row the caller has locked. Saved by the caller.</summary>
+    private void Reopen(Work work, Employee actor, WorkStatusDto dto)
+    {
+        if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Resume, out var nextStatus))
+        {
+            throw InvalidTransition(work.Status, WorkStatus.InProgress);
+        }
+
+        var now = time.GetUtcNow();
+        var reason = TrimToNull(dto.Reason);
+        db.WorkActivities.Add(ReopenedActivity(work.Id, actor.Id, reason, new { outcome = work.Outcome, reasonCode = dto.ReasonCode, reason }, now));
+        work.Status = nextStatus;
+        work.Outcome = null;
+        work.UpdatedAt = now;
+        if (dto.ReasonCode != NoteOnly)
+        {
+            work.CompletedAt = null;
+        }
+    }
+
+    /// <summary>The history line of a <paramref name="work"/> that has just ended with an outcome.</summary>
+    internal static WorkActivity EndedActivity(
+        Work work, Guid actorId, string? reasonCode, string? reason, IReadOnlyList<Guid>? mistakenTransactionIds, DateTimeOffset now)
+    {
+        var closed = work.Status == WorkStatus.Done;
+        var message = $"{(closed ? "Đóng" : "Ngừng")} công việc: {Outcomes[work.Outcome!].Label}";
+        return new WorkActivity
+        {
+            Id = Guid.NewGuid(),
+            WorkId = work.Id,
+            ActorEmployeeId = actorId,
+            Action = closed ? "CLOSED" : "STOPPED",
+            Message = reason is null ? message : $"{message}. {reason}",
+            Detail = JsonSerializer.Serialize(
+                new { outcome = work.Outcome, reasonCode, reason, mistakenTransactionIds = mistakenTransactionIds ?? [] }),
+            CreatedAt = now,
+        };
+    }
+
+    /// <summary>The history line of a reopened work; <paramref name="detail"/> keeps what reopening clears.</summary>
+    internal static WorkActivity ReopenedActivity(Guid workId, Guid actorId, string? reason, object detail, DateTimeOffset now) => new()
+    {
+        Id = Guid.NewGuid(),
+        WorkId = workId,
+        ActorEmployeeId = actorId,
+        Action = "REOPENED",
+        Message = reason is null ? "Mở lại công việc" : $"Mở lại công việc: {reason}",
+        Detail = JsonSerializer.Serialize(detail),
+        CreatedAt = now,
+    };
+
+    private static string? TrimToNull(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static WorkStatus ParseOutcome(WorkStatusDto dto)
     {
         if (dto.ReasonCode is { Length: > MaxReasonCodeLength })
         {
@@ -69,7 +122,7 @@ public sealed partial class WorkService
         }
 
         return Outcomes.TryGetValue(dto.Outcome!, out var outcome)
-            ? outcome
+            ? outcome.Status
             : throw new ValidationException($"outcome phải là một trong: {string.Join(", ", Outcomes.Keys)}.");
     }
 
@@ -91,7 +144,8 @@ public sealed partial class WorkService
         }
     }
 
-    private async Task MarkMistakenAsync(Guid workId, IReadOnlyCollection<Guid> transactionIds, DateTimeOffset now, CancellationToken cancellationToken)
+    internal static async Task MarkMistakenAsync(
+        AppDbContext db, Guid workId, IReadOnlyCollection<Guid> transactionIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (transactionIds.Count == 0)
         {
@@ -135,11 +189,27 @@ public sealed partial class WorkService
     }
 
     // The rules of closing with an outcome, except a submission still waiting: that one asks the user to withdraw it first.
-    private static bool CanClose(WorkStatus status, Guid assigneeId, Guid? managerId, Guid? viewerId, bool isLeadWork) =>
-        !isLeadWork
+    private static bool CanClose(WorkStatus status, Guid assigneeId, Guid? managerId, Guid? viewerId, CampaignContactStatus? leadStatus) =>
+        LeadAllows(leadStatus, status, WorkAction.Complete, WorkOutcome.Success)
         && viewerId is not null
         && (viewerId == assigneeId || viewerId == managerId)
         && WorkStateMachine.TryGetNextStatus(status, WorkAction.Close, out _);
+
+    private static bool CanReopen(WorkStatus status, Guid assigneeId, Guid? viewerId, CampaignContactStatus? leadStatus) =>
+        viewerId == assigneeId
+        && LeadAllows(leadStatus, status, WorkAction.Resume, null)
+        && WorkStateMachine.TryGetNextStatus(status, WorkAction.Resume, out _);
+
+    // The Work of a campaign customer follows the customer. Once that customer has agreed, the only changes left here are
+    // to reopen the finished Work and to close it again as a success (it may have become overdue meanwhile).
+    private static bool LeadAllows(CampaignContactStatus? leadStatus, WorkStatus current, WorkAction action, string? outcome) => leadStatus switch
+    {
+        null => true,
+        CampaignContactStatus.Closed when action == WorkAction.Resume => current is WorkStatus.Verified or WorkStatus.Done,
+        CampaignContactStatus.Closed when action == WorkAction.Complete =>
+            outcome == WorkOutcome.Success && current is WorkStatus.InProgress or WorkStatus.Overdue,
+        _ => false,
+    };
 
     private static ConflictException InvalidTransition(WorkStatus current, WorkStatus target) => new(
         $"Không thể chuyển công việc từ trạng thái {current.ToEnumString()} sang {target.ToEnumString()}.",

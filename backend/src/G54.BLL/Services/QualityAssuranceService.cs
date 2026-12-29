@@ -296,6 +296,8 @@ public sealed class QualityAssuranceService(
         }
 
         work.Status = nextWorkStatus;
+        work.Outcome = null;
+        work.CompletedAt = null;
         work.UpdatedAt = now;
         flag.Status = QualityFlagStatus.ReworkRequested;
         flag.ReworkComment = comment;

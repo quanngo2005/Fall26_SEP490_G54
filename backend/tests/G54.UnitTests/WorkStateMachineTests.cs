@@ -34,6 +34,9 @@ public sealed class WorkStateMachineTests
         (Verified, WorkAction.Complete, Done),
         (Verified, WorkAction.Rework, InProgress),
         (Done, WorkAction.Rework, InProgress),
+        (Verified, WorkAction.Resume, InProgress),
+        (Done, WorkAction.Resume, InProgress),
+        (Cancelled, WorkAction.Resume, InProgress),
         (New, WorkAction.Cancel, Cancelled),
         (InProgress, WorkAction.Cancel, Cancelled),
         (HandedOver, WorkAction.Cancel, Cancelled),
@@ -119,24 +122,13 @@ public sealed class WorkStateMachineTests
         Assert.Equal(statuses * actions, Allowed.Length + RefusedTransitions().Count);
     }
 
-    [Theory]
-    [InlineData(Cancelled)]
-    public void StatusesWithoutOutgoingTransitions_RefuseEveryAction(WorkStatus current)
-    {
-        foreach (var action in Enum.GetValues<WorkAction>())
-        {
-            Assert.False(WorkStateMachine.TryGetNextStatus(current, action, out _));
-        }
-
-        Assert.Empty(WorkStateMachine.GetNextStatuses(current));
-    }
-
     [Fact]
-    public void OnlyAQaReworkRequestLeavesDone()
+    public void FinishedWorkIsLeftOnlyByReopeningItOrByAQaRework()
     {
         foreach (var action in Enum.GetValues<WorkAction>())
         {
-            Assert.Equal(action == WorkAction.Rework, WorkStateMachine.TryGetNextStatus(Done, action, out _));
+            Assert.Equal(action == WorkAction.Resume, WorkStateMachine.TryGetNextStatus(Cancelled, action, out _));
+            Assert.Equal(action is WorkAction.Resume or WorkAction.Rework, WorkStateMachine.TryGetNextStatus(Done, action, out _));
         }
     }
 

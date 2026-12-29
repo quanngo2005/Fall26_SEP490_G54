@@ -17,6 +17,7 @@ namespace G54.BLL.Common.Workflow;
 /// NEW / IN_PROGRESS / HANDED_OVER / REJECTED / OVERDUE ──Cancel──► CANCELLED
 /// any status except DONE / CANCELLED ──Close──► DONE
 /// any status except DONE / CANCELLED ──Stop──► CANCELLED
+/// VERIFIED / DONE / CANCELLED ──Resume──► IN_PROGRESS
 /// </code>
 ///
 /// A revision request sends the work back to IN_PROGRESS while its submission stays UNDER_REVIEW, and the verifier
@@ -28,8 +29,9 @@ namespace G54.BLL.Common.Workflow;
 ///
 /// Complete and Cancel are the manager's calls without an outcome; Close and Stop carry one (see <see cref="WorkOutcome"/>).
 ///
-/// Only a QA rework request (see <c>QualityAssuranceService</c>) reopens VERIFIED or DONE; CANCELLED has no outgoing transition. The machine only answers which status an action leads to;
-/// callers decide which error to raise when the action is not allowed.
+/// Two actions reopen ended work: Resume keeps the KPI, a QA rework request (see <c>QualityAssuranceService</c>) takes it back.
+///
+/// The machine only answers which status an action leads to; callers decide which error to raise when the action is not allowed.
 /// </summary>
 public static class WorkStateMachine
 {
@@ -71,6 +73,7 @@ public static class WorkStateMachine
         Allow(table, WorkAction.Cancel, WorkStatus.Cancelled, WorkStatus.New, WorkStatus.InProgress, WorkStatus.HandedOver, WorkStatus.Rejected, WorkStatus.Overdue);
         Allow(table, WorkAction.Close, WorkStatus.Done, Closable);
         Allow(table, WorkAction.Stop, WorkStatus.Cancelled, Closable);
+        Allow(table, WorkAction.Resume, WorkStatus.InProgress, WorkStatus.Verified, WorkStatus.Done, WorkStatus.Cancelled);
         Allow(table, WorkAction.Handover, WorkStatus.HandedOver, WorkStatus.New, WorkStatus.InProgress);
         Allow(table, WorkAction.MarkOverdue, WorkStatus.Overdue, WorkStatus.New, WorkStatus.InProgress, WorkStatus.HandedOver);
 

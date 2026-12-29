@@ -178,6 +178,7 @@ public static class ErrorCodes
 
     // Campaign customers (docs/api/CAMPAIGN_CONTRACT.md §5)
     public const string CampaignCustomerClosed = "CAMPAIGN_CUSTOMER_CLOSED";
+    public const string CampaignCustomerNotLost = "CAMPAIGN_CUSTOMER_NOT_LOST";
     public const string CampaignCustomerCifTaken = "CAMPAIGN_CUSTOMER_CIF_TAKEN";
     public const string CampaignNotRunning = "CAMPAIGN_NOT_RUNNING";
     public const string WorkTypeNotInCampaign = "WORK_TYPE_NOT_IN_CAMPAIGN";
@@ -308,6 +309,7 @@ public static class ErrorCodes
         [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
         [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
         [CampaignCustomerClosed] = ("Khách hàng này đã có kết quả cuối và không thể cập nhật thêm.", "This customer already has a final result and cannot be updated further."),
+        [CampaignCustomerNotLost] = ("Chỉ mở lại được khách hàng đã ghi nhận không thành công.", "Only a lost customer can be reopened."),
         [CampaignCustomerCifTaken] = ("CIF này đã có trong chiến dịch. Kiểm tra lại số CIF.", "This CIF is already in the campaign. Check the number."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),
         [WorkTypeNotInCampaign] = ("Sản phẩm đã chọn không thuộc danh mục sản phẩm của chiến dịch.", "The selected product is not one of the campaign's work types."),

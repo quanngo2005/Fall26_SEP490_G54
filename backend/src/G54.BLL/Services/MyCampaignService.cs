@@ -24,6 +24,17 @@ namespace G54.BLL.Services;
 public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService workTransactionService) : IMyCampaignService
 {
     private const int MaxLostNoteLength = 1000;
+    private const int MaxReopenReasonLength = 500;
+
+    // How the Work of a lost customer ends (WORK_LIFECYCLE_CONTRACT.md §6): done when the customer gave an answer, stopped otherwise.
+    private static readonly Dictionary<string, (WorkStatus Status, string Outcome)> LostOutcomes = new(StringComparer.Ordinal)
+    {
+        ["REFUSED"] = (WorkStatus.Done, WorkOutcome.Refused),
+        ["ALREADY_HAS_PRODUCT"] = (WorkStatus.Done, WorkOutcome.Refused),
+        ["UNREACHABLE"] = (WorkStatus.Cancelled, WorkOutcome.Unreachable),
+        ["NOT_ELIGIBLE"] = (WorkStatus.Cancelled, WorkOutcome.NotEligible),
+        ["OTHER"] = (WorkStatus.Cancelled, WorkOutcome.Discontinued),
+    };
 
     public async Task<IReadOnlyList<MyCampaignSummaryDto>> GetMyCampaignsAsync(
         Guid currentUserId,
@@ -137,7 +148,10 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
 
-        var dtos = items.Select(c => CampaignCustomerService.ToDto(c, employee, c.ClosedWorkType)).ToList();
+        var canReopen = await db.BusinessCampaigns.AnyAsync(
+            c => c.Id == campaignId && c.Status == BusinessCampaignStatus.Running && c.Participants.Any(p => p.EmployeeId == employee.Id),
+            cancellationToken);
+        var dtos = items.Select(c => CampaignCustomerService.ToDto(c, employee, c.ClosedWorkType, canReopen)).ToList();
 
         return new PagedResult<CampaignCustomerDto>(dtos, total, safePage, safePageSize);
     }
@@ -188,6 +202,11 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var status = CampaignCustomerService.TryParseStatus(request.Status)
             ?? throw new ValidationException("Trạng thái liên hệ không hợp lệ.");
+
+        if (status != CampaignContactStatus.Lost && request.MistakenTransactionIds is { Count: > 0 })
+        {
+            throw new ValidationException("mistakenTransactionIds chỉ dùng khi trạng thái là LOST.");
+        }
 
         var now = DateTimeOffset.UtcNow;
         WorkType? closedWorkType = null;
@@ -289,18 +308,16 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 break;
         }
 
-        // Every status but CLOSED mirrors onto the lead Work's status (CAMPAIGN_CONTRACT.md §5.6), LOST cancels it:
-        // a WorkActivity is recorded only when the mirrored status actually changes.
+        // Every status but CLOSED mirrors onto the lead Work's status (CAMPAIGN_CONTRACT.md §5.6), LOST ends it with
+        // an outcome: a WorkActivity is recorded only when the mirrored status actually changes.
         if (customer.Work is { } leadWork)
         {
-            var lost = status == CampaignContactStatus.Lost;
-            var mirroredStatus = status == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
-            if (lost && !WorkStateMachine.TryGetNextStatus(leadWork.Status, WorkAction.Cancel, out mirroredStatus))
+            var mirroredStatus = MirroredStatus(status);
+            if (status == CampaignContactStatus.Lost)
             {
-                throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
+                await EndLeadWorkAsync(leadWork, customer, employee.Id, request.MistakenTransactionIds ?? [], now, cancellationToken);
             }
-
-            if (leadWork.Status != mirroredStatus)
+            else if (leadWork.Status != mirroredStatus)
             {
                 leadWork.Status = mirroredStatus;
                 leadWork.UpdatedAt = now;
@@ -310,9 +327,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                     WorkId = leadWork.Id,
                     ActorEmployeeId = employee.Id,
                     Action = "STATUS_CHANGED",
-                    Message = lost
-                        ? "Hủy công việc do khách hàng không thành công."
-                        : "Cập nhật theo trạng thái liên hệ khách hàng.",
+                    Message = "Cập nhật theo trạng thái liên hệ khách hàng.",
                     CreatedAt = now,
                 });
             }
@@ -337,7 +352,113 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
+        return CampaignCustomerService.ToDto(customer, employee, closedWorkType, viewerCanReopen: true);
+    }
+
+    public async Task<CampaignCustomerDto> ReopenAsync(
+        Guid campaignId,
+        Guid customerId,
+        Guid currentUserId,
+        ReopenCampaignCustomerRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var employee = await ResolveEmployeeAsync(currentUserId, cancellationToken)
+            ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
+
+        var reason = request.Reason?.Trim();
+        if (!WorkService.CampaignReopenReasons.Contains(request.ReasonCode) || reason is null or { Length: 0 or > MaxReopenReasonLength })
+        {
+            throw new ValidationException(
+                $"Mở lại cần reasonCode ({string.Join(", ", WorkService.CampaignReopenReasons)}) và lý do tối đa {MaxReopenReasonLength} ký tự.");
+        }
+
+        // Locked before it is read: of two requests to reopen the same customer the second one is refused.
+        await using var transaction = await CampaignCustomerService.LockAsync(db, customerId, cancellationToken);
+
+        // Another employee's customer, or one of another campaign, is not found (IDOR).
+        var customer = await db.CampaignCustomers
+            .Include(c => c.BusinessCampaign)
+            .Include(c => c.Work)
+            .FirstOrDefaultAsync(
+                c => c.Id == customerId && c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == employee.Id,
+                cancellationToken)
+            ?? throw new NotFoundException("Khách hàng chiến dịch", customerId);
+
+        if (customer.BusinessCampaign.Status != BusinessCampaignStatus.Running)
+        {
+            throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
+        }
+
+        if (customer.ContactStatus != CampaignContactStatus.Lost)
+        {
+            throw new BusinessRuleException(ErrorCodes.CampaignCustomerNotLost, null, 409);
+        }
+
+        await CampaignCustomerService.EnsureActiveParticipantAsync(db, campaignId, employee.Id, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        customer.ContactStatus = customer switch
+        {
+            { MetAt: not null } => CampaignContactStatus.Met,
+            { AppointmentAt: not null } => CampaignContactStatus.AppointmentSet,
+            { CallAnswered: not null } => CampaignContactStatus.Called,
+            _ => CampaignContactStatus.NotContacted,
+        };
+
+        if (customer.Work is { } work)
+        {
+            if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Resume, out _))
+            {
+                throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
+            }
+
+            db.WorkActivities.Add(WorkService.ReopenedActivity(
+                work.Id,
+                employee.Id,
+                reason,
+                new { outcome = work.Outcome, reasonCode = request.ReasonCode, reason, lostReason = customer.LostReason, lostNote = customer.LostNote },
+                now));
+            work.Status = MirroredStatus(customer.ContactStatus);
+            work.Outcome = null;
+            work.CompletedAt = null;
+            work.UpdatedAt = now;
+        }
+
+        customer.LostReason = null;
+        customer.LostNote = null;
+        customer.UpdatedAt = now;
+        customer.UpdatedBy = currentUserId;
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return CampaignCustomerService.ToDto(customer, employee, null);
+    }
+
+    private static WorkStatus MirroredStatus(CampaignContactStatus status) =>
+        status == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
+
+    private async Task EndLeadWorkAsync(
+        Work work,
+        CampaignCustomer customer,
+        Guid actorId,
+        IReadOnlyList<Guid> mistakenTransactionIds,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        // The rule of Cancel, not of Close or Stop: a submitted result has to be settled first.
+        if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Cancel, out _))
+        {
+            throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
+        }
+
+        await WorkService.MarkMistakenAsync(db, work.Id, mistakenTransactionIds, now, cancellationToken);
+        (work.Status, work.Outcome) = LostOutcomes[customer.LostReason!];
+        work.CompletedAt = now;
+        work.UpdatedAt = now;
+        db.WorkActivities.Add(WorkService.EndedActivity(work, actorId, customer.LostReason, customer.LostNote, mistakenTransactionIds, now));
     }
 
     // Set before reconciliation, which compares the Work's CIF with the imported transaction.

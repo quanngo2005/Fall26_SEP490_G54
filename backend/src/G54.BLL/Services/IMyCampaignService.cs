@@ -30,4 +30,12 @@ public interface IMyCampaignService
         Guid currentUserId,
         UpdateCampaignCustomerContactRequestDto request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Takes back a lost customer and its Work; the customer returns to the furthest contact step already recorded.</summary>
+    Task<CampaignCustomerDto> ReopenAsync(
+        Guid campaignId,
+        Guid customerId,
+        Guid currentUserId,
+        ReopenCampaignCustomerRequestDto request,
+        CancellationToken cancellationToken = default);
 }

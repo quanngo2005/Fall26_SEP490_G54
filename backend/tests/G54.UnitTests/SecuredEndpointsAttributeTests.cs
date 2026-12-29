@@ -106,6 +106,7 @@ public sealed class SecuredEndpointsAttributeTests
             ["GetMyCampaigns"] = ("campaign_customer", "update", "Own"),
             ["GetMyCustomers"] = ("campaign_customer", "update", "Own"),
             ["UpdateContact"] = ("campaign_customer", "update", "Own"),
+            ["Reopen"] = ("campaign_customer", "update", "Own"),
         });
     }
 

@@ -63,4 +63,21 @@ public sealed class MyCampaignsController(IMyCampaignService myCampaignService) 
             campaignId, customerId, User.GetRequiredUserId(), request, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Cập nhật trạng thái liên hệ thành công.", HttpContext.TraceIdentifier));
     }
+
+    [HttpPost("{campaignId:guid}/customers/{customerId:guid}/reopen")]
+    [HasPermission("campaign_customer", "update", PermissionScopes.Own)]
+    [ProducesResponseType<ApiResponse<CampaignCustomerDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Reopen(
+        Guid campaignId,
+        Guid customerId,
+        [FromBody] ReopenCampaignCustomerRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await myCampaignService.ReopenAsync(
+            campaignId, customerId, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Mở lại khách hàng thành công.", HttpContext.TraceIdentifier));
+    }
 }
