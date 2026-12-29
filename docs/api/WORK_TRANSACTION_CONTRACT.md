@@ -49,7 +49,7 @@ Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTR
 | Method | Route | Purpose |
 | --- | --- | --- |
 | GET | `/works/{workId}/transactions` | List the codes. |
-| POST | `/works/{workId}/transactions` | Body `{ "transactionCodes": ["TX1", "TX2"] }`. Adds and reconciles. |
+| POST | `/works/{workId}/transactions` | Body `{ "transactionCodes": ["TX1", "TX2"], "customerCif": null }`. Adds and reconciles. `customerCif` is required for a campaign customer that has no CIF yet, and ignored otherwise. |
 | DELETE | `/works/{workId}/transactions/{transactionId}` | Remove a code that is not `MATCHED` (409 `WORK_INVALID_STATE` otherwise). |
 
 All three return `ApiResponse<WorkTransactionsDto>`:

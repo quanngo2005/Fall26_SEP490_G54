@@ -38,6 +38,8 @@ Nguồn tham chiếu quy ước chung: `docs/api/API_CONVENTIONS.md`.
 | `PATCH` | `/works/{id}/status` | `[Authorize]` + kiểm tra assignee / quản lý trực tiếp tại service | Chuyển trạng thái công việc theo máy trạng thái (mục 7) |
 | `GET` | `/works/{id}/activities` | `work:read` (scope `Own` trở lên) | Nhật ký hoạt động, mới nhất trước (mục 3.4) |
 | `PATCH` | `/works/{id}/checklist-items/{itemId}` | `[Authorize]`; chỉ người được giao | Đánh dấu xong / bỏ đánh dấu một mục kiểm tra (mục 3.5) |
+| `POST` | `/works/{id}/contacts` | `work:update` (scope `Own`); chỉ người được giao | Ghi một lần liên hệ với khách (mục 3.7) |
+| `POST` | `/works/{id}/contacts/{contactId}/undo` | `work:update` (scope `Own`); chỉ người đã ghi | Hoàn tác lần liên hệ mới nhất trong 5 phút (mục 3.7) |
 | `PUT` | `/works/{id}/plan` | `[Authorize]`; quản lý trực tiếp của người được giao hoặc người có `work:create` phủ phòng ban của họ | Sửa hạn, ưu tiên, danh mục kiểm tra, ghi chú (mục 3.6) |
 
 ---
@@ -61,6 +63,7 @@ Khởi tạo một công việc mới trong hệ thống và giao cho nhân viê
 | `estimatedHours` | `number (decimal)` | Không | Từ `0` đến `9999.99` | `null` | Số giờ ước tính hoàn thành công việc. Không được âm. |
 | `businessCampaignId` | `string (uuid)` | Không | Phải tồn tại và ở trạng thái `Running` hoặc `Planned` | `null` | Id chiến dịch kinh doanh liên kết. Nếu truyền Id không tồn tại sẽ trả về lỗi 404 (`NOT_FOUND`). |
 | `description` | `string` | Không | Tối đa 2000 ký tự | `null` | Mô tả chi tiết nội dung công việc. |
+| `customerPhone` | `string` | Không | 9 đến 15 chữ số, cho phép `+` và khoảng trắng | `null` | Điện thoại khách. Lưu không có khoảng trắng, `+84` đổi thành `0`. |
 | `checklistItems` | `string[]` | Không | Tối đa 30 mục, mỗi mục tối đa 200 ký tự; mục rỗng bị bỏ qua | `null` | Danh mục kiểm tra, lưu theo thứ tự gửi. Tiến độ công việc là tỷ lệ mục đã xong. |
 | `customerName` | `string` | Không | Tối đa 200 ký tự | `null` | Tên khách hàng (văn bản tự do). |
 | `customerCif` | `string` | Không | Tối đa 50 ký tự | `null` | Mã CIF khách hàng, nhập tay. |
@@ -344,7 +347,7 @@ Người dùng khác nhận 403 (`FORBIDDEN`).
 
 ### 3.4. `GET /works/{id}/activities` - Nhật ký hoạt động
 
-Tối đa 200 dòng, mới nhất trước. Công việc không tồn tại hoặc ngoài phạm vi xem trả 404. Mỗi dòng: `id`, `action` (`ASSIGNED`, `STATUS_CHANGED`, `CHECKLIST_UPDATED`, `PLAN_UPDATED`), `message` (tiếng Việt, để hiển thị), `actorEmployeeId` và `actorName` (null khi hệ thống tự ghi), `createdAt`. Nhật ký chỉ thêm, không sửa hay xóa.
+Tối đa 200 dòng, mới nhất trước. Công việc không tồn tại hoặc ngoài phạm vi xem trả 404. Mỗi dòng: `id`, `action` (`ASSIGNED`, `STATUS_CHANGED`, `CHECKLIST_UPDATED`, `PLAN_UPDATED`), `message` (tiếng Việt, để hiển thị), `actorEmployeeId` và `actorName` (null khi hệ thống tự ghi), `createdAt`. Lần liên hệ (mục 3.7) có thêm `channel`, `contactResult`, `nextAppointmentAt` và `undoneAt`; các dòng khác để null. Nhật ký không xóa dòng nào; lần liên hệ đã hoàn tác vẫn còn, `undoneAt` khác null.
 
 ### 3.5. `PATCH /works/{id}/checklist-items/{itemId}` - Đánh dấu mục kiểm tra
 
@@ -357,6 +360,42 @@ Body: `plannedEndDate` (bắt buộc, `YYYY-MM-DD`, không nhỏ hơn ngày bắ
 Chỉ sửa được khi công việc ở `New`, `InProgress`, `Rejected`, `Overdue`, `HandedOver` (ngược lại 409 `WORK_INVALID_STATE`). Người được phép: quản lý trực tiếp của người được giao, hoặc người có `work:create` phủ phòng ban của họ; người được giao không tự sửa (403). Có thay đổi hoặc ghi chú thì ghi nhật ký `PLAN_UPDATED` và gửi thông báo `WORK_PLAN_UPDATED` cho người được giao; không có gì thì không ghi. Công việc `Overdue` dời hạn sang ngày chưa qua sẽ trở lại `InProgress`.
 
 ---
+
+### 3.7. `POST /works/{id}/contacts` - Ghi liên hệ khách hàng
+
+Dùng chung cho việc của khách chiến dịch và việc ngoài chiến dịch. Người dùng không chọn trạng thái, hệ thống suy ra. Mỗi lần ghi thêm một dòng nhật ký, kể cả khi trạng thái không đổi.
+
+```json
+{ "channel": "CALL", "result": "TALKED", "note": "Khách hẹn thứ Hai", "nextStep": { "type": "APPOINTMENT", "at": "2027-01-11T09:00:00+07:00" }, "lostReason": null }
+```
+
+| Trường | Quy tắc |
+|---|---|
+| `channel` | Bắt buộc: `CALL`, `MESSAGE`, `MEETING` |
+| `result` | Bắt buộc: `NO_ANSWER`, `TALKED`, `AGREED`, `LOST`. `AGREED` và `LOST` chỉ dùng cho khách chiến dịch; việc ngoài chiến dịch kết thúc bằng `PATCH /works/{id}/status` |
+| `note` | Tối đa 1000 ký tự; bắt buộc khi `lostReason = OTHER` |
+| `nextStep` | Không gửi: giữ lịch chưa tới giờ, lịch đã qua thì bỏ. `{ "type": "NONE" }`: bỏ lịch. `CALL_BACK`, `APPOINTMENT`, `SEND_DOCUMENTS`: đặt lịch, cần `at`. `NO_ANSWER` chỉ đi với `CALL_BACK`; `AGREED` và `LOST` không có bước tiếp theo |
+| `nextStep.at` | Sau giờ hiện tại, từ 07:00 đến 20:30 giờ Việt Nam, chẵn 30 phút |
+| `lostReason` | Bắt buộc khi `LOST`, giá trị ở `CAMPAIGN_CONTRACT.md` §5.3 |
+
+Trạng thái khách chiến dịch sau khi ghi:
+
+| Điều kiện, xét từ trên xuống | Trạng thái |
+|---|---|
+| `AGREED` / `LOST` | `CLOSED` / `LOST` |
+| Đang `MET`, hoặc gặp trực tiếp và đã trao đổi | `MET` |
+| Còn lịch `APPOINTMENT` | `APPOINTMENT_SET` |
+| Còn lại | `CALLED` |
+
+Ví dụ: khách đang `APPOINTMENT_SET`, hẹn hôm qua mà không gặp được; hôm nay gọi, không nghe máy, không hẹn lại thì về `CALLED`. Lịch quá giờ chỉ được xét khi ghi lần sau, không có tác vụ chạy nền.
+
+- `AGREED` không cần CIF hay mã giao dịch, công việc ở `IN_PROGRESS`. CIF bắt buộc khi nhập mã đầu tiên (`WORK_TRANSACTION_CONTRACT.md`).
+- Khách đã `CLOSED` nhưng công việc chưa có mã nào thì ghi `LOST` được; các kết quả khác trả 409 `CAMPAIGN_CUSTOMER_CLOSED`.
+- Việc ngoài chiến dịch: chỉ đổi `NEW` thành `IN_PROGRESS`. Việc `VERIFIED`, `DONE`, `CANCELLED` trả 409 `WORK_INVALID_STATE`.
+
+Phản hồi cho cả hai route (`WorkContactDto`): `contactId`, `workId`, `workStatus`, `contactStatus` (null nếu ngoài chiến dịch), `missedCallCount` (null nếu ngoài chiến dịch), `nextStepType`, `nextStepAt`, `undoUntil` (null sau khi hoàn tác).
+
+**Hoàn tác** `POST /works/{id}/contacts/{contactId}/undo`: trả khách, công việc và bước tiếp theo về như trước lần ghi, thêm một dòng `CONTACT_UNDONE`. Chỉ lần mới nhất của chính mình, trong 5 phút, khi trạng thái chưa bị thao tác khác đổi và chưa có mã hay hồ sơ mới; ngược lại 409 `CONTACT_UNDO_UNAVAILABLE`. Người khác nhận 404.
 
 ## 4. Mô hình Dữ liệu Chi tiết (`WorkDetailDto`)
 
@@ -381,7 +420,9 @@ Chỉ sửa được khi công việc ở `New`, `InProgress`, `Rejected`, `Over
 | `plannedEndDate` | `string (date)` | Có | Hạn hoàn thành dự kiến (`YYYY-MM-DD`). |
 | `estimatedHours` | `number (decimal)` | Có | Số giờ ước tính hoàn thành công việc. |
 | `updatedAt` | `string (date-time)`| Không | Thời điểm cập nhật cuối cùng (ISO 8601 kèm múi giờ offset). |
-| `customerName`, `customerCif` | `string` | Có | Khách hàng và mã CIF nhập khi giao việc. |
+| `customerName`, `customerCif`, `customerPhone` | `string` | Có | Khách hàng, mã CIF và điện thoại. |
+| `nextStepType`, `nextStepAt` | `string`, `string (date-time)` | Có | Bước tiếp theo đang chờ với khách (mục 3.7); cùng null khi chưa đặt. |
+| `undoableContactId`, `undoUntil` | `string (uuid)`, `string (date-time)` | Có | Lần liên hệ người gọi còn hoàn tác được và hạn hoàn tác; null khi không có. |
 | `assignedAt` | `string (date-time)` | Có | Thời điểm giao việc (dữ liệu cũ: lần cập nhật cuối lúc migration). |
 | `assignedByEmployeeId`, `assignedByName`, `assignedByPositionTitle` | `uuid` / `string` | Có | Người giao việc và chức danh. |
 | `checklistItems` | `{ id, title, isDone, sortOrder, doneAt }[]` | Không | Danh mục kiểm tra theo `sortOrder`, rỗng khi chưa có. |
@@ -406,6 +447,7 @@ Chỉ sửa được khi công việc ở `New`, `InProgress`, `Rejected`, `Over
 | 404 | `NOT_FOUND` | `NotFoundException` (`WorkService`) | **POST /works**: `businessCampaignId` truyền lên không tồn tại trong hệ thống | `"Chiến dịch với khóa '{id}' không tồn tại."` |
 | 404 | `NOT_FOUND` | `WorksController.GetById` | **GET /works/{id}**: Không tìm thấy công việc với Id yêu cầu | `"Không tìm thấy công việc yêu cầu."` |
 | 409 | `WORK_INVALID_STATE` | `ConflictException` (`WorkService`) | **PATCH /works/{id}/status** (và các luồng nộp/thẩm định/quá hạn): chuyển trạng thái không nằm trong bảng ở mục 7.2 | `Không thể chuyển công việc từ trạng thái {from} sang {to}.` |
+| 409 | `CONTACT_UNDO_UNAVAILABLE` | `WorkContactService` | **POST /works/{id}/contacts/{contactId}/undo**: không còn hoàn tác được (mục 3.7) | `"Lần liên hệ này không còn hoàn tác được."` |
 | 500 | `INTERNAL_ERROR` | `GlobalExceptionHandler` | Lỗi ngoại lệ hệ thống không được xử lý | `"An unexpected error occurred. Contact support with the request trace identifier."` |
 
 ---
