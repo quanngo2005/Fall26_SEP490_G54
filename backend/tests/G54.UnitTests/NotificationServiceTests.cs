@@ -224,6 +224,65 @@ public sealed class NotificationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_RejectsRelatedWorkOrCampaignOutsideScope()
+    {
+        await ArrangeAsync();
+        var objective = new BusinessObjective
+        {
+            Id = Guid.NewGuid(),
+            Code = "OBJ-1",
+            Name = "Objective",
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 12, 31),
+            UpdatedAt = Now,
+        };
+        var outWork = new Work
+        {
+            Id = Guid.NewGuid(),
+            Code = "W-OUT",
+            Title = "Outsider work",
+            AssigneeEmployeeId = _outsider.Id,
+            Priority = WorkPriority.Medium,
+            Status = WorkStatus.New,
+            UpdatedAt = Now,
+        };
+        var inCampaign = new BusinessCampaign
+        {
+            Id = Guid.NewGuid(),
+            BusinessObjectiveId = objective.Id,
+            Code = "CMP-IN",
+            Name = "In-scope campaign",
+            OwnerDepartmentId = _d1.Id,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 12, 31),
+            Status = BusinessCampaignStatus.Running,
+            UpdatedAt = Now,
+        };
+        var outCampaign = new BusinessCampaign
+        {
+            Id = Guid.NewGuid(),
+            BusinessObjectiveId = objective.Id,
+            Code = "CMP-OUT",
+            Name = "Out-of-scope campaign",
+            OwnerDepartmentId = _d2.Id,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 12, 31),
+            Status = BusinessCampaignStatus.Running,
+            UpdatedAt = Now,
+        };
+        _db.AddRange(objective, outWork, inCampaign, outCampaign);
+        await _db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            Service().SendAsync(_manager.Id, Announcement() with { RelatedType = "WORK", RelatedId = outWork.Id }));
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            Service().SendAsync(_manager.Id, Announcement() with { RelatedType = "CAMPAIGN", RelatedId = outCampaign.Id }));
+
+        await Service().SendAsync(_manager.Id, Announcement() with { RelatedType = "CAMPAIGN", RelatedId = inCampaign.Id });
+        Assert.All(_notifier.Drafts, d => Assert.Equal(inCampaign.Id, d.RelatedId));
+    }
+
+    [Fact]
     public async Task Send_RejectsAHalfGivenOrUnsupportedLink()
     {
         await ArrangeAsync();

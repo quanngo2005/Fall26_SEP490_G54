@@ -3,7 +3,7 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
+    <main class="workspace-content" [class.has-drawer]="!!selected()" [attr.aria-busy]="loading()">
       <header class="ui-page-header">
         <div class="ui-page-heading">
           <p class="ui-breadcrumb">{{t.breadcrumb}}</p>
@@ -34,6 +34,42 @@
         </div>
       </header>
 
+      <div class="quick-tabs" role="tablist" [attr.aria-label]="t.filterStatus">
+        <button
+          type="button"
+          role="tab"
+          class="quick-tab"
+          [class.is-active]="activeQuickTab() === 'all'"
+          [attr.aria-selected]="activeQuickTab() === 'all'"
+          (click)="selectQuickTab('all')"
+        >
+          {{t.tabAll}}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="quick-tab"
+          [class.is-active]="activeQuickTab() === 'unread'"
+          [attr.aria-selected]="activeQuickTab() === 'unread'"
+          (click)="selectQuickTab('unread')"
+        >
+          {{t.tabUnread}}
+          @if (unreadCount() > 0) {
+            <span class="quick-tab-pill">{{unreadCount() > 99 ? '99+' : unreadCount()}}</span>
+          }
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="quick-tab"
+          [class.is-active]="activeQuickTab() === 'important'"
+          [attr.aria-selected]="activeQuickTab() === 'important'"
+          (click)="selectQuickTab('important')"
+        >
+          {{t.tabImportant}}
+        </button>
+      </div>
+
       <form class="ui-filter-bar" (ngSubmit)="applyFilters()">
         <div class="ui-search-field">
           <app-layout-icon name="search" />
@@ -43,7 +79,7 @@
             class="input search-input"
             [class.has-clear]="keyword()"
             [ngModel]="keyword()"
-            (ngModelChange)="keyword.set($event)"
+            (ngModelChange)="onKeywordChange($event)"
             [placeholder]="t.search"
             [attr.aria-label]="t.search"
           />
@@ -52,7 +88,7 @@
               type="button"
               class="ui-search-clear"
               [attr.aria-label]="t.clearSearch"
-              (click)="keyword.set('')"
+              (click)="clearKeyword()"
             >
               ×
             </button>
@@ -62,21 +98,26 @@
           [options]="readOptions()"
           [value]="readFilter()"
           [ariaLabel]="t.filterStatus"
-          (valueChange)="readFilter.set($event)"
+          (valueChange)="onReadFilterChange($event)"
+        />
+        <app-ui-select
+          [options]="groupOptions()"
+          [value]="typeGroup()"
+          [ariaLabel]="t.filterGroup"
+          (valueChange)="onTypeGroupChange($event)"
         />
         <app-ui-select
           [options]="typeOptions()"
           [value]="typeFilter()"
           [ariaLabel]="t.filterType"
-          (valueChange)="typeFilter.set($event)"
+          (valueChange)="onTypeFilterChange($event)"
         />
         <app-ui-select
           [options]="severityOptions()"
           [value]="severityFilter()"
           [ariaLabel]="t.filterSeverity"
-          (valueChange)="severityFilter.set($event)"
+          (valueChange)="onSeverityFilterChange($event)"
         />
-        <button type="submit" class="button button-primary">{{t.apply}}</button>
         @if (hasFilters()) {
           <button type="button" class="ui-filter-clear" (click)="clearFilters()">
             {{t.clear}}
@@ -98,7 +139,7 @@
         </div>
       } @else {
         <div class="ui-table-card">
-          <div class="ui-table-wrap">
+          <div class="ui-table-wrap desktop-table">
             <table class="ui-table">
               <thead>
                 <tr>
@@ -116,7 +157,14 @@
               </thead>
               <tbody>
                 @for (item of items(); track item.id) {
-                  <tr [class.is-unread]="!item.isRead" [class.is-clickable]="hasLink(item)">
+                  <tr
+                    class="is-clickable"
+                    [class.is-unread]="!item.isRead"
+                    [class.is-selected]="selected()?.id === item.id"
+                    tabindex="0"
+                    (click)="inspect(item)"
+                    (keydown.enter)="inspect(item)"
+                  >
                     <td class="col-state">
                       <span
                         class="state-dot"
@@ -142,18 +190,24 @@
                       </app-status-badge>
                     </td>
                     <td>{{item.senderName ?? t.system}}</td>
-                    <td class="col-mono">{{time(item.createdAt)}}</td>
+                    <td class="col-mono" [attr.title]="time(item.createdAt)">
+                      {{relativeTime(item.createdAt)}}
+                    </td>
                     <td class="col-actions">
-                      <button
-                        type="button"
-                        class="ui-action-btn"
-                        [attr.aria-label]="
-                          i18n.translate('notificationCenter.openFor', { title: item.title })
-                        "
-                        (click)="open(item)"
-                      >
-                        {{hasLink(item) ? t.open : t.markRead}}
-                      </button>
+                      @if (hasLink(item) || !item.isRead) {
+                        <button
+                          type="button"
+                          class="ui-action-btn"
+                          [attr.aria-label]="
+                            i18n.translate('notificationCenter.openFor', { title: item.title })
+                          "
+                          (click)="open(item, $event)"
+                        >
+                          {{hasLink(item) ? t.open : t.markRead}}
+                        </button>
+                      } @else {
+                        <span class="action-read-label">{{t.stateRead}}</span>
+                      }
                     </td>
                   </tr>
                 } @empty {
@@ -164,6 +218,60 @@
               </tbody>
             </table>
           </div>
+
+          <ul class="mobile-card-list" [attr.aria-label]="t.title">
+            @for (item of items(); track item.id) {
+              <li
+                class="mobile-card"
+                [class.is-unread]="!item.isRead"
+                [class.is-selected]="selected()?.id === item.id"
+                tabindex="0"
+                (click)="inspect(item)"
+                (keydown.enter)="inspect(item)"
+              >
+                <div class="mobile-card-head">
+                  <span
+                    class="state-dot"
+                    [class.is-unread]="!item.isRead"
+                    [class.is-important]="item.severity === 'IMPORTANT'"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="mobile-card-title">{{item.title}}</span>
+                  <span class="mobile-card-time" [attr.title]="time(item.createdAt)">
+                    {{relativeTime(item.createdAt)}}
+                  </span>
+                </div>
+                @if (item.body) {
+                  <p class="mobile-card-body">{{item.body}}</p>
+                }
+                <div class="mobile-card-foot">
+                  <div class="mobile-card-meta">
+                    <app-status-badge [tone]="item.severity === 'IMPORTANT' ? 'danger' : 'neutral'">
+                      {{typeLabel(item.type)}}
+                    </app-status-badge>
+                    <span class="mobile-card-sender">{{item.senderName ?? t.system}}</span>
+                  </div>
+                  @if (hasLink(item) || !item.isRead) {
+                    <button
+                      type="button"
+                      class="ui-action-btn"
+                      [attr.aria-label]="
+                        i18n.translate('notificationCenter.openFor', { title: item.title })
+                      "
+                      (click)="open(item, $event)"
+                    >
+                      {{hasLink(item) ? t.open : t.markRead}}
+                    </button>
+                  } @else {
+                    <span class="action-read-label">{{t.stateRead}}</span>
+                  }
+                </div>
+              </li>
+            } @empty {
+              <li class="mobile-empty">{{t.empty}}</li>
+            }
+          </ul>
+
           <app-table-pagination
             [page]="page()"
             [pageSize]="pageSize"
@@ -179,176 +287,75 @@
   </div>
 </div>
 
-@if (sendOpen()) {
-  <div class="modal-backdrop">
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="send-title">
-      <header class="modal-header">
-        <h2 id="send-title">{{t.send.title}}</h2>
-        <button
-          type="button"
-          class="modal-close"
-          [attr.aria-label]="t.send.close"
-          [disabled]="sending()"
-          (click)="closeSend()"
-        >
-          ×
-        </button>
-      </header>
-
-      @if (sentCount() !== null) {
-        <div class="modal-body">
-          <p class="sent-note" role="status">
-            {{i18n.translate('notificationCenter.send.sent', { count: sentCount() ?? 0 })}}
-          </p>
+@if (selected(); as detail) {
+  <div class="drawer-backdrop" aria-hidden="true" (click)="closeDrawer()"></div>
+  <aside class="ui-drawer" role="dialog" aria-modal="false" [attr.aria-label]="t.drawer.ariaLabel">
+    <header class="ui-drawer-head">
+      <div>
+        <div class="drawer-badges">
+          <app-status-badge [tone]="detail.severity === 'IMPORTANT' ? 'danger' : 'neutral'">
+            {{typeLabel(detail.type)}}
+          </app-status-badge>
+          @if (detail.severity === 'IMPORTANT') {
+            <app-status-badge tone="danger">{{t.severities.IMPORTANT}}</app-status-badge>
+          }
         </div>
-        <footer class="modal-footer">
-          <button type="button" class="button button-primary" (click)="sendOpen.set(false); load()">
-            {{t.send.done}}
-          </button>
-        </footer>
+        <h2 class="drawer-title-wrap">{{detail.title}}</h2>
+      </div>
+      <button
+        type="button"
+        class="ui-drawer-close"
+        [attr.aria-label]="t.drawer.close"
+        (click)="closeDrawer()"
+      >
+        ×
+      </button>
+    </header>
+
+    <div class="ui-drawer-body">
+      <h3 class="ui-section-title">{{t.drawer.messageHeading}}</h3>
+      @if (detail.body) {
+        <p class="drawer-message">{{detail.body}}</p>
       } @else {
-        <form class="modal-body send-form" (ngSubmit)="send()">
-          <div class="field">
-            <label for="send-title-input">{{t.send.subject}}</label>
-            <input
-              id="send-title-input"
-              class="input"
-              name="title"
-              type="text"
-              [maxlength]="titleMax"
-              [ngModel]="sendTitle()"
-              (ngModelChange)="sendTitle.set($event)"
-              [attr.aria-invalid]="titleInvalid() ? 'true' : null"
-              required
-            />
-          </div>
-          <div class="field">
-            <label for="send-body-input">{{t.send.body}}</label>
-            <textarea
-              id="send-body-input"
-              class="textarea"
-              name="body"
-              rows="4"
-              [maxlength]="bodyMax"
-              [ngModel]="sendBody()"
-              (ngModelChange)="sendBody.set($event)"
-            ></textarea>
-          </div>
-          <div class="field severity-field">
-            <label for="send-severity">{{t.send.severity}}</label>
-            <app-ui-select
-              triggerId="send-severity"
-              [options]="severitySendOptions()"
-              [value]="sendSeverity()"
-              [ariaLabel]="t.send.severity"
-              (valueChange)="sendSeverity.set($event)"
-            />
-          </div>
-
-          <fieldset class="field target-field">
-            <legend>{{t.send.recipients}}</legend>
-            <label class="choice">
-              <input
-                type="radio"
-                name="target"
-                value="scope"
-                [checked]="sendTarget() === 'scope'"
-                (change)="sendTarget.set('scope')"
-              />
-              {{t.send.targetScope}}
-            </label>
-            <label class="choice">
-              <input
-                type="radio"
-                name="target"
-                value="picked"
-                [checked]="sendTarget() === 'picked'"
-                (change)="sendTarget.set('picked')"
-              />
-              {{t.send.targetPicked}}
-            </label>
-          </fieldset>
-
-          @if (sendTarget() === 'picked') {
-            <div class="picker">
-              <div class="picker-tools">
-                <input
-                  class="input"
-                  type="search"
-                  name="recipientSearch"
-                  [placeholder]="t.send.searchRecipients"
-                  [attr.aria-label]="t.send.searchRecipients"
-                  [ngModel]="sendSearch()"
-                  (ngModelChange)="sendSearch.set($event)"
-                />
-                <button type="button" class="ui-action-btn" (click)="pickAllVisible()">
-                  {{t.send.pickVisible}}
-                </button>
-                <button type="button" class="ui-action-btn" (click)="clearPicked()">
-                  {{t.send.clearPicked}}
-                </button>
-              </div>
-              <p class="picker-count">
-                {{i18n.translate('notificationCenter.send.pickedCount', {
-                    count: sendPicked().size,
-                  })}}
-              </p>
-              @if (recipientsLoading()) {
-                <p class="picker-state" role="status">{{t.loading}}</p>
-              } @else if (recipientsFailed()) {
-                <p class="picker-state field-error" role="alert">
-                  {{t.send.recipientsFailed}}
-                  <button type="button" class="ui-action-btn" (click)="loadRecipients()">
-                    {{t.retry}}
-                  </button>
-                </p>
-              } @else {
-                <ul class="picker-list">
-                  @for (r of visibleRecipients(); track r.id) {
-                    <li>
-                      <label class="choice">
-                        <input
-                          type="checkbox"
-                          [checked]="sendPicked().has(r.id)"
-                          (change)="togglePicked(r.id)"
-                        />
-                        <span>
-                          {{r.fullName}}
-                          <small>{{r.employeeCode}} · {{r.departmentName}}</small>
-                        </span>
-                      </label>
-                    </li>
-                  } @empty {
-                    <li class="picker-state">{{t.send.noRecipients}}</li>
-                  }
-                </ul>
-              }
-            </div>
-          }
-
-          @if (sendError(); as message) {
-            <p class="field-error" role="alert">{{message}}</p>
-          }
-        </form>
-        <footer class="modal-footer">
-          <button
-            type="button"
-            class="button button-secondary"
-            [disabled]="sending()"
-            (click)="closeSend()"
-          >
-            {{t.send.cancel}}
-          </button>
-          <button
-            type="button"
-            class="button button-primary"
-            [disabled]="sendBlocked()"
-            (click)="send()"
-          >
-            {{sending() ? t.send.sending : t.send.submit}}
-          </button>
-        </footer>
+        <p class="drawer-message is-empty">{{t.drawer.noBody}}</p>
       }
+
+      <h3 class="ui-section-title">{{t.drawer.metaHeading}}</h3>
+      <dl class="ui-info-grid">
+        <div>
+          <dt>{{t.drawer.sender}}</dt>
+          <dd>{{detail.senderName ?? t.system}}</dd>
+        </div>
+        <div>
+          <dt>{{t.drawer.sentAt}}</dt>
+          <dd>{{time(detail.createdAt)}}</dd>
+        </div>
+        <div>
+          <dt>{{t.drawer.severity}}</dt>
+          <dd>{{t.severities[detail.severity]}}</dd>
+        </div>
+        <div>
+          <dt>{{t.drawer.status}}</dt>
+          <dd>{{detail.isRead ? t.stateRead : t.stateUnread}}</dd>
+        </div>
+        @if (detail.readAt) {
+          <div>
+            <dt>{{t.drawer.readAt}}</dt>
+            <dd>{{time(detail.readAt)}}</dd>
+          </div>
+        }
+      </dl>
     </div>
-  </div>
+
+    <footer class="ui-drawer-foot">
+      <button type="button" class="button button-secondary" (click)="closeDrawer()">
+        {{t.drawer.close}}
+      </button>
+      @if (hasLink(detail)) {
+        <button type="button" class="button button-primary" (click)="open(detail)">
+          {{t.drawer.goToRecord}} →
+        </button>
+      }
+    </footer>
+  </aside>
 }

@@ -55,14 +55,20 @@ public sealed class EventBus(
             LogCacheInvalidationFailed(logger, e.WorkId, ex);
         }
 
-        // 2. Dispatch real in-app + SignalR notification to the submitter's direct manager
+        // 2. Dispatch real in-app + SignalR notification to the submitter's direct manager(s)
         if (db is not null && notifier is not null)
         {
             var submitter = await db.Employees.AsNoTracking()
                 .FirstOrDefaultAsync(emp => emp.Id == e.SubmitterId, cancellationToken);
-            if (submitter is not null && AutomaticNotifications.SubmissionSubmitted(e.SubmissionId, e.WorkCode, e.WorkTitle, e.SubmissionNo, submitter) is { } draft)
+            if (submitter is not null)
             {
-                await notifier.TryPublishAsync([draft], cancellationToken);
+                var managerIds = await NotificationRecipients.ActiveDirectManagersOrDeptManagersAsync(db, submitter, cancellationToken);
+                var drafts = AutomaticNotifications.SubmissionSubmittedToManagers(
+                    e.SubmissionId, e.WorkCode, e.WorkTitle, e.SubmissionNo, submitter, managerIds);
+                if (drafts.Count > 0)
+                {
+                    await notifier.TryPublishAsync(drafts, cancellationToken);
+                }
             }
         }
 
