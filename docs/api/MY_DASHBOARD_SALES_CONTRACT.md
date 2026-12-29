@@ -307,7 +307,8 @@ Field rules:
   KPI code. The pending / returned counts and values are month-cumulative and identical in all 3 scopes (`0` / `null`
   when none). `sampleCount` = sum of `Denominator` (or row count) for non-`SUM` KPIs, `null` for `SUM`.
 - `direction`: `KpiDefinition.Direction` (`HIGHER_BETTER` | `LOWER_BETTER` | `ON_TARGET`).
-- `todayWorks`: works with `AssigneeEmployeeId = caller`, status not in `DONE`, `VERIFIED`, `CANCELLED`, `SUBMITTED`,
+- `todayWorks` (every `PlannedEndDate` below, and the `plannedEndDate` returned, is the effective deadline of
+  `WORK_LIFECYCLE_CONTRACT.md` §7): works with `AssigneeEmployeeId = caller`, status not in `DONE`, `VERIFIED`, `CANCELLED`, `SUBMITTED`,
   and `PlannedEndDate <= today` (`timing = OVERDUE` when `< today` or status `OVERDUE`, else `TODAY`). Works overdue by
   more than `dashboardOverdueMaxDays` calendar days (system parameter, default 7) are left out here and of `overdueWorkCount`. Due today
   first, then overdue with the most recent `PlannedEndDate` first (18/12/2026: old backlog no longer hides today's

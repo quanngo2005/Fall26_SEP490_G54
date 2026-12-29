@@ -288,6 +288,39 @@ public sealed class ResultSubmissionServiceTests
     }
 
     [Fact]
+    public async Task CreateSubmissionAsync_StampsSubmittedAtWithTheBusinessClock()
+    {
+        var (context, uow, _, storage, bus) = CreateTestEnvironment();
+        using (context)
+        {
+            var time = new FixedTime(new DateTimeOffset(2026, 10, 21, 16, 30, 0, TimeSpan.Zero));
+            var service = new ResultSubmissionService(
+                uow,
+                storage,
+                new WorkSubmissionValidator(uow, time),
+                bus,
+                NullLogger<ResultSubmissionService>.Instance,
+                time,
+                new FakePermissionService(null));
+            var (assignee, _, work, kpi, _) = await SeedWorkContextAsync(context);
+            foreach (var link in context.WorkTypeKpis)
+            {
+                link.EffectiveFrom = new DateOnly(2026, 1, 1);
+            }
+
+            await context.SaveChangesAsync();
+
+            await service.CreateSubmissionAsync(work.Id, assignee.Id, new CreateWorkSubmissionRequestDto
+            {
+                Comment = "Hoàn thành 15 thẻ JCB.",
+                MetricItems = [new(kpi.Id, 15m, null)],
+            });
+
+            Assert.Equal(time.GetUtcNow(), (await context.ResultSubmissions.SingleAsync()).SubmittedAt);
+        }
+    }
+
+    [Fact]
     public async Task CreateSubmissionAsync_ValidDataWithoutFiles_CreatesSubmissionAndUpdatesWorkStatus()
     {
         var (context, _, service, _, _) = CreateTestEnvironment();

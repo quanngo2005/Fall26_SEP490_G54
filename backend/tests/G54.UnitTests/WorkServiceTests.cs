@@ -32,7 +32,7 @@ public sealed class WorkServiceTests
     {
         var context = CreateInMemoryDbContext();
         var uow = new UnitOfWork(context);
-        var service = new WorkService(uow, NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
+        var service = new WorkService(context, uow, NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
         return (context, uow, service);
     }
 
@@ -588,7 +588,7 @@ public sealed class WorkServiceTests
             context.Accounts.Add(account);
             await context.SaveChangesAsync();
 
-            var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService("All"), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
+            var service = new WorkService(context, new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService("All"), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
             var controller = new WorksController(service)
             {
                 ControllerContext = new ControllerContext
@@ -621,7 +621,7 @@ public sealed class WorkServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new AppDbContext(options);
-        return (context, new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions())));
+        return (context, new WorkService(context, new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions())));
     }
 
     private static async Task<(Employee Manager, Employee Assignee, Employee Stranger, Work Work)> SeedAsync(
@@ -749,7 +749,7 @@ public sealed class WorkServiceTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         using var context = new AppDbContext(options);
         var notifier = new RecordingNotifier();
-        var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null), notifier, Options.Create(new SystemParametersOptions()));
+        var service = new WorkService(context, new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null), notifier, Options.Create(new SystemParametersOptions()));
         var manager = NewEmployee("MGR");
         var assignee = NewEmployee("EMP");
         assignee.ManagerId = manager.Id;
@@ -775,6 +775,59 @@ public sealed class WorkServiceTests
         await service.MarkOverdueAsync(OverdueToday);
         Assert.Empty(notifier.Drafts);
     }
+
+    // Lifecycle contract §7 · planned end 01/10, swept on 21/10: a return moves the deadline only while the result is open.
+    [Theory]
+    [InlineData("2026-10-21", null, WorkStatus.InProgress, "2026-10-21")]
+    [InlineData("2026-10-21", SubmissionStatus.Withdrawn, WorkStatus.InProgress, "2026-10-21")]
+    [InlineData("2026-10-20", null, WorkStatus.Overdue, "2026-10-20")]
+    [InlineData(null, null, WorkStatus.Overdue, "2026-10-01")]
+    [InlineData("2026-10-21", SubmissionStatus.Rejected, WorkStatus.Overdue, "2026-10-01")]
+    public async Task MarkOverdueAsync_ReturnedWork_UsesTheResubmitDeadline(
+        string? resubmit, SubmissionStatus? later, WorkStatus expectedStatus, string expectedDeadline)
+    {
+        var (context, service) = CreateStatusTestEnvironment();
+        using (context)
+        {
+            var (_, _, _, work) = await SeedAsync(context, WorkStatus.InProgress, new DateOnly(2026, 10, 1));
+            var returned = NewSubmission(work, 1, SubmissionStatus.UnderReview);
+            returned.Verifications.Add(NewReturn(1, new DateOnly(2026, 10, 5)));
+            returned.Verifications.Add(NewReturn(2, resubmit is null ? null : DateOnly.Parse(resubmit, CultureInfo.InvariantCulture)));
+            context.ResultSubmissions.Add(returned);
+            if (later is { } status)
+            {
+                context.ResultSubmissions.Add(NewSubmission(work, 2, status));
+            }
+
+            await context.SaveChangesAsync();
+
+            await service.MarkOverdueAsync(OverdueToday);
+
+            var saved = await context.Works.WithDeadline().SingleAsync();
+            Assert.Equal(expectedStatus, saved.Work.Status);
+            Assert.Equal(DateOnly.Parse(expectedDeadline, CultureInfo.InvariantCulture), saved.Deadline);
+            Assert.Equal(new DateOnly(2026, 10, 1), saved.Work.PlannedEndDate);
+        }
+    }
+
+    private static ResultSubmission NewSubmission(Work work, int no, SubmissionStatus status) => new()
+    {
+        Id = Guid.NewGuid(),
+        WorkId = work.Id,
+        SubmitterEmployeeId = work.AssigneeEmployeeId,
+        SubmissionNo = no,
+        Status = status,
+    };
+
+    private static Verification NewReturn(int round, DateOnly? resubmitDeadline) => new()
+    {
+        Id = Guid.NewGuid(),
+        VerifierEmployeeId = Guid.NewGuid(),
+        RoundNo = round,
+        Decision = VerificationDecision.NeedMoreInfo,
+        VerifiedAt = DateTimeOffset.UnixEpoch.AddDays(round),
+        ResubmitDeadline = resubmitDeadline,
+    };
 
     [Fact]
     public async Task MarkOverdueAsync_WorkThatCannotLeaveOverdueByStarting_DoesNotFlipBetweenStatuses()
@@ -1147,6 +1200,7 @@ public sealed class WorkServiceTests
             .Options;
         var context = new AppDbContext(options);
         var service = new WorkService(
+            context,
             new UnitOfWork(context),
             NullLogger<WorkService>.Instance,
             new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)),

@@ -193,8 +193,8 @@ public sealed partial class ResultSubmissionService(
                     TransactionCode = transactionCode,
                     TransactionAmount = request.TransactionAmount,
                     Status = SubmissionStatus.Submitted,
-                    SubmittedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow,
+                    SubmittedAt = time.GetUtcNow(),
+                    UpdatedAt = time.GetUtcNow(),
                 };
 
                 await unitOfWork.ResultSubmissions.AddAsync(newSubmission, ct);
@@ -210,8 +210,8 @@ public sealed partial class ResultSubmissionService(
                         MimeType = file.MimeType,
                         FileSize = file.FileSize,
                         Description = request.Comment?.Trim(),
-                        UploadedAt = DateTimeOffset.UtcNow,
-                        UpdatedAt = DateTimeOffset.UtcNow,
+                        UploadedAt = time.GetUtcNow(),
+                        UpdatedAt = time.GetUtcNow(),
                     };
                     await unitOfWork.Evidences.AddAsync(evidence, ct);
                 }
@@ -228,7 +228,7 @@ public sealed partial class ResultSubmissionService(
                 {
                     var fromState = workToUpdate.Status;
                     workToUpdate.Status = workStatusAfterSubmit;
-                    workToUpdate.UpdatedAt = DateTimeOffset.UtcNow;
+                    workToUpdate.UpdatedAt = time.GetUtcNow();
                     unitOfWork.Works.Update(workToUpdate);
 
                     LogWorkflowTransition(
@@ -480,11 +480,11 @@ public sealed partial class ResultSubmissionService(
         }
 
         submission.Status = statusAfterWithdraw;
-        submission.UpdatedAt = DateTimeOffset.UtcNow;
+        submission.UpdatedAt = time.GetUtcNow();
         unitOfWork.ResultSubmissions.Update(submission);
 
         work.Status = workStatusAfterWithdraw;
-        work.UpdatedAt = DateTimeOffset.UtcNow;
+        work.UpdatedAt = time.GetUtcNow();
         unitOfWork.Works.Update(work);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

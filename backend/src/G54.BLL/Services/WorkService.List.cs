@@ -100,7 +100,7 @@ public sealed partial class WorkService
         if (filter.HideLongOverdue)
         {
             var oldest = time.GetBusinessToday().AddDays(-parameters.Value.DashboardOverdueMaxDays);
-            query = query.Where(w => w.PlannedEndDate == null || w.PlannedEndDate >= oldest);
+            query = query.WithDeadline().Where(w => w.Deadline == null || w.Deadline >= oldest).Select(w => w.Work);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Keyword))
@@ -115,25 +115,27 @@ public sealed partial class WorkService
             .ThenBy(w => w.Code)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
+            .WithDeadline()
             .Select(w => new
             {
-                w.Id,
-                w.Code,
-                w.Title,
-                w.WorkTypeId,
-                WorkTypeName = w.WorkType != null ? w.WorkType.Name : null,
-                w.BusinessCampaignId,
-                w.AssigneeEmployeeId,
-                AssigneeCode = w.AssigneeEmployee.EmployeeCode,
-                AssigneeName = w.AssigneeEmployee.FullName,
-                DepartmentId = w.AssigneeEmployee.DepartmentId,
-                DepartmentCode = w.AssigneeEmployee.Department.Code,
-                DepartmentName = w.AssigneeEmployee.Department.Name,
-                w.Priority,
-                w.Status,
-                w.PlannedStartDate,
-                w.PlannedEndDate,
-                w.UpdatedAt,
+                w.Work.Id,
+                w.Work.Code,
+                w.Work.Title,
+                w.Work.WorkTypeId,
+                WorkTypeName = w.Work.WorkType != null ? w.Work.WorkType.Name : null,
+                w.Work.BusinessCampaignId,
+                w.Work.AssigneeEmployeeId,
+                AssigneeCode = w.Work.AssigneeEmployee.EmployeeCode,
+                AssigneeName = w.Work.AssigneeEmployee.FullName,
+                DepartmentId = w.Work.AssigneeEmployee.DepartmentId,
+                DepartmentCode = w.Work.AssigneeEmployee.Department.Code,
+                DepartmentName = w.Work.AssigneeEmployee.Department.Name,
+                w.Work.Priority,
+                w.Work.Status,
+                w.Work.PlannedStartDate,
+                w.Work.PlannedEndDate,
+                w.Work.UpdatedAt,
+                w.Deadline,
             })
             .ToListAsync(cancellationToken);
 
@@ -158,7 +160,8 @@ public sealed partial class WorkService
                 r.PlannedStartDate,
                 r.PlannedEndDate,
                 r.UpdatedAt,
-                kpis[r.Id]))
+                kpis[r.Id],
+                r.Deadline))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);

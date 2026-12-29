@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Dtos.Work;
 using G54.BLL.Services;
 using Microsoft.Extensions.Configuration;
@@ -8,7 +9,6 @@ namespace G54.UnitTests;
 
 public sealed class WorkOverdueBackgroundServiceTests
 {
-    // 2026-03-01 18:00 UTC is already 2026-03-02 01:00 at UTC+7, the business calendar the sweep uses.
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 18, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -23,17 +23,19 @@ public sealed class WorkOverdueBackgroundServiceTests
         Assert.Empty(work.Calls);
     }
 
-    [Fact]
-    public async Task ExecuteAsync_SweepsWithTheUtcPlusSevenToday_OnStartup()
+    [Theory]
+    [InlineData("2026-03-01T16:30:00+00:00", 1)] // 23:30 on 01/03 in Vietnam
+    [InlineData("2026-03-01T17:30:00+00:00", 2)] // 00:30 on 02/03 in Vietnam
+    public async Task ExecuteAsync_SweepsWithTheUtcPlusSevenToday_OnStartup(string utcNow, int expectedDay)
     {
         var work = new RecordingWorkService();
-        var service = CreateService(work);
+        var service = CreateService(work, now: DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture));
 
         await service.StartAsync(CancellationToken.None);
         await work.FirstSweep.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(CancellationToken.None);
 
-        Assert.Equal(new DateOnly(2026, 3, 2), Assert.Single(work.Calls));
+        Assert.Equal(new DateOnly(2026, 3, expectedDay), Assert.Single(work.Calls));
     }
 
     [Fact]
@@ -50,7 +52,8 @@ public sealed class WorkOverdueBackgroundServiceTests
         Assert.Single(work.Calls);
     }
 
-    private static WorkOverdueBackgroundService CreateService(RecordingWorkService work, Dictionary<string, string?>? settings = null)
+    private static WorkOverdueBackgroundService CreateService(
+        RecordingWorkService work, Dictionary<string, string?>? settings = null, DateTimeOffset? now = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings ?? new Dictionary<string, string?>())
@@ -62,7 +65,7 @@ public sealed class WorkOverdueBackgroundServiceTests
         return new WorkOverdueBackgroundService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             configuration,
-            new FixedTimeProvider(Now),
+            new FixedTimeProvider(now ?? Now),
             NullLogger<WorkOverdueBackgroundService>.Instance);
     }
 

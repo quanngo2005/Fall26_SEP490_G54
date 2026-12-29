@@ -569,11 +569,13 @@ public sealed partial class MyDashboardService
     {
         var oldest = today.AddDays(-parameters.Value.DashboardOverdueMaxDays);
         var due = OpenSalesWorks(employeeId)
-            .Where(w => w.Status != WorkStatus.Submitted && w.PlannedEndDate <= today && w.PlannedEndDate >= oldest)
-            .Select(w => new { Work = w, Overdue = w.PlannedEndDate < today || w.Status == WorkStatus.Overdue });
+            .Where(w => w.Status != WorkStatus.Submitted)
+            .WithDeadline()
+            .Where(w => w.Deadline <= today && w.Deadline >= oldest)
+            .Select(w => new { w.Work, w.Deadline, Overdue = w.Deadline < today || w.Work.Status == WorkStatus.Overdue });
         var counts = await due.GroupBy(w => w.Overdue)
             .Select(g => new { Overdue = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Overdue, g => g.Count, ct);
-        var works = await due.OrderBy(w => w.Overdue).ThenByDescending(w => w.Work.PlannedEndDate)
+        var works = await due.OrderBy(w => w.Overdue).ThenByDescending(w => w.Deadline)
             .ThenBy(w => w.Work.Code).ThenBy(w => w.Work.Id).Take(20)
             .Select(w => new
             {
@@ -583,14 +585,14 @@ public sealed partial class MyDashboardService
                 w.Work.CustomerCif,
                 w.Work.CustomerName,
                 w.Work.TargetValue,
-                w.Work.PlannedEndDate,
+                w.Deadline,
                 w.Overdue,
                 Kpi = db.WorkTypeKpis.Where(k => k.WorkTypeId == w.Work.WorkTypeId)
                     .OrderBy(k => k.KpiDefinition.Code).ThenBy(k => k.KpiDefinitionId)
                     .Select(k => new { k.KpiDefinitionId, k.KpiDefinition.Name }).FirstOrDefault(),
             }).ToListAsync(ct);
         return (works.Select(w => new SalesWorkDto(w.Id, w.Code, w.Title, w.CustomerCif, w.CustomerName,
-            w.Kpi?.KpiDefinitionId, w.Kpi?.Name, RoundSales(w.TargetValue), w.PlannedEndDate!.Value,
+            w.Kpi?.KpiDefinitionId, w.Kpi?.Name, RoundSales(w.TargetValue), w.Deadline!.Value,
             w.Overdue ? "OVERDUE" : "TODAY")).ToArray(), counts.GetValueOrDefault(true), counts.GetValueOrDefault(false));
     }
 }

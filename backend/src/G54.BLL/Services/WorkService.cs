@@ -5,6 +5,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.Work;
+using G54.DAL;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Options;
 namespace G54.BLL.Services;
 
 public sealed partial class WorkService(
+    AppDbContext db,
     IUnitOfWork unitOfWork,
     ILogger<WorkService> logger,
     TimeProvider time,
@@ -238,18 +240,30 @@ public sealed partial class WorkService(
 
     public async Task<int> MarkOverdueAsync(DateOnly today, CancellationToken cancellationToken = default)
     {
-        var candidates = await unitOfWork.Works.Query(asNoTracking: false)
-            .Where(w => WorkStatusGroups.OverdueEligible.Contains(w.Status)
-                && w.PlannedEndDate != null
-                && w.PlannedEndDate < today)
-            .Include(w => w.AssigneeEmployee)
+        var late = unitOfWork.Works.Query(asNoTracking: false)
+            .Where(w => WorkStatusGroups.OverdueEligible.Contains(w.Status))
+            .WithDeadline()
+            .Where(w => w.Deadline < today);
+        var lateIds = await late.Select(w => w.Work.Id).ToListAsync(cancellationToken);
+        if (lateIds.Count == 0)
+        {
+            return 0;
+        }
+
+        // Read again under the lock, so a work submitted or closed in the meantime keeps its new status.
+        await using var transaction = await RowLock.BeginAsync(
+            db, $"SELECT 1 FROM work WHERE id = ANY({lateIds}) ORDER BY id FOR UPDATE", cancellationToken);
+        var candidates = await late
+            .Where(w => lateIds.Contains(w.Work.Id))
+            .Select(w => new { w.Work, w.Work.AssigneeEmployee, w.Deadline })
             .ToListAsync(cancellationToken);
 
         var now = time.GetUtcNow();
         var drafts = new List<NotificationDraft>();
         var marked = 0;
-        foreach (var work in candidates)
+        foreach (var candidate in candidates)
         {
+            var work = candidate.Work;
             if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.MarkOverdue, out var nextStatus))
             {
                 continue;
@@ -261,12 +275,17 @@ public sealed partial class WorkService(
             marked++;
             await AddActivityAsync(work.Id, null, "STATUS_CHANGED", "Công việc quá hạn", cancellationToken);
             LogWorkStatusChanged(logger, work.Code, work.Id, fromStatus, nextStatus, null, null);
-            drafts.AddRange(AutomaticNotifications.WorkOverdue(work, work.AssigneeEmployee));
+            drafts.AddRange(AutomaticNotifications.WorkOverdue(work, candidate.AssigneeEmployee, candidate.Deadline!.Value));
         }
 
         if (marked > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             await notifier.TryPublishAsync(drafts, cancellationToken);
         }
 
@@ -373,7 +392,8 @@ public sealed partial class WorkService(
             RelatedKpis: extras?.Kpis,
             CanEditPlan: extras?.CanEditPlan ?? false,
             CanUpdateChecklist: extras?.CanUpdateChecklist ?? false,
-            Kpi: extras?.Kpi);
+            Kpi: extras?.Kpi,
+            EffectiveDeadline: extras is null ? work.PlannedEndDate : extras.EffectiveDeadline);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)

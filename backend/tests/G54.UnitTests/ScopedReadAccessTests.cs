@@ -181,7 +181,7 @@ public sealed class ScopedReadAccessTests
     // ---- work:read / work:create ------------------------------------------------------------------
 
     private static WorkService WorkServiceFor(AppDbContext db, FakePermissionService permissions) =>
-        new(new UnitOfWork(db), NullLogger<WorkService>.Instance, TimeProvider.System, permissions, new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
+        new(db, new UnitOfWork(db), NullLogger<WorkService>.Instance, TimeProvider.System, permissions, new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
     private static Work NewWork(string code, Guid assigneeId) => new()
     {

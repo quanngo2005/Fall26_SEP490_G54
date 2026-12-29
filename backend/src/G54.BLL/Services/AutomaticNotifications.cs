@@ -67,9 +67,9 @@ internal static class AutomaticNotifications
     }
 
     /// <summary>A work passed its deadline: the assignee is told, and so is their direct manager.</summary>
-    public static List<NotificationDraft> WorkOverdue(Work work, Employee assignee)
+    public static List<NotificationDraft> WorkOverdue(Work work, Employee assignee, DateOnly deadline)
     {
-        var due = work.PlannedEndDate?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var due = deadline.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         var drafts = new List<NotificationDraft>
         {
             ForWork(assignee.Id, "Công việc quá hạn", $"Công việc {Describe(work)} đã quá hạn (hạn {due}).", NotificationSeverity.Important, work),

@@ -31,4 +31,5 @@ public sealed record WorkDetailDto(
     IReadOnlyList<WorkKpiDto>? RelatedKpis = null,
     bool CanEditPlan = false,
     bool CanUpdateChecklist = false,
-    WorkKpiStatusDto? Kpi = null);
+    WorkKpiStatusDto? Kpi = null,
+    DateOnly? EffectiveDeadline = null);

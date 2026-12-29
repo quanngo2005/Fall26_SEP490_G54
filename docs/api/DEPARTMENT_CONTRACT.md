@@ -290,7 +290,7 @@ Field definitions:
 - `metrics.employeeCount` excludes `TERMINATED`; `activeEmployeeCount` = `ACTIVE`; `onLeaveEmployeeCount` = `ON_LEAVE`.
 - **Open work** = work whose assignee belongs to the subtree and whose status is `NEW`, `IN_PROGRESS`,
   `HANDED_OVER`, `SUBMITTED`, `REJECTED` or `OVERDUE`. `attentionWorkCount` = open works that are overdue
-  (status `OVERDUE`, or `plannedEndDate` before today) or `REJECTED`.
+  (status `OVERDUE`, or effective deadline before today) or `REJECTED`.
 - `metrics.pendingReviewCount` = result submissions in `SUBMITTED` or `UNDER_REVIEW` whose work is assigned in the subtree.
 - **Scored evaluation** = an evaluation of a non-`TERMINATED` subtree employee with a non-null `total_score` and status
   other than `DRAFT` and `DISPUTED` (BR-31: a disputed score is left out of every average, count and attention list).
@@ -362,7 +362,8 @@ Field definitions:
   entry with `workTypeId`, `code` and `name` all `null`.
 - `operational.waiting` = open works in `NEW`; **`inProgress` = `IN_PROGRESS` + `HANDED_OVER` that are not overdue**
   (changed 2026-11: it no longer includes overdue work, so `completedInPeriod`, `inProgress`, `waiting` and `overdue` are
-  disjoint parts of the progress bar); `overdue` = open works in status `OVERDUE` or past `plannedEndDate`;
+  disjoint parts of the progress bar); `overdue` = open works in status `OVERDUE` or past their effective deadline
+  (`WORK_LIFECYCLE_CONTRACT.md` §7, `plannedEndDate` unless the work was returned);
   `completedInPeriod` = `DONE`/`VERIFIED` works whose `updatedAt` falls inside the period (`null` when `period` is `null`);
   `pendingReview` = `metrics.pendingReviewCount` (repeated for the progress card).
 - `operational.escalated` has **no data source yet** and is always `null`; the client **hides** the "Leo thang" tile and

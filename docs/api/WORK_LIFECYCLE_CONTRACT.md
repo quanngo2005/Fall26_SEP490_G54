@@ -14,7 +14,7 @@
 | 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
 | Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
-| 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
+| 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | API đã làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
 | 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
 | Sửa CIF trước xác nhận (`WORK_TRANSACTION_CONTRACT.md`) | P1-4 | Không | Đã làm |
@@ -210,6 +210,8 @@ Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Cus
 - `resubmitDeadline` giữ kiểu hiện tại trong request, lưu thành ngày theo giờ Việt Nam và so với đồng hồ nghiệp vụ, không dùng giờ máy.
 - `work.planned_end_date` là hạn gốc, không bị ghi đè. `VerificationHistoryDto` thêm `resubmitDeadline`, `reasonCategory`.
 - `WorkDetailDto` và `WorkListItemDto` thêm `effectiveDeadline`: hạn bổ sung của lần trả lại mới nhất nếu bản nộp còn mở, ngược lại hạn gốc.
+  Bản nộp còn mở là đang `UNDER_REVIEW` và chưa có bản nộp sau được duyệt hoặc từ chối. Hạn bổ sung sớm hơn hạn gốc vẫn được dùng, và sửa kế hoạch không ghi đè nó.
+  Job quá hạn, bộ lọc quá hạn, số việc quá hạn ở phòng ban và dashboard Sales đều dùng ngày này.
 - Dữ liệu cũ để `null` cả hai cột và tính như `EMPLOYEE_ERROR`.
 
 ## 8. Tỷ lệ đúng hạn (P3-4; W25, W27, X03)

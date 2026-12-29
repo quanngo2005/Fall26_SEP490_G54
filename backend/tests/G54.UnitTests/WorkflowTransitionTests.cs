@@ -488,6 +488,7 @@ public sealed class WorkflowTransitionTests
         }
 
         public WorkService Works() => new(
+            Db,
             new UnitOfWork(Db),
             NullLogger<WorkService>.Instance,
             new FixedTime(Now),

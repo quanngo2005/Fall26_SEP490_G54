@@ -285,7 +285,8 @@ public sealed partial class DepartmentService(
         var openWorks = await db.Works.AsNoTracking()
             .Where(IsOpenWork)
             .Where(w => pageIds.Contains(w.AssigneeEmployeeId))
-            .Select(w => new { w.AssigneeEmployeeId, w.Status, w.PlannedEndDate })
+            .WithDeadline()
+            .Select(w => new { w.Work.AssigneeEmployeeId, w.Work.Status, w.Deadline })
             .ToListAsync(cancellationToken);
         var pendingReviews = await db.ResultSubmissions.AsNoTracking()
             .Where(s => (s.Status == SubmissionStatus.Submitted || s.Status == SubmissionStatus.UnderReview)
@@ -356,7 +357,7 @@ public sealed partial class DepartmentService(
                     Change(score, previousScore),
                     groups,
                     weakest is not null && weakest.Score < weakScore ? weakest.ProfileItemId : null,
-                    memberWorks.Count(w => IsOverdue(w.Status, w.PlannedEndDate, today)),
+                    memberWorks.Count(w => IsOverdue(w.Status, w.Deadline, today)),
                     pendingReviews.GetValueOrDefault(r.Id));
             })
             .ToList();
@@ -492,13 +493,14 @@ public sealed partial class DepartmentService(
         var works = await db.Works.AsNoTracking()
             .Where(IsOpenWork)
             .Where(w => subtree.Contains(w.AssigneeEmployee.DepartmentId))
+            .WithDeadline()
             .Select(w => new OpenWorkRow(
-                w.AssigneeEmployeeId,
-                w.Status,
-                w.PlannedEndDate,
-                w.WorkTypeId,
-                w.WorkType != null ? w.WorkType.Code : null,
-                w.WorkType != null ? w.WorkType.Name : null))
+                w.Work.AssigneeEmployeeId,
+                w.Work.Status,
+                w.Deadline,
+                w.Work.WorkTypeId,
+                w.Work.WorkType != null ? w.Work.WorkType.Code : null,
+                w.Work.WorkType != null ? w.Work.WorkType.Name : null))
             .ToListAsync(cancellationToken);
 
         var mix = works
@@ -853,11 +855,11 @@ public sealed partial class DepartmentService(
 
     private DateOnly Today() => time.GetBusinessToday();
 
-    private static bool IsOverdue(OpenWorkRow work, DateOnly today) => IsOverdue(work.Status, work.PlannedEndDate, today);
+    private static bool IsOverdue(OpenWorkRow work, DateOnly today) => IsOverdue(work.Status, work.Deadline, today);
 
-    private static bool IsOverdue(WorkStatus status, DateOnly? plannedEndDate, DateOnly today) =>
+    private static bool IsOverdue(WorkStatus status, DateOnly? deadline, DateOnly today) =>
         status == WorkStatus.Overdue
-        || (plannedEndDate.HasValue && plannedEndDate.Value < today);
+        || (deadline.HasValue && deadline.Value < today);
 
     private static bool IsAttention(OpenWorkRow work, DateOnly today) =>
         work.Status == WorkStatus.Rejected || IsOverdue(work, today);
@@ -888,7 +890,7 @@ public sealed partial class DepartmentService(
     private sealed record OpenWorkRow(
         Guid AssigneeEmployeeId,
         WorkStatus Status,
-        DateOnly? PlannedEndDate,
+        DateOnly? Deadline,
         Guid? WorkTypeId,
         string? WorkTypeCode,
         string? WorkTypeName);

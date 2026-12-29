@@ -111,7 +111,7 @@ public sealed class WorkServiceListTests : IDisposable
     }
 
     private WorkService Service(string? scope) =>
-        new(new UnitOfWork(_db), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(scope), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
+        new(_db, new UnitOfWork(_db), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(scope), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
     private static WorkFilterDto Filter(Action<WorkFilterDto>? change = null)
     {

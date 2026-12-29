@@ -33,7 +33,8 @@ public sealed partial class WorkService
         string? AssignedByPosition,
         bool CanEditPlan,
         bool CanUpdateChecklist,
-        WorkKpiStatusDto Kpi);
+        WorkKpiStatusDto Kpi,
+        DateOnly? EffectiveDeadline);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -191,8 +192,9 @@ public sealed partial class WorkService
             changes.Add("danh mục kiểm tra");
         }
 
-        // An extended deadline takes an overdue work back to in progress: the date that made it overdue no longer applies.
-        if (work.Status == WorkStatus.Overdue && newEnd >= time.GetBusinessToday())
+        // An extended deadline takes an overdue work back to in progress, unless a resubmit deadline still makes it late.
+        if (work.Status == WorkStatus.Overdue
+            && (await ResubmitDeadlineAsync(work.Id, cancellationToken) ?? newEnd) >= time.GetBusinessToday())
         {
             work.Status = WorkStatus.InProgress;
             changes.Add("trạng thái Quá hạn → Đang thực hiện");
@@ -405,13 +407,18 @@ public sealed partial class WorkService
 
         var kpi = await WorkKpiStatus.LoadAsync(
             unitOfWork.Works.Query(), unitOfWork.Repository<WorkTransaction>().Query(), [work.Id], cancellationToken);
+        var effectiveDeadline = await unitOfWork.Works.Query()
+            .Where(w => w.Id == work.Id)
+            .WithDeadline()
+            .Select(w => w.Deadline)
+            .FirstOrDefaultAsync(cancellationToken);
         return MapToDetail(
             work,
             work.WorkType?.Name,
             work.BusinessCampaign?.Name,
             assignee?.FullName,
             assignee?.EmployeeCode,
-            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id]));
+            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>
@@ -421,6 +428,9 @@ public sealed partial class WorkService
             ?? throw new NotFoundException("Công việc", id);
         return await BuildDetailAsync(work, accountId, actor.Id, actor.DepartmentId, cancellationToken);
     }
+
+    private Task<DateOnly?> ResubmitDeadlineAsync(Guid workId, CancellationToken cancellationToken) =>
+        unitOfWork.Works.Query().Where(w => w.Id == workId).WithDeadline().Select(w => w.Resubmit).FirstOrDefaultAsync(cancellationToken);
 
     private async Task AddActivityAsync(Guid workId, Guid? actorId, string action, string message, CancellationToken cancellationToken)
     {

@@ -44,6 +44,7 @@ public sealed class WorkDetailServiceTests
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var notifier = new RecordingNotifier();
         var service = new WorkService(
+            db,
             new UnitOfWork(db),
             NullLogger<WorkService>.Instance,
             TimeProvider.System,

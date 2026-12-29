@@ -1,14 +1,18 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Verification;
+using G54.BLL.Dtos.Work;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
+using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using static G54.UnitTests.KpiCalcPhase3LedgerTests;
 using static G54.UnitTests.WorkBaselineLedgerTests;
@@ -83,4 +87,53 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         var old = await db.Verifications.AsNoTracking().SingleAsync();
         Assert.Equal((null, null), (old.ResubmitDeadline, old.ReasonCategory));
     }
+
+    // §7 · planned end 03/01, returned until 07/01: the sweep leaves the work alone on 07/01 and marks it on 08/01.
+    [PostgresFact]
+    public async Task ResubmitDeadline_DrivesTheOverdueSweepAndTheList()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var submission = await SubmitAsync(db, work, Day);
+        await db.Works.Where(w => w.Id == work.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(w => w.Status, WorkStatus.InProgress)
+            .SetProperty(w => w.PlannedStartDate, new DateOnly(2027, 1, 1))
+            .SetProperty(w => w.PlannedEndDate, new DateOnly(2027, 1, 3)));
+        await db.ResultSubmissions.ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SubmissionStatus.UnderReview));
+        db.Verifications.Add(new Verification
+        {
+            Id = Guid.NewGuid(),
+            ResultSubmissionId = submission,
+            VerifierEmployeeId = work.AssigneeEmployeeId,
+            RoundNo = 1,
+            Decision = VerificationDecision.NeedMoreInfo,
+            VerifiedAt = Clock.GetUtcNow(),
+            UpdatedAt = Clock.GetUtcNow(),
+            ResubmitDeadline = new DateOnly(2027, 1, 7),
+            ReasonCategory = ResubmitReason.EmployeeError,
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = Works(db);
+
+        Assert.Equal(0, await service.MarkOverdueAsync(new DateOnly(2027, 1, 7)));
+        Assert.Equal(1, await service.MarkOverdueAsync(new DateOnly(2027, 1, 8)));
+
+        var account = await db.Accounts.Select(a => a.Id).SingleAsync();
+        var row = Assert.Single((await service.GetWorksAsync(account, new WorkFilterDto { HideLongOverdue = true })).Items, w => w.Id == work.Id);
+        Assert.Equal(
+            ("OVERDUE", new DateOnly(2027, 1, 3), new DateOnly(2027, 1, 7)),
+            (row.Status, row.PlannedEndDate, row.EffectiveDeadline));
+        Assert.Equal(new DateOnly(2027, 1, 7), (await service.GetByIdAsync(work.Id, account))!.EffectiveDeadline);
+    }
+
+    private static WorkService Works(AppDbContext db) => new(
+        db,
+        new UnitOfWork(db),
+        NullLogger<WorkService>.Instance,
+        Clock,
+        new FakePermissionService("All"),
+        new RecordingNotifier(),
+        Options.Create(new SystemParametersOptions()));
 }
