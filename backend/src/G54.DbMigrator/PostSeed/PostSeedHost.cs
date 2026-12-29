@@ -91,6 +91,7 @@ public static class PostSeedHost
     {
         await using (var scope = provider.CreateAsyncScope())
         {
+            // sql-reviewed: executes compile-time constant SQL without any input value
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync(WorkOutcomeBackfill.Sql);
             await scope.ServiceProvider.GetRequiredService<ISystemParameterService>().RefreshAsync();
         }
