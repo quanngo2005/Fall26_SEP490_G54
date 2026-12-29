@@ -39,6 +39,7 @@ This contract specifies the canonical backend API for **Business Campaigns (Chi�
 | `GET` | `/business-objectives` | Lists the business objectives a campaign can be linked to (everything but `CANCELLED`), ordered by code. Feeds the objective dropdown of the plan form. Now served by `BusinessObjectivesController`, see `BUSINESS_OBJECTIVE_CONTRACT.md`. | `[Authorize]` `objective:read` (Dept) |
 | `GET` | `/campaigns` | Lists business campaigns with status/objective filters, pagination, and KPI metric summary cards. | `[Authorize]` Dept Mgr, Branch Mgr |
 | `GET` | `/campaigns/{id}` | Gets campaign detail including linked objective, configured work types, participants, and progress metrics. | `[Authorize]` Dept Mgr, Branch Mgr |
+| `GET` | `/campaigns/{id}/weekly-progress` | Handled and agreed customers at the end of each week (§3.6). | `[Authorize]` `campaign:read` (Dept) |
 | `POST` | `/campaigns` | Creates a new campaign plan with participants and work types (Status: `PLANNED`). | `[Authorize]` Dept Mgr |
 | `PUT` | `/campaigns/{id}` | Updates an existing campaign plan before or during execution. | `[Authorize]` Dept Mgr |
 | `DELETE` | `/campaigns/{id}` | Deletes a planned campaign that has not yet generated any tasks. | `[Authorize]` Dept Mgr |
@@ -381,6 +382,23 @@ Generates and idempotently distributes lead tasks to active campaign participant
 }
 ```
 
+### 3.6 GET `/campaigns/{id}/weekly-progress`
+
+For the chart of actual progress against elapsed time. Read from the contact history, without the contacts taken back.
+
+```json
+{
+  "customerTotal": 200,
+  "customersWithoutHistory": 12,
+  "weeks": [{ "from": "2027-01-04", "to": "2027-01-10", "contacts": 85, "handled": 60, "agreed": 14, "timeElapsedPercent": 14.0 }]
+}
+```
+
+- Weeks are seven days from the campaign's start day, up to the week of today or the end day; a campaign that has not started has none.
+- `contacts` is the number made in that week. `handled` and `agreed` add up since the start: `handled` counts customers reached at least once, `agreed` those whose last contact by then is `AGREED`. Example: a customer agrees in week 2 and changes their mind in week 3; week 2 counts them in `agreed`, week 3 does not.
+- `customersWithoutHistory` are handled customers with no such contact, handled before contacts were kept. No week counts them, so the last `handled` plus this number equals the campaign's `customerHandled`.
+- Contacts dated outside the campaign count in its first or last week. Outside the caller's campaigns: `404`.
+
 ---
 
 ## 4. Error Codes & Edge Cases
@@ -625,3 +643,31 @@ moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name
 - Both run in one transaction and are refused with `CAMPAIGN_NOT_COMPLETABLE` (409) from any other status.
 - The campaign is **never completed automatically**. When `endDate` has passed and the campaign is still `RUNNING`, the system sends the campaign owner a notification asking them to complete it.
 - Pause/Resume is out of scope for now. While a campaign is not `RUNNING`, employees still read their customers but cannot update them (`CAMPAIGN_NOT_RUNNING`).
+
+### 5.8 Groups and Core counts
+
+Every customer is in exactly one of five groups, returned as `group` on each customer and accepted as `?group=` by `GET /campaigns/{id}/customers` and `GET /my-campaigns/{id}/customers`. An unknown group returns `400`.
+
+| `group` | Rule |
+| :--- | :--- |
+| `NOT_CONTACTED` | `contactStatus` `NOT_CONTACTED` |
+| `UNREACHED` | `CALLED` without an answer |
+| `IN_PROGRESS` | `CALLED` with an answer, `APPOINTMENT_SET`, `MET` |
+| `AGREED` | `CLOSED` |
+| `LOST` | `LOST` |
+
+`summary` of the first endpoint and every item of `GET /my-campaigns` also return:
+
+- `byGroup`: the five groups in this order, in the shape of `byStatus`.
+- `waitingCore`: agreed customers of a transaction product with at least one code sent and none matched yet.
+- `coreConfirmed`: the same rule as `customerVerified` in §3.2.
+
+Example: 40 customers agreed, 30 have codes, Core confirmed 22. Then `AGREED` is 40, `waitingCore` 8 and `coreConfirmed` 22; the other 10 have no code yet.
+
+### 5.9 Customer in another campaign
+
+A customer whose CIF is also in another `RUNNING` campaign of the same branch with the same product, and not `LOST` there, is flagged. This is a warning, it never blocks.
+
+- `otherCampaigns` on each customer: the names of those campaigns, null when there is none.
+- Import: the row carries the warning `CUSTOMER_IN_OTHER_CAMPAIGN` in the shape of `CUSTOMER_NAME_MISMATCH` (§5.5) and is still imported.
+- A campaign of another branch is not named and gives no warning, so the check never tells who else knows the customer.

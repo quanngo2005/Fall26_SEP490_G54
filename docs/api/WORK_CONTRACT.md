@@ -34,6 +34,9 @@ Nguồn tham chiếu quy ước chung: `docs/api/API_CONVENTIONS.md`.
 | `POST` | `/works` | `work:create` (scope `Own` trở lên) | Khởi tạo và phân công công việc mới; scope `Own` chỉ giao cho chính mình, ngoài ra 403 |
 | `POST` | `/works/{id}/exclusion-confirmation` | `verification:decide` (scope `Dept` trở lên) | Quản lý xác nhận việc đã ngừng không tính vào tỷ lệ đúng hạn (`WORK_LIFECYCLE_CONTRACT.md` mục 6) |
 | `GET` | `/works` | `work:read` (scope `Own` trở lên) | Danh sách công việc: lọc theo trạng thái / người thực hiện / phòng ban, phân trang |
+| `GET` | `/works/summary` | `work:read` (scope `Own` trở lên) | Số việc theo trạng thái và theo người, cùng bộ lọc với danh sách (mục 3.1a) |
+| `GET` | `/works/my-customers` | `work:read` (scope `Own` trở lên) | Khách của chính người gọi, trong và ngoài chiến dịch (mục 3.8) |
+| `GET` | `/works/{id}/service-history` | `work:read` (scope `Own` trở lên) | Ngân hàng đã phục vụ khách của việc này những gì (mục 3.9) |
 | `GET` | `/works/{id}` | `[Authorize]` (Mọi tài khoản đã xác thực) | Lấy thông tin chi tiết công việc theo Id |
 | `PATCH` | `/works/{id}/status` | `[Authorize]` + kiểm tra assignee / quản lý trực tiếp tại service | Chuyển trạng thái công việc theo máy trạng thái (mục 7) |
 | `GET` | `/works/{id}/activities` | `work:read` (scope `Own` trở lên) | Nhật ký hoạt động, mới nhất trước (mục 3.4) |
@@ -220,6 +223,9 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `priority` | `string` | `Low`, `Medium`, `High`, `Critical` (không phân biệt hoa/thường). |
 | `keyword` | `string` | Chứa trong mã hoặc tiêu đề (không phân biệt hoa/thường). |
 | `hideLongOverdue` | `bool` (mặc định `false`) | `true`: bỏ công việc trễ hạn quá số ngày của tham số `dashboardOverdueMaxDays` (mặc định 7). Việc không có hạn vẫn giữ. |
+| `includeCampaignCustomers` | `bool` (mặc định `false`) | `true`: khi bỏ trống `campaignId` vẫn trả cả việc của khách chiến dịch. |
+| `customerGroup` | `string` | Chỉ việc của khách chiến dịch thuộc nhóm này (năm nhóm, `CAMPAIGN_CONTRACT.md` §5.8). |
+| `completedFrom`, `completedTo` | `date` | Ngày Việt Nam, tính cả hai đầu. Việc đang mở luôn được giữ; việc đã đóng chỉ hiện khi ngày đóng nằm trong khoảng. Việc đóng trước khi hệ thống lưu ngày hoàn tất thì lấy ngày cập nhật cuối. `completedFrom` sau `completedTo` trả 400. |
 | `page` | `int` (mặc định 1) | Trang, tối thiểu 1. |
 | `pageSize` | `int` (mặc định 20) | Kích thước trang, giới hạn 1..100. |
 
@@ -249,9 +255,24 @@ Giá trị `status`/`priority` không hợp lệ -> 400 `VALIDATION_ERROR`. Sắ
 ```
 
 `priority` là PascalCase, `status` là `UPPER_SNAKE`, giống `WorkDetailDto`. Danh sách không trả `description`/`estimatedHours`; dùng `GET /works/{id}` để xem chi tiết.
+Mỗi dòng còn có `customerCif`, `customerName`, `customerPhone`, `customerGroup` (null nếu không phải khách chiến dịch), `nextStepType`, `nextStepAt`.
 Lỗi: 400 `VALIDATION_ERROR`, 401, 403 (không có quyền `work:read`, tài khoản khóa, hoặc `departmentId` ngoài phạm vi), 404 (`departmentId` không tồn tại).
 
 ---
+
+#### `GET /works/summary`
+
+Nhận cùng bộ lọc, bỏ qua `status`, `page`, `pageSize`. Số trên tab và biểu đồ vì vậy luôn khớp với danh sách đang lọc.
+
+```json
+{
+  "byStatus": [{ "status": "NEW", "count": 4 }],
+  "openByAssignee": [{ "employeeId": "…", "employeeCode": "NV004", "employeeName": "…",
+    "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2 }]
+}
+```
+
+`byStatus` luôn đủ mọi trạng thái. Mỗi việc đang mở chỉ nằm trong một trong bốn số của `openByAssignee`, xét theo thứ tự: chờ duyệt (`SUBMITTED`), trễ hạn (hạn trước hôm nay hoặc `OVERDUE`), chưa bắt đầu (`NEW`), còn lại là đang làm. Ví dụ: việc đã nộp nhưng quá hạn nằm ở `waitingReview`, không nằm ở `overdue`.
 
 ### 3.2. `GET /works/{id}` - Lấy thông tin chi tiết công việc
 
@@ -396,6 +417,35 @@ Ví dụ: khách đang `APPOINTMENT_SET`, hẹn hôm qua mà không gặp đư�
 Phản hồi cho cả hai route (`WorkContactDto`): `contactId`, `workId`, `workStatus`, `contactStatus` (null nếu ngoài chiến dịch), `missedCallCount` (null nếu ngoài chiến dịch), `nextStepType`, `nextStepAt`, `undoUntil` (null sau khi hoàn tác).
 
 **Hoàn tác** `POST /works/{id}/contacts/{contactId}/undo`: trả khách, công việc và bước tiếp theo về như trước lần ghi, thêm một dòng `CONTACT_UNDONE`. Chỉ lần mới nhất của chính mình, trong 5 phút, khi trạng thái chưa bị thao tác khác đổi và chưa có mã hay hồ sơ mới; ngược lại 409 `CONTACT_UNDO_UNAVAILABLE`. Người khác nhận 404.
+
+### 3.8. `GET /works/my-customers` - Khách của tôi
+
+Chỉ gồm việc giao cho chính người gọi, dù quyền của họ rộng hơn. Mỗi khách một dòng.
+
+| Tham số | Mô tả |
+|---|---|
+| `search` | Chứa trong tên, CIF hoặc số điện thoại. |
+| `group` | `NOT_CONTACTED`, `UNREACHED`, `IN_PROGRESS`, `AGREED`, `LOST`. |
+| `campaignId` | Chỉ khách của chiến dịch này. |
+| `outsideCampaigns` | `true`: chỉ khách ngoài chiến dịch. Dùng cùng `campaignId` trả 400. |
+| `newOnly` | `true`: chỉ khách chưa có CIF, hoặc CIF mở trong quý hiện tại. |
+| `page`, `pageSize` | Như danh sách công việc. |
+
+`data` gồm `page` (`PagedResult<MyCustomerDto>`) và `byGroup` (đủ năm nhóm, theo mọi bộ lọc trừ `group`).
+`MyCustomerDto`: `customerCif`, `customerName`, `phone`, `isNew`, `group`, `workId`, `workCode`, `workStatus`, `workTypeName`, `campaignId`, `campaignName`, `campaignCustomerId`, `missedCallCount`, `lastContactAt`, `nextStepType`, `nextStepAt`, `openWorkCount`, `workCount`.
+
+- Gộp theo CIF; chưa có CIF thì theo số điện thoại; không có cả hai thì mỗi việc một dòng. Dòng được mô tả bằng việc đang mở cập nhật gần nhất, không còn việc mở thì việc gần nhất. Ví dụ: khách có một việc xong và một việc đang làm thì hiện nhóm "đang xử lý", `openWorkCount` 1, `workCount` 2.
+- Khách chiến dịch lấy nhóm theo `CAMPAIGN_CONTRACT.md` §5.8. Khách ngoài chiến dịch: `VERIFIED` hoặc `DONE` thành công là `AGREED`; đóng với kết cục khác là `LOST`; lần liên hệ cuối không nghe máy là `UNREACHED`; việc `NEW` chưa liên hệ là `NOT_CONTACTED`; còn lại `IN_PROGRESS`.
+- Khách có bước tiếp theo đến hạn (hôm nay hoặc trước đó) đứng đầu. Việc `CREATED_BY_MISTAKE` không được tính.
+
+### 3.9. `GET /works/{id}/service-history` - Lịch sử dịch vụ của khách
+
+Mọi việc của cùng khách (theo CIF), mới nhất trước, tối đa 50 dòng, gồm cả việc người khác xử lý.
+
+- `data`: `customerCif`, `unavailableReason`, `items[]` gồm `workTypeName`, `campaignName`, `handledBy`, `status`, `outcome`, `completedAt`, `updatedAt`, `workId`, `transactionCodes`, `kpi`.
+- Việc ngoài phạm vi `work:read` của người gọi: `workId`, `transactionCodes`, `kpi` là null. Người gọi biết khách đã dùng dịch vụ gì, không biết mã và KPI của người khác.
+- Khách chưa có CIF: `unavailableReason` = `NO_CIF`, `items` rỗng.
+- Việc trên đường dẫn không tồn tại hoặc ngoài phạm vi: 404.
 
 ## 4. Mô hình Dữ liệu Chi tiết (`WorkDetailDto`)
 
