@@ -8,6 +8,7 @@ using G54.BLL.Dtos.Work;
 using G54.DAL;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -207,33 +208,45 @@ public sealed partial class WorkService(
         ArgumentNullException.ThrowIfNull(dto);
 
         var (action, target) = ParseManualAction(dto);
-
+        // Read after the lock, so a submission, a decision or a close made meanwhile is seen.
+        await using var transaction = await RowLock.BeginAsync(db, $"SELECT 1 FROM work WHERE id = {id} FOR UPDATE", cancellationToken);
         var work = await unitOfWork.Works.GetByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("Công việc", id);
         var actor = await ResolveActorAsync(userId, cancellationToken);
-        await EnsureCanChangeStatusAsync(work, actor, target, cancellationToken);
+        await EnsureCanChangeStatusAsync(work, actor, target, dto.Outcome is not null, cancellationToken);
 
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(unitOfWork.Repository<CampaignCustomer>().Query(), work.Id, cancellationToken);
         if (leadStatus is not null)
         {
-            throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, null, 409);
-        }
-
-        if (!WorkStateMachine.TryGetNextStatus(work.Status, action, out var nextStatus))
-        {
-            throw new ConflictException(
-                $"Không thể chuyển công việc từ trạng thái {work.Status.ToEnumString()} sang {target.ToEnumString()}.",
-                ErrorCodes.WorkInvalidState);
+            throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, null, StatusCodes.Status409Conflict);
         }
 
         var fromStatus = work.Status;
-        work.Status = nextStatus;
-        work.UpdatedAt = time.GetUtcNow();
-        unitOfWork.Works.Update(work);
-        await AddActivityAsync(work.Id, actor.Id, "STATUS_CHANGED", DescribeStatusChange(action, dto.Reason), cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (dto.Outcome is not null)
+        {
+            await CloseAsync(work, actor, dto, target, cancellationToken);
+        }
+        else
+        {
+            if (!WorkStateMachine.TryGetNextStatus(work.Status, action, out var nextStatus))
+            {
+                throw InvalidTransition(work.Status, target);
+            }
 
-        LogWorkStatusChanged(logger, work.Code, work.Id, fromStatus, nextStatus, actor.Id, null);
+            var now = time.GetUtcNow();
+            work.Status = nextStatus;
+            work.UpdatedAt = now;
+            await SetCompletedAtAsync(work, now, cancellationToken);
+            await AddActivityAsync(work.Id, actor.Id, "STATUS_CHANGED", DescribeStatusChange(action, dto.Reason), cancellationToken);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        LogWorkStatusChanged(logger, work.Code, work.Id, fromStatus, work.Status, actor.Id, null);
 
         return await LoadDetailForAsync(work.Id, userId, actor, cancellationToken);
     }
@@ -316,6 +329,11 @@ public sealed partial class WorkService(
             throw new ValidationException("Lý do là bắt buộc khi hủy công việc.");
         }
 
+        if (dto.Outcome is null && dto.MistakenTransactionIds is { Count: > 0 })
+        {
+            throw new ValidationException("mistakenTransactionIds chỉ dùng khi đóng việc có outcome.");
+        }
+
         return (action, target);
     }
     private async Task<Employee> ResolveActorAsync(Guid userId, CancellationToken cancellationToken)
@@ -337,8 +355,14 @@ public sealed partial class WorkService(
         Work work,
         Employee actor,
         WorkStatus target,
+        bool hasOutcome,
         CancellationToken cancellationToken)
     {
+        if (hasOutcome && work.AssigneeEmployeeId == actor.Id)
+        {
+            return;
+        }
+
         if (target == WorkStatus.InProgress)
         {
             if (work.AssigneeEmployeeId != actor.Id)
@@ -393,7 +417,10 @@ public sealed partial class WorkService(
             CanEditPlan: extras?.CanEditPlan ?? false,
             CanUpdateChecklist: extras?.CanUpdateChecklist ?? false,
             Kpi: extras?.Kpi,
-            EffectiveDeadline: extras is null ? work.PlannedEndDate : extras.EffectiveDeadline);
+            EffectiveDeadline: extras is null ? work.PlannedEndDate : extras.EffectiveDeadline,
+            Outcome: work.Outcome,
+            CompletedAt: work.CompletedAt,
+            CanClose: extras?.CanClose ?? false);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)

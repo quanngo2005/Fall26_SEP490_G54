@@ -91,7 +91,7 @@ public sealed class TransactionReviewService(
             SELECT 1 FROM work WHERE id IN (
                 SELECT t.work_id FROM work_transaction t
                 JOIN imported_transaction i ON upper(i.transaction_code) = upper(t.transaction_code)
-                WHERE i.id = {importedTransactionId}) FOR UPDATE
+                WHERE i.id = {importedTransactionId} AND t.reason IS DISTINCT FROM {WorkTransactionReason.EnteredByMistake}) FOR UPDATE
             """,
             ct);
         if (transaction is not null)
@@ -174,7 +174,7 @@ public sealed class TransactionReviewService(
     private IQueryable<Review> Reviews() =>
         from row in db.ImportedTransactions
         where row.ReviewStatus != null
-        join code in db.WorkTransactions on row.TransactionCode.ToUpper() equals code.TransactionCode.ToUpper() into codes
+        join code in db.WorkTransactions.Where(t => t.Reason != WorkTransactionReason.EnteredByMistake) on row.TransactionCode.ToUpper() equals code.TransactionCode.ToUpper() into codes
         from code in codes.DefaultIfEmpty()
         select new Review { Row = row, Code = code };
 

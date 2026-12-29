@@ -39,11 +39,13 @@ internal static class SalesResultReader
                 s.Work.Code,
                 s.Work.CustomerCif,
                 s.Work.TargetValue,
-                Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId),
+                Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Reason != WorkTransactionReason.EnteredByMistake),
                 Matched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.Matched),
-                NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched),
+                NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != WorkTransactionReason.EnteredByMistake),
                 MismatchReason = db.WorkTransactions
-                    .Where(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched)
+                    .Where(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched
+                        && t.Reason != WorkTransactionReason.EnteredByMistake)
                     .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode).Select(t => t.Reason).FirstOrDefault(),
                 Verification = s.Verifications.OrderByDescending(v => v.RoundNo).ThenByDescending(v => v.VerifiedAt)
                     .ThenBy(v => v.Id).Select(v => new { v.Decision, v.Comment }).FirstOrDefault(),

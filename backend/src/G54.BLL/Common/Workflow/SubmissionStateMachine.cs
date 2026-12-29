@@ -7,6 +7,7 @@ namespace G54.BLL.Common.Workflow;
 ///
 /// <code>
 /// SUBMITTED ──Withdraw──────────► WITHDRAWN
+/// UNDER_REVIEW ──CloseWithWork───► WITHDRAWN
 /// SUBMITTED / UNDER_REVIEW ──Approve─────────► APPROVED
 /// SUBMITTED / UNDER_REVIEW ──RequestRevision─► UNDER_REVIEW
 /// SUBMITTED / UNDER_REVIEW ──Reject──────────► REJECTED
@@ -32,6 +33,7 @@ public static class SubmissionStateMachine
         var table = new Dictionary<(SubmissionStatus From, SubmissionAction Action), SubmissionStatus>();
 
         Allow(table, SubmissionAction.Withdraw, SubmissionStatus.Withdrawn, SubmissionStatus.Submitted);
+        Allow(table, SubmissionAction.CloseWithWork, SubmissionStatus.Withdrawn, SubmissionStatus.UnderReview);
         Allow(table, SubmissionAction.Approve, SubmissionStatus.Approved, SubmissionStatus.Submitted, SubmissionStatus.UnderReview);
         Allow(table, SubmissionAction.RequestRevision, SubmissionStatus.UnderReview, SubmissionStatus.Submitted, SubmissionStatus.UnderReview);
         Allow(table, SubmissionAction.Reject, SubmissionStatus.Rejected, SubmissionStatus.Submitted, SubmissionStatus.UnderReview);

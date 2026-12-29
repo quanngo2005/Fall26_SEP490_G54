@@ -7,6 +7,9 @@ public interface IWorkRepository : IRepository<Work>
 {
     Task<Work?> GetWithDetailsAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Locks the work row until the current transaction ends and returns its state read after the lock.</summary>
+    Task<Work?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Work>> GetByAssigneeAsync(
         Guid employeeId,
         WorkStatus? status = null,

@@ -4756,6 +4756,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("code");
 
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
@@ -4778,6 +4782,11 @@ namespace G54.DAL.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("estimated_hours");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("outcome");
 
                     b.Property<Guid?>("ParentWorkId")
                         .HasColumnType("uuid")
@@ -4842,6 +4851,8 @@ namespace G54.DAL.Migrations
 
                             t.HasCheckConstraint("ck_work_no_self_parent", "parent_work_id IS NULL OR parent_work_id <> id");
 
+                            t.HasCheckConstraint("ck_work_outcome", "outcome IN ('SUCCESS', 'REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'DISCONTINUED', 'CREATED_BY_MISTAKE')");
+
                             t.HasCheckConstraint("ck_work_planned_dates", "planned_end_date IS NULL OR planned_start_date IS NULL OR planned_end_date >= planned_start_date");
 
                             t.HasCheckConstraint("ck_work_target_value", "target_value IS NULL OR target_value >= 0");
@@ -4871,6 +4882,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("detail");
 
                     b.Property<string>("Message")
                         .IsRequired()
@@ -5056,7 +5071,8 @@ namespace G54.DAL.Migrations
                     b.HasIndex(new[] { "WorkId" }, "ix_work_transaction_work");
 
                     b.HasIndex(new[] { "TransactionCode" }, "uq_work_transaction_code")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("reason IS DISTINCT FROM 'ENTERED_BY_MISTAKE'");
 
                     b.HasIndex(new[] { "ImportedTransactionId" }, "uq_work_transaction_imported")
                         .IsUnique();

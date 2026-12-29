@@ -34,7 +34,8 @@ public sealed partial class WorkService
         bool CanEditPlan,
         bool CanUpdateChecklist,
         WorkKpiStatusDto Kpi,
-        DateOnly? EffectiveDeadline);
+        DateOnly? EffectiveDeadline,
+        bool CanClose);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -412,13 +413,15 @@ public sealed partial class WorkService
             .WithDeadline()
             .Select(w => w.Deadline)
             .FirstOrDefaultAsync(cancellationToken);
+        var isLeadWork = await db.CampaignCustomers.AnyAsync(c => c.WorkId == work.Id, cancellationToken);
+        var canClose = CanClose(work.Status, work.AssigneeEmployeeId, assignee?.ManagerId, viewerEmployeeId, isLeadWork);
         return MapToDetail(
             work,
             work.WorkType?.Name,
             work.BusinessCampaign?.Name,
             assignee?.FullName,
             assignee?.EmployeeCode,
-            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline));
+            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>
@@ -432,7 +435,7 @@ public sealed partial class WorkService
     private Task<DateOnly?> ResubmitDeadlineAsync(Guid workId, CancellationToken cancellationToken) =>
         unitOfWork.Works.Query().Where(w => w.Id == workId).WithDeadline().Select(w => w.Resubmit).FirstOrDefaultAsync(cancellationToken);
 
-    private async Task AddActivityAsync(Guid workId, Guid? actorId, string action, string message, CancellationToken cancellationToken)
+    private async Task AddActivityAsync(Guid workId, Guid? actorId, string action, string message, CancellationToken cancellationToken, string? detail = null)
     {
         await unitOfWork.Repository<WorkActivity>().AddAsync(
             new WorkActivity
@@ -442,6 +445,7 @@ public sealed partial class WorkService
                 ActorEmployeeId = actorId,
                 Action = action,
                 Message = message.Length > MaxActivityMessageLength ? message[..MaxActivityMessageLength] : message,
+                Detail = detail,
                 CreatedAt = time.GetUtcNow(),
             },
             cancellationToken);

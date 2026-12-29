@@ -60,4 +60,7 @@ public sealed record WorkListItemDto(
     DateOnly? PlannedEndDate,
     DateTimeOffset UpdatedAt,
     WorkKpiStatusDto Kpi,
-    DateOnly? EffectiveDeadline);
+    DateOnly? EffectiveDeadline,
+    string? Outcome,
+    DateTimeOffset? CompletedAt,
+    bool CanClose);

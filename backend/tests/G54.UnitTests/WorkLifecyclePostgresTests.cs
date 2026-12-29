@@ -1,4 +1,5 @@
 using G54.BLL.Common;
+using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Verification;
@@ -22,6 +23,7 @@ namespace G54.UnitTests;
 public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
 {
     private const string BeforePhase3 = "20261228100833_AddTransactionReview";
+    private const string BeforeOutcome = "20261229165019_AddVerificationResubmit";
 
     private readonly string _database = $"g54_lifecycle_{Guid.NewGuid():N}";
     private ServiceProvider? _provider;
@@ -126,6 +128,157 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
             ("OVERDUE", new DateOnly(2027, 1, 3), new DateOnly(2027, 1, 7)),
             (row.Status, row.PlannedEndDate, row.EffectiveDeadline));
         Assert.Equal(new DateOnly(2027, 1, 7), (await service.GetByIdAsync(work.Id, account))!.EffectiveDeadline);
+    }
+
+    // §6 · works closed before the columns existed: only what the data proves is filled, and updated_at is not touched.
+    [PostgresFact]
+    public async Task OutcomeMigration_BackfillsOnlyWhatIsProven_AndRollsBack()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeOutcome);
+
+        var at = new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero);
+        async Task<Guid> OldWorkAsync(string status)
+        {
+            var id = Guid.NewGuid();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO work (id, work_type_id, assignee_employee_id, created_by, code, title, status, priority, updated_at)
+                SELECT {id}, work_type_id, assignee_employee_id, created_by, {id.ToString("N")[..12]}, title, 'NEW', priority, {at}
+                FROM work WHERE id = {work.Id}
+                """);
+            await db.Database.ExecuteSqlAsync($"UPDATE work SET status = {status}::work_status WHERE id = {id}");
+            return id;
+        }
+
+        Task ApprovedAsync(Guid id, int no) => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO result_submission (id, work_id, submission_no, submitter_employee_id, submitted_at, status, updated_at)
+            SELECT {Guid.NewGuid()}, id, {no}, assignee_employee_id, {at.AddDays(no)}, 'APPROVED', {at} FROM work WHERE id = {id}
+            """);
+        Task CodeAsync(Guid id, string code, string status) => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO work_transaction (id, work_id, transaction_code, status, created_at, updated_at)
+            VALUES ({Guid.NewGuid()}, {id}, {code}, {status}, {at}, {at})
+            """);
+
+        var approved = await OldWorkAsync("DONE");
+        await ApprovedAsync(approved, 1);
+        var matched = await OldWorkAsync("DONE");
+        await CodeAsync(matched, "OLD1", "MATCHED");
+        var partly = await OldWorkAsync("DONE");
+        await CodeAsync(partly, "OLD2", "MATCHED");
+        await CodeAsync(partly, "OLD3", "NOT_MATCHED");
+        var twice = await OldWorkAsync("DONE");
+        await ApprovedAsync(twice, 1);
+        await ApprovedAsync(twice, 2);
+        var verified = await OldWorkAsync("VERIFIED");
+        var cancelled = await OldWorkAsync("CANCELLED");
+        var updatedAt = await db.Database.SqlQuery<DateTimeOffset>($"SELECT updated_at AS \"Value\" FROM work WHERE id = {approved}").SingleAsync();
+
+        await migrator.MigrateAsync();
+
+        db.ChangeTracker.Clear();
+        var works = await db.Works.AsNoTracking().ToDictionaryAsync(w => w.Id);
+        Assert.Equal((at.AddDays(1), updatedAt), (works[approved].CompletedAt, works[approved].UpdatedAt));
+        Assert.Equal(at, works[matched].CompletedAt);
+        Assert.All(new[] { partly, twice, verified, cancelled }, id => Assert.Null(works[id].CompletedAt));
+        Assert.All(works.Values, w => Assert.Null(w.Outcome));
+
+        var invalid = await Assert.ThrowsAsync<PostgresException>(
+            () => db.Database.ExecuteSqlAsync($"UPDATE work SET outcome = 'WON' WHERE id = {approved}"));
+        Assert.Equal("ck_work_outcome", invalid.ConstraintName);
+    }
+
+    // §6 · a code entered by mistake is free for another work; every other row still blocks a duplicate.
+    [PostgresFact]
+    public async Task MistakenCode_IsFree_ButOnlyOneWorkMayTakeIt()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, other) = await SeedAsync(db);
+        await AddCodesAsync(db, work, "GN001");
+        var id = await db.WorkTransactions.Select(t => t.Id).SingleAsync();
+        await Works(db).ChangeStatusAsync(work.Id, work.AssigneeEmployeeId, new WorkStatusDto
+        {
+            Status = "CANCELLED",
+            Outcome = WorkOutcome.CreatedByMistake,
+            Reason = "Nhập nhầm",
+            MistakenTransactionIds = [id],
+        });
+
+        await AddCodesAsync(db, other, "GN001");
+
+        Task InsertAsync() => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO work_transaction (id, work_id, transaction_code, status, created_at, updated_at)
+            VALUES ({Guid.NewGuid()}, {work.Id}, 'GN001', 'IN_REVIEW', now(), now())
+            """);
+        var duplicate = await Assert.ThrowsAsync<PostgresException>(InsertAsync);
+        Assert.Equal("uq_work_transaction_code", duplicate.ConstraintName);
+
+        await db.GetService<IMigrator>().MigrateAsync(BeforeOutcome);
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM work_transaction").SingleAsync());
+        await db.GetService<IMigrator>().MigrateAsync();
+    }
+
+    // §6 · closing meets another write on the same work: whoever comes second sees the first one's result.
+    [PostgresFact]
+    public Task Closing_WhileTheResultIsSubmitted_LeavesOneResult() => CloseAgainstAsync("SUBMIT");
+
+    [PostgresFact]
+    public Task Closing_WhileTheResultIsApproved_LeavesOneResult() => CloseAgainstAsync("APPROVE");
+
+    [PostgresFact]
+    public Task Closing_WhileCoreIsReconciled_LeavesOneResult() => CloseAgainstAsync("CORE");
+
+    private async Task CloseAgainstAsync(string rival)
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        Guid submission = Guid.Empty;
+        if (rival == "APPROVE")
+        {
+            submission = await SubmitAsync(db, work, Day);
+            await db.ResultSubmissions.ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SubmissionStatus.UnderReview));
+        }
+        else if (rival == "CORE")
+        {
+            await AddCodesAsync(db, work, "GN001");
+            await ImportAsync(db, work, "GN001", 50 * Million, Day);
+        }
+
+        async Task<Exception?> InOwnScopeAsync(Func<AppDbContext, Task> action)
+        {
+            await using var own = _provider!.CreateAsyncScope();
+            return await Record.ExceptionAsync(() => action(own.ServiceProvider.GetRequiredService<AppDbContext>()));
+        }
+
+        var errors = await Task.WhenAll(
+            InOwnScopeAsync(d => Works(d).ChangeStatusAsync(
+                work.Id, work.AssigneeEmployeeId, new WorkStatusDto { Status = "DONE", Outcome = WorkOutcome.Refused })),
+            InOwnScopeAsync(d => rival switch
+            {
+                "SUBMIT" => SubmitAsync(d, work, Day),
+                "APPROVE" => ApproveAsync(d, submission),
+                _ => ReconcileFileAsync(d),
+            }));
+
+        Assert.All(errors, e => Assert.True(e is null or AppException, e?.ToString()));
+        db.ChangeTracker.Clear();
+        var stored = await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id);
+        var submissions = await db.ResultSubmissions.AsNoTracking().Where(s => s.WorkId == work.Id).Select(s => s.Status).ToListAsync();
+        var credited = await db.ActualProgresses.AnyAsync(p => p.Value > 0);
+        if (stored.Outcome == WorkOutcome.Refused)
+        {
+            Assert.Equal(WorkStatus.Done, stored.Status);
+            Assert.All(submissions, s => Assert.Equal(SubmissionStatus.Withdrawn, s));
+            Assert.False(credited);
+        }
+        else
+        {
+            Assert.NotNull(errors[0]);
+        }
     }
 
     private static WorkService Works(AppDbContext db) => new(

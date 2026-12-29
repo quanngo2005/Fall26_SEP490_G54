@@ -15,6 +15,8 @@ namespace G54.BLL.Common.Workflow;
 /// NEW / IN_PROGRESS ──Handover──► HANDED_OVER
 /// NEW / IN_PROGRESS / HANDED_OVER ──MarkOverdue──► OVERDUE
 /// NEW / IN_PROGRESS / HANDED_OVER / REJECTED / OVERDUE ──Cancel──► CANCELLED
+/// any status except DONE / CANCELLED ──Close──► DONE
+/// any status except DONE / CANCELLED ──Stop──► CANCELLED
 /// </code>
 ///
 /// A revision request sends the work back to IN_PROGRESS while its submission stays UNDER_REVIEW, and the verifier
@@ -22,13 +24,22 @@ namespace G54.BLL.Common.Workflow;
 /// (see <see cref="SubmissionStateMachine"/>).
 ///
 /// OVERDUE work cannot be started again: the overdue job re-marks any open work past its planned end date, so the
-/// work could only flip back. It leaves OVERDUE by being submitted or cancelled.
+/// work could only flip back. It leaves OVERDUE by being submitted, closed or cancelled.
 ///
-/// Only a QA rework request (see <c>QualityAssuranceService</c>) leaves VERIFIED or DONE; CANCELLED has no outgoing transition. The machine only answers which status an action leads to;
+/// Complete and Cancel are the manager's calls without an outcome; Close and Stop carry one (see <see cref="WorkOutcome"/>).
+///
+/// Only a QA rework request (see <c>QualityAssuranceService</c>) reopens VERIFIED or DONE; CANCELLED has no outgoing transition. The machine only answers which status an action leads to;
 /// callers decide which error to raise when the action is not allowed.
 /// </summary>
 public static class WorkStateMachine
 {
+    private static readonly WorkStatus[] Closable =
+    [
+        WorkStatus.New, WorkStatus.InProgress, WorkStatus.HandedOver, WorkStatus.Submitted,
+        WorkStatus.Rejected, WorkStatus.Overdue, WorkStatus.Verified,
+    ];
+
+    // Built after Closable: static fields initialise in this order.
     private static readonly Dictionary<(WorkStatus From, WorkAction Action), WorkStatus> Transitions = BuildTransitions();
 
     /// <summary>
@@ -58,6 +69,8 @@ public static class WorkStateMachine
         Allow(table, WorkAction.Rework, WorkStatus.InProgress, WorkStatus.Verified, WorkStatus.Done);
         Allow(table, WorkAction.Complete, WorkStatus.Done, WorkStatus.Verified);
         Allow(table, WorkAction.Cancel, WorkStatus.Cancelled, WorkStatus.New, WorkStatus.InProgress, WorkStatus.HandedOver, WorkStatus.Rejected, WorkStatus.Overdue);
+        Allow(table, WorkAction.Close, WorkStatus.Done, Closable);
+        Allow(table, WorkAction.Stop, WorkStatus.Cancelled, Closable);
         Allow(table, WorkAction.Handover, WorkStatus.HandedOver, WorkStatus.New, WorkStatus.InProgress);
         Allow(table, WorkAction.MarkOverdue, WorkStatus.Overdue, WorkStatus.New, WorkStatus.InProgress, WorkStatus.HandedOver);
 

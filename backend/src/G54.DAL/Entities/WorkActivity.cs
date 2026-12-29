@@ -16,6 +16,9 @@ public sealed class WorkActivity
     /// <summary>Human readable text shown in the log (Vietnamese).</summary>
     public string Message { get; set; } = null!;
 
+    /// <summary>Structured data of the event as a JSON object, e.g. the outcome and reason code of a close.</summary>
+    public string? Detail { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Work Work { get; set; } = null!;

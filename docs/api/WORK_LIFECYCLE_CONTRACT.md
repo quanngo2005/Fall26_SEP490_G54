@@ -13,7 +13,7 @@
 | 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | API đã làm, màn hình chờ duyệt mockup |
 | 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
 | Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
-| 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
+| 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Đóng, ngừng: xong; mở lại, nguồn việc, loại khỏi mẫu số: chưa |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | API đã làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
 | 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
@@ -169,7 +169,7 @@ P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi m�
 
 ## 6. Đóng, ngừng, mở lại (P3-2; W04, W06, W08, W18, W24, X01)
 
-`PATCH /works/{id}/status` giữ route. Body: `{ "status", "outcome", "reasonCode", "reason" }`.
+`PATCH /works/{id}/status` giữ route. Body: `{ "status", "outcome", "reasonCode", "reason", "mistakenTransactionIds" }`.
 
 | `outcome` | `status` phải là | Nghĩa | Khách chiến dịch `lostReason` |
 |---|---|---|---|
@@ -180,12 +180,19 @@ P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi m�
 | `DISCONTINUED` | `CANCELLED` | Không tiếp tục | `OTHER` |
 | `CREATED_BY_MISTAKE` | `CANCELLED` | Tạo nhầm | — |
 
-- **Ai được làm:** người phụ trách, không cần DM duyệt. Quản lý vẫn được ngừng việc như hiện nay. `outcome` bắt buộc khi đích là `DONE` hoặc
-  `CANCELLED`; `reason` (≤ 500 ký tự) bắt buộc khi `CANCELLED`.
-- **Đóng** được từ `NEW`, `IN_PROGRESS`, `HANDED_OVER`, `SUBMITTED`, `REJECTED`, `OVERDUE`, `VERIFIED`. Bản nộp và KPI không đổi theo.
+- **Ai được làm:** người phụ trách, không cần DM duyệt. Người phụ trách gửi `DONE` hoặc `CANCELLED` phải kèm `outcome`, thiếu thì 403 như trước.
+  Quản lý trực tiếp dùng được cả hai cách: có `outcome` theo bảng trên, hoặc không có như hiện nay (`outcome` để `null`). `reason` (≤ 500 ký tự) bắt buộc
+  khi `CANCELLED`; `reasonCode` ≤ 50 ký tự. `outcome` lạ hoặc không đi với `status`: 400.
+- **Đóng** được từ `NEW`, `IN_PROGRESS`, `HANDED_OVER`, `SUBMITTED`, `REJECTED`, `OVERDUE`, `VERIFIED`. KPI không đổi theo. Bản nộp đang chờ duyệt (`SUBMITTED`)
+  thì 409 `WORK_SUBMISSION_PENDING`, phải rút trước; bản bị trả bổ sung (`UNDER_REVIEW`) thành `WITHDRAWN` cùng lúc.
+- **Mã nhập nhầm:** `mistakenTransactionIds` là các mã của Work này chưa khớp Core. Mã thành `NOT_MATCHED`, lý do `ENTERED_BY_MISTAKE`, không bao giờ được đối soát
+  lại, không xóa được, và Work khác gửi lại được. Mã không thuộc Work: 400. Mã đã khớp: 409 `WORK_INVALID_STATE`. Gửi mà không có `outcome`: 400.
+- **`REFUSED` rồi Core mới về:** không cộng KPI, dòng Core vào hàng chờ xử lý với lý do `WORK_CLOSED` (mục 4).
+- **`completedAt`:** lúc nộp của bản được duyệt; không có bản nộp thì lúc gửi mã cuối cùng (bỏ mã nhầm); không có cả hai thì lúc đóng. Không lấy ngày duyệt
+  hay ngày Core khớp. `REFUSED` và mọi việc `CANCELLED`: lúc đóng. Core khớp đủ mã tự chuyển `DONE` thì `outcome` để `null`.
 - **Mở lại:** `status = IN_PROGRESS` từ `DONE`, `VERIFIED`, `CANCELLED`, kèm `reasonCode`: `NOTE_ONLY` (giữ `completedAt`), `CLOSED_BY_MISTAKE` hoặc
   `MORE_WORK` (xóa `completedAt`, xét lại ở lần hoàn thành sau). KPI, bản nộp và mã đã khớp giữ nguyên. Không dùng QA Rework, vì đường đó hủy KPI.
-- Mỗi lần ghi một `work_activity` (`CLOSED`, `STOPPED`, `REOPENED`) có người, thời điểm, `detail = { "outcome", "reasonCode", "reason" }`.
+- Mỗi lần ghi một `work_activity` (`CLOSED`, `STOPPED`, `REOPENED`) có người, thời điểm, `detail = { "outcome", "reasonCode", "reason", "mistakenTransactionIds" }`.
 - Work của khách chiến dịch: đóng hay ngừng vẫn qua `PATCH /my-campaigns/{id}/customers/{customerId}/contact`; `LOST` đặt `outcome` theo bảng trên.
   `PATCH /works/{id}/status` với Work này trả 409 `CAMPAIGN_WORK_LOCKED`.
 - `creationSource` (ghi một lần khi tạo): `ASSIGNED`, `SELF`, `CAMPAIGN`; `null` với dữ liệu cũ không đủ căn cứ. `EMPLOYEE` được `work:create` (`Own`),
@@ -193,6 +200,7 @@ P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi m�
 - **Loại khỏi mẫu số:** `POST /works/{id}/exclusion-confirmation`, quyền `verification:decide` (`Dept`), body `{ "reason" }` (1–500). Chỉ cho việc
   `CANCELLED`, ngoài ra 409 `WORK_INVALID_STATE`. Người phụ trách tự xác nhận: 403. Mở lại Work thì xóa xác nhận.
 - `WorkDetailDto` và `WorkListItemDto` thêm: `outcome`, `completedAt`, `creationSource`, `exclusionConfirmedAt`, `canClose`, `canReopen`.
+  `canClose` không xét bản nộp đang chờ: vẫn `true`, gọi thì nhận 409 `WORK_SUBMISSION_PENDING`.
 
 `work.customer_id` (B4, P5-1): cột nullable, FK `customer(id)` `RESTRICT`. **W31 thay điều khoản cũ** "no `customer_id` on `work`" ở mục 1 của
 Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Customer. Không tạo Customer từ Work. `imported_transaction` vẫn không có
@@ -258,6 +266,7 @@ Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 ch�
 |---|---|---|
 | `TRANSACTION_REVIEW_RESOLVED` | 409 | P2-3 |
 | `TRANSACTION_CONFLICT_RESOLVED` | 409 | P2-5 |
+| `WORK_SUBMISSION_PENDING` | 409 | P3-2 |
 
 Route gốc mới: `/transaction-reviews`, `/transaction-conflicts`. Cả hai đã có trong `auth.interceptor.ts`; nginx định tuyến theo host nên không đổi.
 

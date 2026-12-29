@@ -248,6 +248,8 @@ public sealed partial class VerificationService(
             submission.Work.UpdatedAt = now;
             if (dbDecision == VerificationDecision.Approved)
             {
+                submission.Work.CompletedAt ??= submission.SubmittedAt;
+
                 // BR-32: a random 5% of manually approved results is queued for QA re-verification.
                 if (qaSampling?.ShouldSample(submission.Work) == true
                     && !await db.QaSamples.AnyAsync(x => x.ResultSubmissionId == submission.Id, cancellationToken))
@@ -363,7 +365,7 @@ public sealed partial class VerificationService(
 
     private async Task<bool> AllCodesMatchedAsync(Guid workId, CancellationToken cancellationToken)
     {
-        var codes = db.WorkTransactions.Where(t => t.WorkId == workId);
+        var codes = db.WorkTransactions.Where(t => t.WorkId == workId && t.Reason != WorkTransactionReason.EnteredByMistake);
         return await codes.AnyAsync(cancellationToken)
             && !await codes.AnyAsync(t => t.Status != WorkTransactionStatus.Matched, cancellationToken);
     }

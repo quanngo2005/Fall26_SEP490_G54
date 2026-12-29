@@ -32,4 +32,7 @@ public sealed record WorkDetailDto(
     bool CanEditPlan = false,
     bool CanUpdateChecklist = false,
     WorkKpiStatusDto? Kpi = null,
-    DateOnly? EffectiveDeadline = null);
+    DateOnly? EffectiveDeadline = null,
+    string? Outcome = null,
+    DateTimeOffset? CompletedAt = null,
+    bool CanClose = false);

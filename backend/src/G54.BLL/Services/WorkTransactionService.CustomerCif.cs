@@ -95,7 +95,7 @@ public sealed partial class WorkTransactionService
         var retried = codes
             .Where(t => t.Status == WorkTransactionStatus.InReview || t.Reason == ReasonCustomerMismatch)
             .ToList();
-        var importedByCode = await LoadImportedByCodeAsync(retried.Select(t => t.TransactionCode), ct);
+        var importedByCode = await LoadImportedByCodeAsync(db, retried.Select(t => t.TransactionCode), ct);
         foreach (var item in retried)
         {
             await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)), ct);

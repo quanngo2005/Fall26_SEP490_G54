@@ -26,6 +26,12 @@ public enum WorkAction
     /// <summary>The assignee's direct manager cancels the work.</summary>
     Cancel,
 
+    /// <summary>The assignee (or their direct manager) closes the work with a result the customer gave: succeeded or refused.</summary>
+    Close,
+
+    /// <summary>The assignee (or their direct manager) stops the work without a result.</summary>
+    Stop,
+
     /// <summary>QA sends an already verified (or closed) work back to the assignee for rework.</summary>
     Rework,
 

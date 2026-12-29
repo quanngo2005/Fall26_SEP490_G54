@@ -252,6 +252,30 @@ public sealed class WorkHttpTests(ObjectiveKpiTargetFixture api)
         Assert.Equal(401, anonymous.Code);
     }
 
+    // WORK_LIFECYCLE_CONTRACT.md §6: the assignee ends their own work with an outcome.
+    [Fact]
+    public async Task UC74_07_AssigneeClosesWorkWithAnOutcome()
+    {
+        var id = await api.NewWorkAsync("emp1", WorkStatus.InProgress);
+        var request = new { status = "DONE", outcome = "REFUSED", reasonCode = "PRICE", reason = "Khách chê lãi suất" };
+        var mismatch = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{id}/status", "emp1", new { status = "DONE", outcome = "UNREACHABLE" });
+        var anonymous = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{id}/status", "none", request);
+        var otherEmployee = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{id}/status", "emp2", request);
+        var missing = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{Guid.NewGuid()}/status", "emp1", request);
+        var before = await api.SendAsync("UC74-07", HttpMethod.Get, $"/works/{id}", "emp1");
+        var closed = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{id}/status", "emp1", request);
+        var again = await api.SendAsync("UC74-07", HttpMethod.Patch, $"/works/{id}/status", "emp1", request);
+
+        Assert.Equal((400, 401, 403, 404), (mismatch.Code, anonymous.Code, otherEmployee.Code, missing.Code));
+        Assert.True(before.Data.GetProperty("canClose").GetBoolean());
+        Assert.Equal(200, closed.Code);
+        Assert.Equal("DONE", closed.Data.GetProperty("status").GetString());
+        Assert.Equal("REFUSED", closed.Data.GetProperty("outcome").GetString());
+        Assert.NotNull(closed.Data.GetProperty("completedAt").GetString());
+        Assert.False(closed.Data.GetProperty("canClose").GetBoolean());
+        Assert.Equal((409, "WORK_INVALID_STATE"), (again.Code, again.ErrorCode));
+    }
+
     // ---- UC75 Attach transaction codes to a work ----
     [Fact]
     public async Task UC75_01_AssigneeAddsCodes_WorkMovesToSubmitted()

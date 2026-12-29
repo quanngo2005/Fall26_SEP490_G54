@@ -87,11 +87,12 @@ public sealed class MySubmissionService(
             s.SubmittedAt,
             s.UpdatedAt,
             s.Status,
-            Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId),
+            Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Reason != WorkTransactionReason.EnteredByMistake),
             Matched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.Matched),
-            NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched),
+            NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != WorkTransactionReason.EnteredByMistake),
             FirstCode = db.WorkTransactions
-                .Where(t => t.WorkId == s.WorkId)
+                .Where(t => t.WorkId == s.WorkId && t.Reason != WorkTransactionReason.EnteredByMistake)
                 .OrderBy(t => t.CreatedAt)
                 .ThenBy(t => t.TransactionCode)
                 .Select(t => t.TransactionCode)
@@ -190,10 +191,11 @@ public sealed class MySubmissionService(
 
         var importedByCode = await FindImportedByCodeAsync(transactions, cancellationToken);
 
+        var claimed = transactions.Where(t => t.Reason != WorkTransactionReason.EnteredByMistake).ToList();
         var matchStatus = MatchStatusOf(
-            transactions.Count,
-            transactions.Count(t => t.Status == WorkTransactionStatus.Matched),
-            transactions.Count(t => t.Status == WorkTransactionStatus.NotMatched));
+            claimed.Count,
+            claimed.Count(t => t.Status == WorkTransactionStatus.Matched),
+            claimed.Count(t => t.Status == WorkTransactionStatus.NotMatched));
 
         var expectedProduct = work.WorkType?.ProductCode;
         var transactionDtos = transactions

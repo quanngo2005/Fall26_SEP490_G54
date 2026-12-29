@@ -2420,6 +2420,7 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_work_planned_dates", "planned_end_date IS NULL OR planned_start_date IS NULL OR planned_end_date >= planned_start_date");
                 table.HasCheckConstraint("ck_work_no_self_parent", "parent_work_id IS NULL OR parent_work_id <> id");
                 table.HasCheckConstraint("ck_work_target_value", "target_value IS NULL OR target_value >= 0");
+                table.HasCheckConstraint("ck_work_outcome", "outcome IN ('SUCCESS', 'REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'DISCONTINUED', 'CREATED_BY_MISTAKE')");
             });
 
             entity.HasIndex(e => e.AssigneeEmployeeId, "ix_work_assignee");
@@ -2456,6 +2457,8 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EstimatedHours)
                 .HasPrecision(10, 2)
                 .HasColumnName("estimated_hours");
+            entity.Property(e => e.Outcome).HasMaxLength(30).HasColumnName("outcome");
+            entity.Property(e => e.CompletedAt).HasColumnName("completed_at");
             entity.Property(e => e.ParentWorkId).HasColumnName("parent_work_id");
             entity.Property(e => e.PlannedEndDate).HasColumnName("planned_end_date");
             entity.Property(e => e.PlannedStartDate).HasColumnName("planned_start_date");
@@ -2727,7 +2730,9 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("work_transaction_pkey");
             entity.ToTable("work_transaction", table => table.HasCheckConstraint("ck_work_transaction_status", "status IN ('IN_REVIEW','MATCHED','NOT_MATCHED')"));
-            entity.HasIndex(e => e.TransactionCode, "uq_work_transaction_code").IsUnique();
+            entity.HasIndex(e => e.TransactionCode, "uq_work_transaction_code")
+                .IsUnique()
+                .HasFilter($"reason IS DISTINCT FROM '{WorkTransactionReason.EnteredByMistake}'");
             entity.HasIndex(e => e.WorkId, "ix_work_transaction_work");
             entity.HasIndex(e => e.ImportedTransactionId, "uq_work_transaction_imported").IsUnique();
             entity.HasIndex(e => e.SubmissionId, "ix_work_transaction_submission");

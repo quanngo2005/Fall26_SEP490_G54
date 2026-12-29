@@ -82,18 +82,18 @@ public sealed partial class WorkTransactionService(
 
         // KPI-CALC F1 (P3D-01/02): a DONE credit Work still takes later tranches; it stays DONE and keeps its SLA.
         // A returned Work takes codes too, but only a new submission takes it out of REJECTED.
-        var keepsStatus = work.Status == WorkStatus.Rejected || (work.Status == WorkStatus.Done && IsCreditWork(work));
+        var keepsStatus = work.Status == WorkStatus.Rejected || (work.Status == WorkStatus.Done && work.Outcome != WorkOutcome.Refused && IsCreditWork(work));
         if (work.Status != WorkStatus.Submitted && !canSubmit && !keepsStatus)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
         }
 
-        if (await db.WorkTransactions.CountAsync(w => w.WorkId == work.Id, ct) + codes.Count > MaxCodes)
+        if (await db.WorkTransactions.CountAsync(w => w.WorkId == work.Id && w.Reason != WorkTransactionReason.EnteredByMistake, ct) + codes.Count > MaxCodes)
         {
             throw new BusinessRuleException(ErrorCodes.WorkTransactionLimit, statusCode: StatusCodes.Status409Conflict);
         }
 
-        if (await db.WorkTransactions.AnyAsync(w => codes.Contains(w.TransactionCode.ToUpper()), ct))
+        if (await db.WorkTransactions.AnyAsync(w => codes.Contains(w.TransactionCode.ToUpper()) && w.Reason != WorkTransactionReason.EnteredByMistake, ct))
         {
             throw new BusinessRuleException(ErrorCodes.WorkTransactionDuplicate, statusCode: StatusCodes.Status409Conflict);
         }
@@ -121,8 +121,17 @@ public sealed partial class WorkTransactionService(
             work.UpdatedAt = now;
         }
 
-        await db.SaveChangesAsync(ct);
-        var importedByCode = await LoadImportedByCodeAsync(codes, ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+        {
+            // Two people sent the same free code at the same time.
+            throw new BusinessRuleException(ErrorCodes.WorkTransactionDuplicate, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var importedByCode = await LoadImportedByCodeAsync(db, codes, ct);
         foreach (var item in added)
         {
             await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(item.TransactionCode), ct);
@@ -139,7 +148,7 @@ public sealed partial class WorkTransactionService(
         var work = await LoadOwnWorkAsync(workId, userId, ct);
         var item = await db.WorkTransactions.FirstOrDefaultAsync(w => w.Id == transactionId && w.WorkId == workId, ct)
             ?? throw new NotFoundException("Work transaction not found.");
-        if (item.Status == WorkTransactionStatus.Matched)
+        if (item.Status == WorkTransactionStatus.Matched || item.Reason == WorkTransactionReason.EnteredByMistake)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
         }
@@ -147,7 +156,7 @@ public sealed partial class WorkTransactionService(
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, ct);
         if (leadStatus is not null)
         {
-            var isLastCode = await db.WorkTransactions.CountAsync(w => w.WorkId == workId, ct) <= 1;
+            var isLastCode = await db.WorkTransactions.CountAsync(w => w.WorkId == workId && w.Reason != WorkTransactionReason.EnteredByMistake, ct) <= 1;
             if (leadStatus != CampaignContactStatus.Closed || isLastCode)
             {
                 throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
@@ -156,20 +165,10 @@ public sealed partial class WorkTransactionService(
 
         db.WorkTransactions.Remove(item);
 
-        // A dispute about the work ends with the claim; a locked or FINAL row waits whether or not a work claims it.
-        var claimed = (await LoadImportedByCodeAsync([item.TransactionCode], ct)).Values.SingleOrDefault();
-        if (claimed is
-            {
-                ReviewStatus: TransactionReviewStatus.Waiting,
-                ReviewReason: TransactionReviewReason.EmployeeMismatch or TransactionReviewReason.WorkClosed,
-            })
-        {
-            claimed.ReviewStatus = claimed.ReviewReason = null;
-        }
-
+        await EndWorkDisputesAsync(db, [item.TransactionCode], ct);
         await db.SaveChangesAsync(ct);
 
-        if (work.Status == WorkStatus.Submitted && !await db.WorkTransactions.AnyAsync(w => w.WorkId == workId, ct)
+        if (work.Status == WorkStatus.Submitted && !await db.WorkTransactions.AnyAsync(w => w.WorkId == workId && w.Reason != WorkTransactionReason.EnteredByMistake, ct)
             && WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Reopen, out var reopened))
         {
             work.Status = reopened;
@@ -216,7 +215,7 @@ public sealed partial class WorkTransactionService(
             .Include(w => w.WorkType).ThenInclude(t => t!.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
             .Where(w => workIds.Contains(w.Id))
             .ToDictionaryAsync(w => w.Id, ct);
-        var importedByCode = await LoadImportedByCodeAsync(pending.Select(p => p.TransactionCode), ct);
+        var importedByCode = await LoadImportedByCodeAsync(db, pending.Select(p => p.TransactionCode), ct);
 
         foreach (var item in pending)
         {
@@ -245,10 +244,11 @@ public sealed partial class WorkTransactionService(
         // A code already recorded elsewhere or in conflict is settled through its conflict, not by trying again.
         var refused = await db.WorkTransactions
             .Where(t => t.WorkId == work.Id && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != WorkTransactionReason.EnteredByMistake
                 && t.Reason != ErrorCodes.TransactionAlreadyRecorded && t.Reason != ErrorCodes.TransactionConflict)
             .OrderBy(t => t.CreatedAt)
             .ToListAsync(ct);
-        var importedByCode = await LoadImportedByCodeAsync(refused.Select(t => t.TransactionCode), ct);
+        var importedByCode = await LoadImportedByCodeAsync(db, refused.Select(t => t.TransactionCode), ct);
         foreach (var item in refused)
         {
             if (importedByCode.TryGetValue(NormalizeCode(item.TransactionCode), out var imported))
@@ -279,6 +279,7 @@ public sealed partial class WorkTransactionService(
                 && w.Reason == null
                 && w.CreatedAt <= cutoff
                 && w.Work.Status != WorkStatus.Cancelled
+                && w.Work.Outcome != WorkOutcome.Refused
                 && !db.ImportedTransactions.Any(t => t.TransactionCode.ToUpper() == w.TransactionCode.ToUpper()))
             .ToListAsync(ct);
         if (stale.Count == 0)
@@ -302,12 +303,29 @@ public sealed partial class WorkTransactionService(
     private static bool IsCreditWork(Work work) =>
         work.WorkType?.WorkTypeKpis.Any(k => k.KpiDefinition?.RequiresCreditApproval == true) == true;
 
+    /// <summary>A dispute about the work ends with the claim; a locked or FINAL row waits whether or not a work claims it.</summary>
+    internal static async Task EndWorkDisputesAsync(AppDbContext db, IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        foreach (var claimed in (await LoadImportedByCodeAsync(db, codes, ct)).Values)
+        {
+            if (claimed is
+                {
+                    ReviewStatus: TransactionReviewStatus.Waiting,
+                    ReviewReason: TransactionReviewReason.EmployeeMismatch or TransactionReviewReason.WorkClosed,
+                })
+            {
+                claimed.ReviewStatus = claimed.ReviewReason = null;
+            }
+        }
+    }
+
     /// <summary>Transaction codes are compared trimmed and upper-cased (Core Banking codes are case-insensitive).</summary>
     public static string NormalizeCode(string? code) => (code ?? string.Empty).Trim().ToUpperInvariant();
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToUpper() to SQL upper().")]
-    private async Task<Dictionary<string, ImportedTransaction>> LoadImportedByCodeAsync(IEnumerable<string> codes, CancellationToken ct)
+    private static async Task<Dictionary<string, ImportedTransaction>> LoadImportedByCodeAsync(
+        AppDbContext db, IEnumerable<string> codes, CancellationToken ct)
     {
         var result = new Dictionary<string, ImportedTransaction>(StringComparer.Ordinal);
         foreach (var chunk in codes.Select(NormalizeCode).Where(c => c.Length > 0).Distinct().Chunk(1000))
@@ -339,9 +357,10 @@ public sealed partial class WorkTransactionService(
                 await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {work.Id} FOR UPDATE", ct);
                 await db.Entry(work).ReloadAsync(ct);
                 await db.Entry(item).ReloadAsync(ct);
-                if (db.Entry(item).State == EntityState.Detached || item.Status == WorkTransactionStatus.Matched)
+                if (db.Entry(item).State == EntityState.Detached || item.Status == WorkTransactionStatus.Matched
+                    || item.Reason == WorkTransactionReason.EnteredByMistake)
                 {
-                    return; // removed or credited by another request meanwhile
+                    return; // removed, credited or declared a mistake by another request meanwhile
                 }
 
                 if (imported is not null)
@@ -417,7 +436,7 @@ public sealed partial class WorkTransactionService(
         {
             Set(item, WorkTransactionStatus.NotMatched, mismatch, now);
         }
-        else if (work.Status == WorkStatus.Cancelled)
+        else if (work.Status == WorkStatus.Cancelled || work.Outcome == WorkOutcome.Refused)
         {
             Set(item, WorkTransactionStatus.InReview, TransactionReviewReason.WorkClosed, now);
             SendToReview(imported, TransactionReviewReason.WorkClosed);
@@ -604,7 +623,7 @@ public sealed partial class WorkTransactionService(
             return;
         }
 
-        var codes = await db.WorkTransactions.Where(w => w.WorkId == work.Id)
+        var codes = await db.WorkTransactions.Where(w => w.WorkId == work.Id && w.Reason != WorkTransactionReason.EnteredByMistake)
             .Select(w => w.Status).ToListAsync(ct);
         if (codes.Count == 0 || codes.Any(status => status != WorkTransactionStatus.Matched))
         {
@@ -627,11 +646,25 @@ public sealed partial class WorkTransactionService(
         work.Status = WorkStatus.Done;
         work.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+        work.CompletedAt ??= await ResultAtAsync(db, work.Id, ct);
+        await db.SaveChangesAsync(ct);
         if (transaction is not null)
         {
             await transaction.CommitAsync(ct);
         }
     }
+
+    /// <summary>
+    /// When the result was handed in: the accepted submission, or else the last code still claimed. Not the approval or
+    /// Core date, so a late approval does not move the work to another period. Null when the work has neither.
+    /// </summary>
+    internal static async Task<DateTimeOffset?> ResultAtAsync(AppDbContext db, Guid workId, CancellationToken ct) =>
+        await db.ResultSubmissions
+            .Where(s => s.WorkId == workId && s.Status == SubmissionStatus.Approved)
+            .MaxAsync(s => (DateTimeOffset?)s.SubmittedAt, ct)
+        ?? await db.WorkTransactions
+            .Where(t => t.WorkId == workId && t.Reason != WorkTransactionReason.EnteredByMistake)
+            .MaxAsync(t => (DateTimeOffset?)t.CreatedAt, ct);
 
     private static void Set(WorkTransaction item, string status, string? reason, DateTimeOffset now)
     {

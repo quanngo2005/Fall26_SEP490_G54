@@ -46,6 +46,12 @@ public partial class Work : IBaseEntity
     /// <summary>The customer's CIF code, as typed by whoever assigned the work.</summary>
     public string? CustomerCif { get; set; }
 
+    /// <summary>How the work was closed, one of <see cref="WorkOutcome"/>; null while open or for works closed before the outcome existed.</summary>
+    public string? Outcome { get; set; }
+
+    /// <summary>When the result was achieved, which decides the period a work counts for.</summary>
+    public DateTimeOffset? CompletedAt { get; set; }
+
     public WorkPriority Priority { get; set; }
     public WorkStatus Status { get; set; }
 

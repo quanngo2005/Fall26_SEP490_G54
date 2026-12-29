@@ -198,7 +198,7 @@ public sealed partial class UnitDashboardService
         }
 
         var claims = await db.WorkTransactions.AsNoTracking()
-            .Where(w => w.Status != WorkTransactionStatus.InReview
+            .Where(w => w.Status != WorkTransactionStatus.InReview && w.Reason != WorkTransactionReason.EnteredByMistake
                 && db.ImportedTransactions.Any(t => t.ImportBatchId == batch.Id && peopleIds.Contains(t.EmployeeId)
                     && t.TransactionCode.ToUpper() == w.TransactionCode.ToUpper()))
             .GroupBy(w => w.Status).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);

@@ -136,6 +136,10 @@ public sealed partial class WorkService
                 w.Work.PlannedEndDate,
                 w.Work.UpdatedAt,
                 w.Deadline,
+                w.Work.Outcome,
+                w.Work.CompletedAt,
+                ManagerId = w.Work.AssigneeEmployee.ManagerId,
+                IsLeadWork = db.CampaignCustomers.Any(c => c.WorkId == w.Work.Id),
             })
             .ToListAsync(cancellationToken);
 
@@ -161,7 +165,10 @@ public sealed partial class WorkService
                 r.PlannedEndDate,
                 r.UpdatedAt,
                 kpis[r.Id],
-                r.Deadline))
+                r.Deadline,
+                r.Outcome,
+                r.CompletedAt,
+                CanClose(r.Status, r.AssigneeEmployeeId, r.ManagerId, caller.EmployeeId, r.IsLeadWork)))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);

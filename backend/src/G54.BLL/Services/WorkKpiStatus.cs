@@ -24,7 +24,7 @@ internal static class WorkKpiStatus
             .Select(w => w.Id)
             .ToListAsync(ct)).ToHashSet();
         var codes = (await transactions
-                .Where(t => workIds.Contains(t.WorkId))
+                .Where(t => workIds.Contains(t.WorkId) && t.Reason != WorkTransactionReason.EnteredByMistake)
                 .Select(t => new { t.WorkId, Code = new Code(t.Status, t.Reason, t.UpdatedAt) })
                 .ToListAsync(ct))
             .ToLookup(t => t.WorkId, t => t.Code);

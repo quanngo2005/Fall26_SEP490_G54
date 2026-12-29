@@ -39,6 +39,20 @@ public sealed class WorkStateMachineTests
         (HandedOver, WorkAction.Cancel, Cancelled),
         (Rejected, WorkAction.Cancel, Cancelled),
         (Overdue, WorkAction.Cancel, Cancelled),
+        (New, WorkAction.Close, Done),
+        (InProgress, WorkAction.Close, Done),
+        (HandedOver, WorkAction.Close, Done),
+        (Submitted, WorkAction.Close, Done),
+        (Rejected, WorkAction.Close, Done),
+        (Overdue, WorkAction.Close, Done),
+        (Verified, WorkAction.Close, Done),
+        (New, WorkAction.Stop, Cancelled),
+        (InProgress, WorkAction.Stop, Cancelled),
+        (HandedOver, WorkAction.Stop, Cancelled),
+        (Submitted, WorkAction.Stop, Cancelled),
+        (Rejected, WorkAction.Stop, Cancelled),
+        (Overdue, WorkAction.Stop, Cancelled),
+        (Verified, WorkAction.Stop, Cancelled),
         (New, WorkAction.Handover, HandedOver),
         (InProgress, WorkAction.Handover, HandedOver),
         (New, WorkAction.MarkOverdue, Overdue),
@@ -178,12 +192,12 @@ public sealed class WorkStateMachineTests
     }
 
     [Fact]
-    public void OverdueWorkLeavesOverdueOnlyByBeingSubmittedOrCancelled()
+    public void OverdueWorkLeavesOverdueOnlyByBeingSubmittedClosedOrCancelled()
     {
         // Starting it again would be undone by the overdue job at the next tick (the planned end date is still past),
-        // so Overdue is left only by submitting the result or cancelling the work.
+        // so Overdue is left only by submitting the result, closing or cancelling the work.
         Assert.Equal(
-            new[] { Cancelled, Submitted },
+            new[] { Cancelled, Done, Submitted },
             WorkStateMachine.GetNextStatuses(Overdue).OrderBy(status => status.ToString()).ToArray());
         Assert.False(WorkStateMachine.TryGetNextStatus(Overdue, WorkAction.Start, out _));
     }
@@ -201,7 +215,7 @@ public sealed class WorkStateMachineTests
         var fromNew = WorkStateMachine.GetNextStatuses(New);
 
         Assert.Equal(
-            new[] { Cancelled, HandedOver, InProgress, Overdue, Submitted },
+            new[] { Cancelled, Done, HandedOver, InProgress, Overdue, Submitted },
             fromNew.OrderBy(status => status.ToString()).ToArray());
     }
 }

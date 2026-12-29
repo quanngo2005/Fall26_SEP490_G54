@@ -91,6 +91,7 @@ public static class PostSeedHost
     {
         await using (var scope = provider.CreateAsyncScope())
         {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync(WorkOutcomeBackfill.Sql);
             await scope.ServiceProvider.GetRequiredService<ISystemParameterService>().RefreshAsync();
         }
 

@@ -16,6 +16,7 @@ public sealed class SubmissionStateMachineTests
     private static readonly (SubmissionStatus Current, SubmissionAction Action, SubmissionStatus Next)[] Allowed =
     [
         (Submitted, SubmissionAction.Withdraw, Withdrawn),
+        (UnderReview, SubmissionAction.CloseWithWork, Withdrawn),
         (Submitted, SubmissionAction.Approve, Approved),
         (UnderReview, SubmissionAction.Approve, Approved),
         (Submitted, SubmissionAction.RequestRevision, UnderReview),

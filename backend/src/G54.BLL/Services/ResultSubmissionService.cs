@@ -176,6 +176,16 @@ public sealed partial class ResultSubmissionService(
         {
             submission = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
+                // Checked again under the lock: the work may have been closed while the files were uploading.
+                var workToUpdate = await unitOfWork.Works.GetForUpdateAsync(work.Id, ct)
+                    ?? throw new NotFoundException("Công việc", work.Id);
+                if (!WorkStateMachine.TryGetNextStatus(workToUpdate.Status, WorkAction.Submit, out workStatusAfterSubmit))
+                {
+                    throw new ConflictException(
+                        $"Công việc đang ở trạng thái {workToUpdate.Status.ToEnumString()}, không thể nộp kết quả.",
+                        ErrorCodes.SubmissionInvalidState);
+                }
+
                 var existingSubmissions = await unitOfWork.ResultSubmissions.Query(asNoTracking: false)
                     .Where(s => s.WorkId == workId)
                     .ToListAsync(ct);
@@ -223,23 +233,19 @@ public sealed partial class ResultSubmissionService(
                     code.SubmissionId = newSubmission.Id;
                 }
 
-                var workToUpdate = await unitOfWork.Works.GetByIdAsync(work.Id, ct);
-                if (workToUpdate is not null)
-                {
-                    var fromState = workToUpdate.Status;
-                    workToUpdate.Status = workStatusAfterSubmit;
-                    workToUpdate.UpdatedAt = time.GetUtcNow();
-                    unitOfWork.Works.Update(workToUpdate);
+                var fromState = workToUpdate.Status;
+                workToUpdate.Status = workStatusAfterSubmit;
+                workToUpdate.UpdatedAt = time.GetUtcNow();
+                unitOfWork.Works.Update(workToUpdate);
 
-                    LogWorkflowTransition(
-                        logger,
-                        workToUpdate.Code,
-                        workToUpdate.Id,
-                        fromState,
-                        workStatusAfterSubmit,
-                        employee.Id,
-                        null);
-                }
+                LogWorkflowTransition(
+                    logger,
+                    workToUpdate.Code,
+                    workToUpdate.Id,
+                    fromState,
+                    workStatusAfterSubmit,
+                    employee.Id,
+                    null);
 
                 return newSubmission;
             }, cancellationToken);
@@ -445,49 +451,50 @@ public sealed partial class ResultSubmissionService(
     {
         var employee = await ResolveEmployeeAsync(userId, cancellationToken);
 
-        var submission = await unitOfWork.ResultSubmissions.Query(asNoTracking: false)
-            .Include(s => s.Work)
-            .FirstOrDefaultAsync(s => s.Id == submissionId, cancellationToken);
+        var workId = await unitOfWork.ResultSubmissions.Query()
+            .Where(s => s.Id == submissionId)
+            .Select(s => (Guid?)s.WorkId)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException("Đợt nộp kết quả", submissionId);
 
-        if (submission is null)
+        // Read after the lock, so a verifier's decision or a close made meanwhile is seen.
+        var (submission, work) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            throw new NotFoundException("Đợt nộp kết quả", submissionId);
-        }
+            var work = await unitOfWork.Works.GetForUpdateAsync(workId, ct)
+                ?? throw new NotFoundException("Công việc", workId);
+            var submission = await unitOfWork.ResultSubmissions.Query(asNoTracking: false)
+                .FirstAsync(s => s.Id == submissionId, ct);
 
-        if (submission.SubmitterEmployeeId != employee.Id)
-        {
-            throw new ForbiddenException("Bạn không phải là người đã nộp báo cáo kết quả này.");
-        }
+            if (submission.SubmitterEmployeeId != employee.Id)
+            {
+                throw new ForbiddenException("Bạn không phải là người đã nộp báo cáo kết quả này.");
+            }
 
-        if (!SubmissionStateMachine.TryGetNextStatus(submission.Status, SubmissionAction.Withdraw, out var statusAfterWithdraw))
-        {
-            throw new ConflictException(
-                $"Chỉ có thể thu hồi báo cáo ở trạng thái đã nộp (SUBMITTED). Trạng thái hiện tại: {submission.Status.ToEnumString()}.",
-                ErrorCodes.SubmissionInvalidState);
-        }
+            if (!SubmissionStateMachine.TryGetNextStatus(submission.Status, SubmissionAction.Withdraw, out var statusAfterWithdraw))
+            {
+                throw new ConflictException(
+                    $"Chỉ có thể thu hồi báo cáo ở trạng thái đã nộp (SUBMITTED). Trạng thái hiện tại: {submission.Status.ToEnumString()}.",
+                    ErrorCodes.SubmissionInvalidState);
+            }
 
-        var work = await unitOfWork.Works.GetByIdAsync(submission.WorkId, cancellationToken);
-        if (work is null)
-        {
-            throw new NotFoundException("Công việc", submission.WorkId);
-        }
+            if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Reopen, out var workStatusAfterWithdraw))
+            {
+                throw new ConflictException(
+                    $"Công việc đang ở trạng thái {work.Status.ToEnumString()}, không thể thu hồi báo cáo.",
+                    ErrorCodes.SubmissionInvalidState);
+            }
 
-        if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Reopen, out var workStatusAfterWithdraw))
-        {
-            throw new ConflictException(
-                $"Công việc đang ở trạng thái {work.Status.ToEnumString()}, không thể thu hồi báo cáo.",
-                ErrorCodes.SubmissionInvalidState);
-        }
+            submission.Status = statusAfterWithdraw;
+            submission.UpdatedAt = time.GetUtcNow();
+            unitOfWork.ResultSubmissions.Update(submission);
 
-        submission.Status = statusAfterWithdraw;
-        submission.UpdatedAt = time.GetUtcNow();
-        unitOfWork.ResultSubmissions.Update(submission);
+            work.Status = workStatusAfterWithdraw;
+            work.UpdatedAt = time.GetUtcNow();
+            unitOfWork.Works.Update(work);
 
-        work.Status = workStatusAfterWithdraw;
-        work.UpdatedAt = time.GetUtcNow();
-        unitOfWork.Works.Update(work);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            return (submission, work);
+        }, cancellationToken);
 
         LogSubmissionWithdrawn(logger, submission.SubmissionNo, submission.Id, work.Code, employee.Id, null);
 

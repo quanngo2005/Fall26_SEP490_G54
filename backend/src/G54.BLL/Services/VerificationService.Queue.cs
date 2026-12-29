@@ -70,9 +70,10 @@ public sealed partial class VerificationService
             DepartmentName = s.SubmitterEmployee.Department.Name,
             s.SubmittedAt,
             s.Status,
-            Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId),
+            Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Reason != WorkTransactionReason.EnteredByMistake),
             Matched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.Matched),
-            NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched),
+            NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != WorkTransactionReason.EnteredByMistake),
         });
 
         rows = matchStatus switch

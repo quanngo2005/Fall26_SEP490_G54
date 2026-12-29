@@ -18,6 +18,23 @@ public sealed class WorkRepository(AppDbContext dbContext) : Repository<Work>(db
             .FirstOrDefaultAsync(w => w.Id == id, cancellationToken);
     }
 
+    public async Task<Work?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (!DbContext.Database.IsRelational())
+        {
+            return await GetByIdAsync(id, cancellationToken);
+        }
+
+        await DbContext.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {id} FOR UPDATE", cancellationToken);
+        var work = await GetByIdAsync(id, cancellationToken);
+        if (work is not null)
+        {
+            await DbContext.Entry(work).ReloadAsync(cancellationToken);
+        }
+
+        return work;
+    }
+
     public async Task<IReadOnlyList<Work>> GetByAssigneeAsync(
         Guid employeeId,
         WorkStatus? status = null,

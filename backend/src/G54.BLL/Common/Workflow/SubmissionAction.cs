@@ -8,6 +8,9 @@ public enum SubmissionAction
     /// <summary>The submitter takes back a report that has not been verified yet.</summary>
     Withdraw,
 
+    /// <summary>The work is closed while the verifier waits for more information, so the submission goes with it.</summary>
+    CloseWithWork,
+
     /// <summary>The verifier approves the submitted result.</summary>
     Approve,
 

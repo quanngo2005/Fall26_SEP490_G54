@@ -11,4 +11,14 @@ public sealed record WorkStatusDto
     /// <summary>Required when cancelling; at most 500 characters.</summary>
     [StringLength(500)]
     public string? Reason { get; init; }
+
+    /// <summary>How the work ended, one of <c>WorkOutcome</c>. Lets the assignee end their own work; must agree with the status.</summary>
+    public string? Outcome { get; init; }
+
+    /// <summary>Reason group kept with the activity; at most 50 characters.</summary>
+    [StringLength(50)]
+    public string? ReasonCode { get; init; }
+
+    /// <summary>Codes of this work (<c>work_transaction.id</c>) typed by mistake, released for others to use. Only with an outcome.</summary>
+    public IReadOnlyList<Guid>? MistakenTransactionIds { get; init; }
 }

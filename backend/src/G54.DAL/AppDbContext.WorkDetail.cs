@@ -38,6 +38,7 @@ public partial class AppDbContext
             entity.Property(e => e.ActorEmployeeId).HasColumnName("actor_employee_id");
             entity.Property(e => e.Action).HasMaxLength(30).HasColumnName("action");
             entity.Property(e => e.Message).HasMaxLength(1500).HasColumnName("message");
+            entity.Property(e => e.Detail).HasColumnType("jsonb").HasColumnName("detail");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
             entity.HasIndex(e => new { e.WorkId, e.CreatedAt }).HasDatabaseName("ix_work_activity_work");
             entity.HasOne(e => e.Work).WithMany(w => w.Activities)
