@@ -70,7 +70,6 @@ public sealed partial class HandoverService
 
         var now = time.GetUtcNow();
         var work = handover.Work;
-        var movedMonths = 0;
         if (action == ManagerAction.Reject)
         {
             handover.Status = HandoverStatus.Rejected;
@@ -91,20 +90,18 @@ public sealed partial class HandoverService
                     ErrorCodes.WorkInvalidState);
             }
 
-            movedMonths = await MoveWorkAsync(handover, work, nextStatus, caller.Id, now, cancellationToken);
+            MoveWork(handover, work, nextStatus, caller.Id, now);
         }
 
         await SaveDecisionAsync(cancellationToken);
 
         LogHandoverDecided(logger, $"MANAGER_{action.ToString().ToUpperInvariant()}", handover.Id, work.Id, handover.FromEmployeeId, handover.ToEmployeeId, null);
-        if (movedMonths > 0)
-        {
-            LogTargetsMoved(logger, handover.Id, movedMonths, null);
-        }
-
         await notifier.TryPublishAsync(AutomaticNotifications.HandoverDecided(handover, work, handover.FromEmployee, handover.ToEmployee, caller.Id), cancellationToken);
 
-        return Map(handover, work, handover.FromEmployee, handover.ToEmployee);
+        var result = Map(handover, work, handover.FromEmployee, handover.ToEmployee);
+        return action == ManagerAction.Reject
+            ? result
+            : result with { Targets = await MoveTargetsAsync(handover, work, handover.FromEmployee, caller) };
     }
 
     private async Task ReassignRecipientAsync(TaskHandover handover, Work work, Guid newRecipientId, CancellationToken cancellationToken)

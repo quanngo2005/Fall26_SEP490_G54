@@ -65,11 +65,26 @@ public interface ITargetSetupService
     /// <summary>The year plan of a branch: KPIs, branch / department year and quarter numbers, past years.</summary>
     Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>The plan with KPIs it does not have (<paramref name="withKpis"/>), empty: a version may add them.</summary>
+    Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, IReadOnlyList<Guid> withKpis, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The employees behind a published year plan: sent targets, actuals by month and secondary targets of every SUM KPI.</summary>
+    Task<YearPlanEmployeesDto> GetYearPlanEmployeesAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /target-assignments/plan-completion</c>: how far a branch or a department has met its published year, or one quarter (1-4) of it.</summary>
+    Task<PlanCompletionDto> GetPlanCompletionAsync(Guid departmentId, int year, int? quarter, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Creates the DRAFT plan of a year with the picked KPIs (no numbers yet).</summary>
     Task<YearPlanDto> CreateYearPlanAsync(CreateYearPlanRequest request, Guid userId, CancellationToken cancellationToken);
 
     /// <summary>Adds or removes KPIs of a DRAFT plan.</summary>
     Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Gives KPIs of a DRAFT plan to departments (no number yet) or takes them back with their numbers.</summary>
+    Task<YearPlanDto> UpdateYearPlanDepartmentsAsync(UpdateYearPlanDepartmentsRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Every KPI of the catalogue with the branch numbers of the two years before (the import template).</summary>
+    Task<KpiDictionaryDto> GetKpiDictionaryAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 
     /// <summary>Deletes a year that is still a DRAFT (its rows and saved versions); refused once published.</summary>
     Task DeleteYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);

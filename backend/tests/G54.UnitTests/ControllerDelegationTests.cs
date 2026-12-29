@@ -29,7 +29,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(22, actions.Count);
+        Assert.Equal(25, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);
@@ -43,10 +43,10 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(17, actions.Count);
+        Assert.Equal(21, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.Equal(11, plans.Calls.Count);
-        Assert.Equal(4, periods.Calls.Count);
+        Assert.Equal(8, periods.Calls.Count);
         Assert.Equal(2, versions.Calls.Count);
     }
 
@@ -57,9 +57,21 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(6, actions.Count);
+        Assert.Equal(10, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
-        Assert.Equal(6, versions.Calls.Count);
+        Assert.Equal(10, versions.Calls.Count);
+    }
+
+    [Fact]
+    public async Task TargetChangeRequestsController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new TargetChangeRequestsController(Stub<IEmployeePeriodService>(out var periods));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(4, actions.Count);
+        Assert.All(actions, x => AssertSuccess(x.Result, x.Name));
+        Assert.Equal(4, periods.Calls.Count);
     }
 
     [Fact]
@@ -76,7 +88,7 @@ public sealed class ControllerDelegationTests
         {
             (await controller.PreviewImport(Guid.NewGuid(), 2026, null, default)).Result,
             (await controller.PreviewImport(Guid.NewGuid(), 2026, notXlsx, default)).Result,
-            (await controller.CommitImport(Guid.NewGuid(), 2026, fakeXlsx, default)).Result,
+            (await controller.CommitImport(Guid.NewGuid(), 2026, fakeXlsx, false, default)).Result,
         };
 
         Assert.All(results, r => Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(r).StatusCode));
@@ -275,6 +287,16 @@ public sealed class ControllerDelegationTests
         if (type == typeof(string))
         {
             return string.Empty;
+        }
+
+        if (type == typeof(EvidenceFileDto))
+        {
+            return new EvidenceFileDto(new MemoryStream([1]), "a.pdf", "application/pdf", true);
+        }
+
+        if (type.IsArray)
+        {
+            return Array.CreateInstance(type.GetElementType()!, 0);
         }
 
         if (type.IsInterface || type.IsAbstract)

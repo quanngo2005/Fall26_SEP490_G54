@@ -1,3 +1,5 @@
+import { hasRole, ROLE } from './role-codes';
+
 /** Mirrors G54.BLL.Dtos.Notification. Contract: docs/api/NOTIFICATION_CONTRACT.md. */
 
 export const NOTIFICATION_TYPES = [
@@ -29,6 +31,10 @@ export const NOTIFICATION_TYPES = [
   'CAMPAIGN_DECIDED',
   'EVALUATION_PROFILE_DECIDED',
   'SYSTEM_ALERT',
+  'TARGET_CHANGE_REQUESTED',
+  'TARGET_CHANGE_DECIDED',
+  'TARGET_FEEDBACK_SENT',
+  'TARGET_FEEDBACK_REPLIED',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -105,7 +111,9 @@ export interface NotificationLink {
  * because the same record is shown differently to its audience (an appeal is reviewed by a manager and read by the filer).
  */
 export function notificationLink(
-  item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'>,
+  item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'> &
+    Partial<Pick<NotificationItem, 'createdAt'>>,
+  roles?: readonly string[] | null,
 ): NotificationLink | null {
   const id = item.relatedId;
   switch (item.type) {
@@ -136,6 +144,17 @@ export function notificationLink(
       return { commands: ['/evaluations'] };
     case 'RESULT_PUBLISHED':
       return { commands: ['/my-evaluation'] };
+    case 'TARGET_CHANGE_REQUESTED':
+      return { commands: ['/target-setup/requests'] };
+    case 'TARGET_CHANGE_DECIDED': {
+      // the page lists the requests of every year; the year is only where it goes back to
+      const year = new Date(item.createdAt ?? Date.now()).getFullYear();
+      return { commands: ['/target-allocation', `${year}`, 'requests'] };
+    }
+    case 'TARGET_FEEDBACK_SENT':
+      return { commands: ['/target-allocation/feedback'] };
+    case 'TARGET_FEEDBACK_REPLIED':
+      return { commands: ['/my-targets'] };
     default:
       break;
   }
@@ -152,6 +171,9 @@ export function notificationLink(
     case 'KPI':
       return { commands: ['/kpi-definitions'] };
     case 'TARGET':
+      // a target of a branch or a department carries its id; a person's own targets do not
+      if (id && hasRole(roles, ROLE.branchManager)) return { commands: ['/target-setup'] };
+      if (id && hasRole(roles, ROLE.deptManager)) return { commands: ['/target-allocation'] };
       return { commands: ['/my-targets'] };
     case 'RISK_EVENT':
       return { commands: ['/risk-events'] };

@@ -25,7 +25,20 @@ public sealed record MyTargetKpiRowDto(
     bool HasFeedback,
     /// <summary>D9 ceiling/floor warning band (SystemParameter `targetSuggestionCeilingPercent`, same value the
     /// suggestion engine uses) — informational only; nothing on the employee side is blocked or clamped by it.</summary>
-    decimal CeilingWarningPercent = 30m);
+    decimal CeilingWarningPercent = 30m)
+{
+    /// <summary>Last year's results by quarter, null where there were none.</summary>
+    public IReadOnlyList<decimal?> PreviousYearQuarters { get; init; } = [];
+
+    /// <summary>The manager replied to the latest feedback on this KPI.</summary>
+    public bool FeedbackAnswered { get; init; }
+
+    /// <summary>What the manager gave on top; null without a secondary target.</summary>
+    public MyTargetSecondaryDto? Secondary { get; init; }
+}
+
+/// <summary>A secondary target: not part of the numbers above, results count for it once those are reached.</summary>
+public sealed record MyTargetSecondaryDto(decimal Year, IReadOnlyList<decimal> Quarters);
 
 public sealed record MyTargetsDto(
     int Year,
@@ -51,21 +64,27 @@ public sealed record SubmitTargetFeedbackRequest(
     decimal? ProposedQ3,
     decimal? ProposedQ4);
 
+/// <summary>
+/// One feedback of an employee on a KPI of the year: the numbers in effect now, the ones they propose (null where they
+/// propose nothing; quarters 1-4) and what the manager replied.
+/// </summary>
 public sealed record TargetFeedbackDto(
     Guid Id,
-    Guid TargetAssignmentId,
+    int Year,
     Guid KpiId,
+    string KpiCode,
     string KpiName,
+    string Unit,
+    string AggregationType,
     Guid EmployeeId,
+    string EmployeeCode,
     string EmployeeName,
     string? Reason,
+    decimal? CurrentYear,
+    IReadOnlyList<decimal?> CurrentQuarters,
     decimal? ProposedYear,
-    decimal? ProposedQ1,
-    decimal? ProposedQ2,
-    decimal? ProposedQ3,
-    decimal? ProposedQ4,
+    IReadOnlyList<decimal?> ProposedQuarters,
     string? Reply,
-    Guid? RepliedBy,
     string? RepliedByName,
     DateTimeOffset? RepliedAt,
     DateTimeOffset CreatedAt);

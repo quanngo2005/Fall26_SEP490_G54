@@ -82,14 +82,14 @@ public sealed class MyTargetsController(IMyTargetsService service) : ControllerB
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    /// <summary>DM listing of employee feedback for a department/year (W9 panel, W11 drawer), optionally narrowed to one employee.</summary>
-    [HttpGet("{year:int}/feedback")]
+    /// <summary>What the employees of a department (its teams included) answered to their targets, every year, latest first.</summary>
+    [HttpGet("feedback")]
     [HasPermission("target", "manage", PermissionScopes.Dept)]
     [ProducesResponseType<ApiResponse<IReadOnlyList<TargetFeedbackDto>>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<TargetFeedbackDto>>>> GetFeedback(
-        int year, [FromQuery] Guid departmentId, [FromQuery] Guid? employeeId, CancellationToken cancellationToken)
+        [FromQuery] Guid departmentId, CancellationToken cancellationToken)
     {
-        var result = await service.GetFeedbackAsync(User.GetRequiredUserId(), year, departmentId, employeeId, cancellationToken);
+        var result = await service.GetFeedbackAsync(User.GetRequiredUserId(), departmentId, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

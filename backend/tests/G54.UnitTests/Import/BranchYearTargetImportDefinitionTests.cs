@@ -22,7 +22,7 @@ namespace G54.UnitTests.Import;
 /// backend/tests/G54.UnitTests/Import/Fixtures/KPI_Chi_nhanh_2025_chuan_hoa.xlsx) and small synthetic fixtures for the paths that need
 /// specific DB state (partial commit, ACTIVE block, needs-review, access control).
 /// </summary>
-public sealed class BranchYearTargetImportDefinitionTests
+public sealed partial class BranchYearTargetImportDefinitionTests
 {
     private const int SampleKpiRowCount = 28;
 
@@ -154,14 +154,20 @@ public sealed class BranchYearTargetImportDefinitionTests
     private static async Task<TargetImportCommitResultDto> CommitSampleAsync(TargetImportService service, Guid branchId, int year)
     {
         using var stream = OpenSampleFile();
-        return await service.CommitAsync(branchId, year, "sample.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+        return await service.CommitAsync(branchId, year, "sample.xlsx", stream, false, Guid.NewGuid(), CancellationToken.None);
     }
 
-    /// <summary>A minimal workbook in the template layout (header on row 4) with one data row per (code, unit, year value).</summary>
+    /// <summary>A minimal workbook in the head-office layout (header on row 4) with one data row per (code, unit, year value).</summary>
     private static MemoryStream BuildWorkbook(int year, params (string Code, string Unit, string Value)[] rows)
     {
-        using var template = new XLWorkbook(new MemoryStream(BranchYearTargetTemplateWriter.Write(year)));
-        var sheet = template.Worksheets.First();
+        using var template = new XLWorkbook();
+        var sheet = template.Worksheets.Add("KPI Năm-Quý");
+        string[] headers = ["Mã KPI", "Tên KPI", "Đơn vị", "Chiều", "Trọng số", $"Năm {year - 1}", $"Năm {year}", "Q1", "Q2", "Q3", "Q4", "Tổng hợp"];
+        for (var i = 0; i < headers.Length; i++)
+        {
+            sheet.Cell(4, i + 1).Value = headers[i];
+        }
+
         for (var i = 0; i < rows.Length; i++)
         {
             sheet.Cell(5 + i, 1).Value = rows[i].Code;
@@ -175,27 +181,128 @@ public sealed class BranchYearTargetImportDefinitionTests
         return stream;
     }
 
+    /// <summary>The downloaded template with its numbers typed in; the looked-up units hold the values Excel would save.</summary>
+    private static MemoryStream FilledTemplate(int year, params (string Code, string Unit, XLCellValue Value)[] rows)
+    {
+        var kpis = rows.Select(r => new KpiDictionaryItemDto(r.Code, r.Code, "G", r.Unit, null, "SUM", "HIGHER_BETTER", null, true, [], null)).ToList();
+        using var workbook = new XLWorkbook(new MemoryStream(BranchYearTargetTemplateWriter.Write(new KpiDictionaryDto("BR", year, kpis))));
+        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.InputSheetName);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            sheet.Cell(8 + i, 3).Value = rows[i].Unit == "VND" ? "triệu VND" : rows[i].Unit;
+            sheet.Cell(8 + i, 11).Value = rows[i].Value;
+        }
+
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
     [Fact]
-    public async Task PreviewAsync_TemplatePrefilledFromTheYearPlan_ReadsBackItsNumbersAndFlagsEmptyRows()
+    public async Task PreviewAsync_FilledTemplate_ReadsTheYearColumnConvertsMoneyAndCountsEmptyKpis()
     {
         var f = await CreateAsync();
-        YearPlanValueDto V(decimal? v) => new(v, v is null ? null : "USER");
-        YearPlanKpiDto Kpi(string code, string unit, decimal? year, decimal? quarter) =>
-            new(Guid.NewGuid(), code, code, unit, "SUM", "HIGHER_BETTER", "G", "G", Guid.NewGuid(), "DRAFT",
-                V(year), [V(quarter), V(quarter), V(quarter), V(quarter)], [new YearPlanHistoryDto(2025, 1000m, 1100m, [null, null, null, null], [null, null, null, null])], []);
-        var plan = new YearPlanDto(f.BranchId, "BR", 2026, true, "DRAFT", [2024, 2025], [],
-            [Kpi("KPI_NEW_CUST", "KH", 1200m, 300m), Kpi("KPI_ACC_OPEN", "TK", 800m, 200m), Kpi("KPI_REFERRAL", "KH", null, null)], []);
+        using var stream = FilledTemplate(2026, ("KPI_CASA", "VND", 107_780), ("KPI_TRAINING", "%", 98), ("KPI_ACC_OPEN", "TK", Blank.Value));
 
-        using var stream = new MemoryStream(BranchYearTargetTemplateWriter.Write(2026, plan, "BR"));
         var result = await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
 
-        Assert.Equal(["KPI_NEW_CUST", "KPI_ACC_OPEN", "KPI_REFERRAL"], result.Rows.Select(r => r.KpiCode));
-        Assert.Equal(1200m, result.Rows[0].Value);
-        Assert.Equal(800m, result.Rows[1].Value);
-        Assert.All(result.Rows.Take(2), r => Assert.Empty(r.Errors));
-        // a KPI left empty in the template is reported, and skipped on commit like any invalid row
-        Assert.Equal("INVALID", result.Rows[2].Action);
-        Assert.Equal(2, result.Summary.Valid);
+        Assert.Equal(new TargetImportSummaryDto(3, 2, 0, 2, 0, 0, 1), result.Summary);
+        Assert.Equal(107_780_000_000m, result.Rows.Single(r => r.KpiCode == "KPI_CASA").Value);
+        Assert.Equal(98m, result.Rows.Single(r => r.KpiCode == "KPI_TRAINING").Value);
+        var empty = result.Rows.Single(r => r.KpiCode == "KPI_ACC_OPEN");
+        Assert.Equal("NOT_ASSIGNED", empty.Action);
+        Assert.Empty(empty.Errors);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_NumbersAlreadyInThePlan_CountsTheOnesTheFileReplaces()
+    {
+        var f = await CreateAsync();
+        async Task AddAsync(string code, decimal value, string? source) => f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = f.BranchId,
+            KpiDefinitionId = (await f.Db.KpiDefinitions.FirstAsync(k => k.Code == code)).Id,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = value,
+            ValueSource = source,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+        });
+        await AddAsync("KPI_NEW_CUST", 1500m, TargetValueSources.User);
+        await AddAsync("KPI_TRAINING", 98m, TargetValueSources.User);
+        await AddAsync("KPI_ACC_OPEN", 0m, TargetValueSources.Empty);
+        await f.Db.SaveChangesAsync();
+        using var stream = FilledTemplate(2026, ("KPI_NEW_CUST", "KH", 1200), ("KPI_TRAINING", "%", 98), ("KPI_ACC_OPEN", "TK", 300));
+
+        var result = await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+
+        // the same number, and the first number of a KPI, replace nothing
+        Assert.Equal((2, 1, 1), (result.Summary.Update, result.Summary.Unchanged, result.Summary.Overwritten));
+    }
+
+    [Theory]
+    [InlineData("KPI_NEW_CUST", "KH", "abc", "Chỉ tiêu 'abc' không phải là số.")]
+    [InlineData("KPI_NEW_CUST", "KH", "-5", "Chỉ tiêu phải lớn hơn 0.")]
+    [InlineData("KPI_NEW_CUST", "KH", "0", "Chỉ tiêu phải lớn hơn 0.")]
+    [InlineData("KPI_RISK_SEVERE", "vụ", "-1", "Chỉ tiêu không được âm.")]
+    public async Task PreviewAsync_AWrongTarget_SaysWhatIsWrong(string code, string unit, string typed, string message)
+    {
+        var f = await CreateAsync();
+        XLCellValue value = double.TryParse(typed, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : typed;
+        using var stream = FilledTemplate(2026, (code, unit, value));
+
+        var row = Assert.Single((await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None)).Rows);
+
+        Assert.Contains(row.Errors, e => e.Message == message);
+    }
+
+    [Fact]
+    public async Task CommitAsync_FilledTemplate_WritesOnlyTheGivenKpis()
+    {
+        var f = await CreateAsync();
+        using var stream = FilledTemplate(2026, ("KPI_NEW_CUST", "KH", 1200), ("KPI_ACC_OPEN", "TK", Blank.Value));
+
+        var result = await f.Service.CommitAsync(f.BranchId, 2026, "mau.xlsx", stream, false, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((1, 0), (result.Committed, result.Skipped));
+        Assert.Equal(1200m, (await f.Db.TargetAssignments.SingleAsync()).TargetValue);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_YearWithoutPeriod_ChecksTheFile_ButCommitRefusesIt()
+    {
+        var f = await CreateAsync();
+        using var preview = FilledTemplate(2030, ("KPI_NEW_CUST", "KH", 1200));
+        using var commit = FilledTemplate(2030, ("KPI_NEW_CUST", "KH", 1200));
+
+        var result = await f.Service.PreviewAsync(f.BranchId, 2030, "mau.xlsx", preview, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(1, result.Summary.Create);
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.CommitAsync(f.BranchId, 2030, "mau.xlsx", commit, false, Guid.NewGuid(), CancellationToken.None));
+        Assert.Empty(f.Db.TargetAssignments);
+    }
+
+    [Theory]
+    [InlineData(98, "#,##0", 98, 0)]
+    [InlineData(0.98, "0%", 98, 0)]
+    [InlineData(120, "#,##0", 120, 1)]
+    public async Task PreviewAsync_PercentKpi_IsReadInPercentagePoints(double typed, string format, double expected, int errors)
+    {
+        var f = await CreateAsync();
+        using var workbook = new XLWorkbook(BuildWorkbook(2026, ("KPI_TRAINING", "%", "0")));
+        var cell = workbook.Worksheets.First().Cell(5, 7);
+        cell.Value = typed;
+        cell.Style.NumberFormat.Format = format;
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var row = Assert.Single((await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None)).Rows);
+
+        Assert.Equal((decimal)expected, row.Value);
+        Assert.Equal(errors, row.Errors.Count);
     }
 
     [Fact]
@@ -267,7 +374,7 @@ public sealed class BranchYearTargetImportDefinitionTests
 
         var row = result.Rows.Single(r => r.KpiCode == "KPI_CASA_RATIO");
         Assert.Empty(row.Errors);
-        Assert.Equal(0.4m, row.Value);
+        Assert.Equal(40m, row.Value); // the file shows 40%
     }
 
     [Fact]
@@ -427,7 +534,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         var f = await CreateAsync();
         using var file = BuildWorkbook(2026, ("KPI_NFI", "VND", "6000000000"), ("KPI_DOES_NOT_EXIST", "VND", "100"));
 
-        var result = await f.Service.CommitAsync(f.BranchId, 2026, "partial.xlsx", file, Guid.NewGuid(), CancellationToken.None);
+        var result = await f.Service.CommitAsync(f.BranchId, 2026, "partial.xlsx", file, false, Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(1, result.Committed);
         Assert.Equal(1, result.Skipped);
@@ -443,7 +550,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         using var file = BuildWorkbook(2026, ("KPI_DOES_NOT_EXIST", "VND", "100"));
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => f.Service.CommitAsync(f.BranchId, 2026, "invalid.xlsx", file, Guid.NewGuid(), CancellationToken.None));
+            () => f.Service.CommitAsync(f.BranchId, 2026, "invalid.xlsx", file, false, Guid.NewGuid(), CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetImportNoValidRows, ex.ErrorCode);
         Assert.Equal(422, ex.StatusCode);
         Assert.Empty(f.Db.AuditLogs);

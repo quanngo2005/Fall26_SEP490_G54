@@ -72,4 +72,6 @@ export interface HandoverDetail {
   toEmployeeName: string;
   reason: string;
   status: string;
+  /** The KPIs whose targets went with a work just handed over: changed at once, or waiting for the branch manager. */
+  targets?: { applied: string[]; requested: string[] } | null;
 }

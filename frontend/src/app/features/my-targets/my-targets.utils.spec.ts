@@ -34,10 +34,13 @@ function kpi(overrides: Partial<MyTargetKpi> = {}): MyTargetKpi {
     q4: 300,
     previousYearTarget: 1000,
     previousYearActual: 950,
+    previousYearQuarters: [null, null, null, null],
     changed: false,
     changedOldValue: null,
     changedNewValue: null,
     hasFeedback: false,
+    feedbackAnswered: false,
+    secondary: null,
     ...overrides,
   };
 }

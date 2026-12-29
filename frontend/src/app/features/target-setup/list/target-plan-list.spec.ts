@@ -1,12 +1,26 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { NotificationService } from '../../../core/notification.service';
+import { of, Subject, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { EvaluationService } from '../../../core/evaluation.service';
+import {
+  TargetImportCommitResult,
+  TargetImportPreview,
+} from '../../../core/target-assignment.models';
+import { TargetAssignmentService } from '../../../core/target-assignment.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { YearPlan, YearPlanSummary } from '../../../core/target-plan.models';
+import {
+  PlanVersion,
+  TargetPlanDraft,
+  TargetPlanDraftItem,
+  YearPlan,
+  YearPlanSummary,
+} from '../../../core/target-plan.models';
+import { TargetChangeService } from '../../../core/target-change.service';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
@@ -82,7 +96,22 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
     'updateDraft',
     'deleteDraft',
     'deleteYear',
+    'completion',
   ]);
+  api.completion.and.returnValue(
+    of({
+      year: 2026,
+      quarter: null,
+      startedMonths: 12,
+      kpiCount: 26,
+      met: 20,
+      near: 4,
+      low: 1,
+      noData: 1,
+      groups: [],
+      trend: { kpiCount: 0, actual: [], plan: [] },
+    }),
+  );
   api.list.and.returnValue(
     of([
       summary(2027, 'DRAFT'),
@@ -94,6 +123,7 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
             number: 1,
             name: 'Ban hành 2026',
             status: 'APPLIED',
+            reasonType: null,
             reason: null,
             appliedAt: '2026-01-05T02:00:00Z',
             appliedByName: 'BM',
@@ -115,23 +145,42 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
 describe('TargetPlanListPageComponent', () => {
   let api: jasmine.SpyObj<TargetPlanService>;
   let navigate: jasmine.Spy;
+  let targetChanges: Subject<void>;
   let fixture: ComponentFixture<TargetPlanListPageComponent>;
   let page: HTMLElement;
 
   const buttonWith = (text: string): HTMLButtonElement =>
     Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes(text),
+      (b.getAttribute('aria-label') ?? b.textContent)?.includes(text),
     ) as HTMLButtonElement;
 
+  function openDraftYear(): void {
+    (page.querySelectorAll('tbody tr')[1] as HTMLElement).click();
+    fixture.detectChanges();
+  }
+
+  afterEach(() => jasmine.clock().uninstall());
+
   beforeEach(() => {
+    // 2026 is the year in effect
+    jasmine
+      .clock()
+      .install()
+      .mockDate(new Date(2026, 11, 21));
     api = planApi();
     const departments = jasmine.createSpyObj<DepartmentService>('DepartmentService', ['list']);
     departments.list.and.returnValue(
       of({ items: [branch], totalCount: 1, page: 1, pageSize: 100 }),
     );
+    targetChanges = new Subject<void>();
     TestBed.configureTestingModule({
       providers: [
+        { provide: NotificationService, useValue: { targetChanges } },
         { provide: TargetPlanService, useValue: api },
+        {
+          provide: TargetChangeService,
+          useValue: { received: () => of([{ status: 'PENDING' }, { status: 'APPROVED' }]) },
+        },
         { provide: DepartmentService, useValue: departments },
         {
           provide: EvaluationService,
@@ -151,57 +200,167 @@ describe('TargetPlanListPageComponent', () => {
     page = fixture.nativeElement as HTMLElement;
   });
 
-  it('lists the years of the branch, newest first, without opening a plan', () => {
+  it('lists the current year apart from the other years, without opening a plan', () => {
     expect(api.list).toHaveBeenCalledWith('br1');
     const rows = page.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('2027');
-    expect(rows[0].textContent).toContain('Nháp');
-    expect(rows[1].textContent).toContain('Đã phát hành');
+    expect(rows[0].textContent).toContain('2026');
+    expect(rows[0].textContent).toContain('Đang áp dụng');
+    expect(rows[0].textContent).toContain('Đã giao phòng');
+    expect(rows[1].textContent).toContain('2027');
+    expect(rows[1].textContent).toContain('Nháp');
+    expect(rows[1].textContent).toContain('Chưa giao');
+    const titles = Array.from(page.querySelectorAll('.plan-section')).map((h) => h.textContent);
+    expect(titles).toEqual(['Kế hoạch hiện tại', 'Kế hoạch khác']);
+    expect(page.querySelectorAll('table')[0].querySelectorAll('tbody tr').length).toBe(1);
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('drops down the plans of a year and opens one', () => {
-    const toggles = page.querySelectorAll('button.expand') as NodeListOf<HTMLButtonElement>;
-    toggles[1].click();
+  it('shows a year published early as published, not in effect', () => {
+    api.list.and.returnValue(of([summary(2027, 'ACTIVE'), summary(2026, 'ACTIVE')]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
     fixture.detectChanges();
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('2026');
+    expect(rows[1].textContent).toContain('Đã phát hành');
+    expect(rows[1].textContent).not.toContain('Đang áp dụng');
+  });
 
-    expect(page.querySelector('.drawer')).toBeNull();
-    const items = page.querySelector('.plan-items') as HTMLElement;
-    expect(items.textContent).toContain('#1 · Ban hành 2026');
-    expect(items.textContent).toContain('Đang áp dụng');
-    (items.querySelector('button') as HTMLButtonElement).click();
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026], {});
+  it('shows no current section when the current year has no plan', () => {
+    api.list.and.returnValue(of([summary(2025, 'ACTIVE'), summary(2027, 'DRAFT')]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelectorAll('table').length).toBe(1);
+    expect(host.querySelector('.plan-section')?.textContent).toBe('Kế hoạch khác');
+    expect(host.querySelector('tbody tr')?.textContent).toContain('2027');
+  });
+
+  it('opens the versions of one year at a time, the one in effect first', () => {
+    const version = (id: string, number: number, status: PlanVersion['status']): PlanVersion => ({
+      id,
+      number,
+      name: `Bản ${number}`,
+      status,
+      reasonType: null,
+      reason: null,
+      appliedAt: null,
+      appliedByName: null,
+    });
+    api.list.and.returnValue(
+      of([
+        summary(2027, 'DRAFT'),
+        {
+          ...summary(2026, 'ACTIVE'),
+          versions: [version('b', 2, 'PENDING_DM'), version('a', 1, 'APPLIED')],
+        },
+      ]),
+    );
+    api.listDrafts.and.returnValue(of([]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
+    fixture.detectChanges();
+    page = fixture.nativeElement as HTMLElement;
+    const toggles = page.querySelectorAll('.year-toggle') as NodeListOf<HTMLButtonElement>;
+    expect(page.querySelector('tbody tr')?.textContent).toContain('Chờ phòng xác nhận');
 
     toggles[0].click();
     fixture.detectChanges();
-    expect((page.querySelector('.plan-items') as HTMLElement).textContent).toContain(
-      'Bản nháp đang soạn',
-    );
+    expect(toggles[0].getAttribute('aria-expanded')).toBe('true');
+    let rows = page.querySelectorAll('.sub-row');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('#1 · Bản 1');
+    expect(rows[1].textContent).toContain('#2 · Bản 2');
+
+    toggles[1].click();
+    fixture.detectChanges();
+    rows = page.querySelectorAll('.sub-row');
+    expect(rows.length).toBe(1);
+
+    toggles[1].click();
+    fixture.detectChanges();
+    expect(page.querySelector('.sub-row')).toBeNull();
   });
 
-  it('opens the detail drawer with the saved versions when a row is clicked', () => {
-    (page.querySelector('tbody tr') as HTMLElement).click();
+  it('shows the results of a published year that has started, not of a draft', () => {
+    (page.querySelector('.year-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
+
+    expect(api.completion).toHaveBeenCalledOnceWith('br1', 2026, null);
+    expect(page.querySelector('app-plan-completion')?.textContent).toContain('20/26');
+    expect(page.querySelector('.summary')).toBeNull();
+
+    (page.querySelectorAll('.year-toggle')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(page.querySelector('app-plan-completion')).toBeNull();
+    expect(page.querySelector('.summary')).not.toBeNull();
+  });
+
+  it('shows the progress and the saved versions when a row is clicked', () => {
+    openDraftYear();
 
     expect(api.listDrafts).toHaveBeenCalledWith('br1', 2027);
-    const drawer = page.querySelector('.drawer') as HTMLElement;
-    expect(drawer.textContent).toContain('Kế hoạch năm 2027');
-    expect(drawer.textContent).toContain('10/26');
-    expect(drawer.textContent).toContain('Bản 1');
-    expect(buttonWith('Xoá nháp năm 2027')).toBeDefined();
-
-    buttonWith('Đóng').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.drawer')).toBeNull();
+    expect(page.querySelector('.summary')?.textContent).toContain('10/26');
+    expect((page.querySelector('.name-cell') as HTMLInputElement).value).toBe('Bản 1');
+    expect(buttonWith('Xoá nháp')).toBeDefined();
   });
 
-  it('continues the plan or opens a saved version from the drawer after a confirm', () => {
-    spyOn(window, 'confirm').and.returnValue(true);
-    (page.querySelector('tbody tr') as HTMLElement).click();
+  it('ignores the saved versions of a year that is no longer open', () => {
+    const slow = new Subject<TargetPlanDraftItem[]>();
+    api.listDrafts.and.returnValues(slow, of([]));
+    const triggers = page.querySelectorAll('.year-toggle') as NodeListOf<HTMLButtonElement>;
+    triggers[0].click();
+    triggers[1].click();
+    slow.next([{ id: 'v1', name: 'Bản 1', updatedAt: '', updatedByName: null }]);
     fixture.detectChanges();
 
-    buttonWith('Tiếp tục chia chỉ tiêu').click();
+    expect(page.querySelector('.name-cell')).toBeNull();
+  });
+
+  it('puts the old name back on Escape, when emptied, and when the server refuses it', () => {
+    openDraftYear();
+    const input = page.querySelector('.name-cell') as HTMLInputElement;
+    const old = input.value;
+
+    input.focus();
+    input.value = 'Khác';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+
+    input.value = '  ';
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+    expect(api.updateDraft).not.toHaveBeenCalled();
+
+    api.updateDraft.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    input.value = 'Khác';
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(input.value).toBe(old);
+    expect(page.querySelector('.message')?.getAttribute('data-kind')).toBe('error');
+  });
+
+  it('renames and deletes a saved version from its row', () => {
+    spyOn(window, 'confirm').and.returnValue(true);
+    api.updateDraft.and.returnValue(of({} as TargetPlanDraft));
+    openDraftYear();
+
+    const input = page.querySelector('.sub-row input') as HTMLInputElement;
+    input.value = 'Bản 2';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(api.updateDraft).toHaveBeenCalledOnceWith('v1', { name: 'Bản 2' });
+
+    buttonWith('Xoá phiên bản').click();
+    expect(api.deleteDraft).toHaveBeenCalledWith('v1');
+  });
+
+  it('continues the plan or opens a saved version from its row after a confirm', () => {
+    spyOn(window, 'confirm').and.returnValue(true);
+    openDraftYear();
+
+    buttonWith('Tiếp tục chia').click();
     expect(navigate).toHaveBeenCalledWith(['/target-setup', 2027], {});
 
     buttonWith('Mở').click();
@@ -212,8 +371,7 @@ describe('TargetPlanListPageComponent', () => {
 
   it('stays on the list when opening a version is not confirmed', () => {
     spyOn(window, 'confirm').and.returnValue(false);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
     buttonWith('Mở').click();
 
@@ -222,10 +380,9 @@ describe('TargetPlanListPageComponent', () => {
 
   it('deletes the draft year after a confirm and reloads the list', () => {
     spyOn(window, 'confirm').and.returnValue(true);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
-    buttonWith('Xoá nháp năm 2027').click();
+    buttonWith('Xoá nháp').click();
     fixture.detectChanges();
 
     expect(api.deleteYear).toHaveBeenCalledWith('br1', 2027);
@@ -235,20 +392,19 @@ describe('TargetPlanListPageComponent', () => {
 
   it('keeps the draft when the delete is not confirmed', () => {
     spyOn(window, 'confirm').and.returnValue(false);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
-    buttonWith('Xoá nháp năm 2027').click();
+    buttonWith('Xoá nháp').click();
 
     expect(api.deleteYear).not.toHaveBeenCalled();
   });
 
   it('offers no year delete for a published year', () => {
-    (page.querySelectorAll('tbody tr')[1] as HTMLElement).click();
+    (page.querySelector('tbody tr') as HTMLElement).click();
     fixture.detectChanges();
 
-    expect(buttonWith('Xem kế hoạch')).toBeDefined();
-    expect(buttonWith('Xoá nháp năm')).toBeUndefined();
+    expect(buttonWith('Xem')).toBeDefined();
+    expect(buttonWith('Xoá nháp')).toBeUndefined();
   });
 
   it('opens the create dialog on a free year and goes to the new plan', () => {
@@ -264,12 +420,20 @@ describe('TargetPlanListPageComponent', () => {
     expect(options.some((o) => o.status === null)).toBeTrue();
 
     dialog.triggerEventHandler('created', 2028);
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028], { queryParams: { wizard: 1 } });
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028]);
+  });
+
+  it('reloads the years when a live notification tells of new targets', () => {
+    api.list.calls.reset();
+    targetChanges.next();
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(page.querySelector('.spinner')).toBeNull();
   });
 });
 
 describe('PlanCreateDialogComponent', () => {
   let api: jasmine.SpyObj<TargetPlanService>;
+  let targets: jasmine.SpyObj<TargetAssignmentService>;
   let periods: jasmine.SpyObj<EvaluationService>;
   let fixture: ComponentFixture<PlanCreateDialogComponent>;
   let created: number[];
@@ -279,9 +443,45 @@ describe('PlanCreateDialogComponent', () => {
     { year: 2028, status: null },
     { year: 2029, status: null },
   ];
+  const preview = (valid: number, invalid: number): TargetImportPreview => ({
+    fileName: 'a.xlsx',
+    branchId: 'br1',
+    year: 2028,
+    summary: {
+      total: 26,
+      valid,
+      invalid,
+      create: valid,
+      update: 0,
+      unchanged: 0,
+      notAssigned: 26 - valid - invalid,
+      overwritten: 0,
+    },
+    quarterRatios: { q1: null, q2: null, q3: null, q4: null },
+    kpisNotInFile: [],
+    rows: Array.from({ length: invalid }, (_, i) => ({
+      rowNumber: 8 + i,
+      kpiCode: 'KPI_TRAINING',
+      kpiName: null,
+      unit: '%',
+      value: 120,
+      previousYearValue: null,
+      delta: null,
+      deltaPercent: null,
+      action: 'INVALID' as const,
+      errors: [{ column: 'Năm nay', code: 'TARGET_IMPORT_INVALID_VALUE', message: 'Quá 100%' }],
+      warnings: [],
+    })),
+  });
 
   beforeEach(() => {
     api = planApi();
+    targets = jasmine.createSpyObj<TargetAssignmentService>('TargetAssignmentService', [
+      'importPreview',
+      'importCommit',
+    ]);
+    targets.importPreview.and.returnValue(of(preview(20, 0)));
+    targets.importCommit.and.returnValue(of({ committed: 20 } as TargetImportCommitResult));
     periods = jasmine.createSpyObj<EvaluationService>('EvaluationService', ['createYearPeriods']);
     periods.createYearPeriods.and.returnValue(
       of({ yearPeriodId: 'p2028', year: 2028, createdCount: 5 }),
@@ -289,6 +489,7 @@ describe('PlanCreateDialogComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: TargetPlanService, useValue: api },
+        { provide: TargetAssignmentService, useValue: targets },
         { provide: EvaluationService, useValue: periods },
       ],
     });
@@ -299,55 +500,172 @@ describe('PlanCreateDialogComponent', () => {
     fixture.componentRef.setInput('initialYear', 2028);
     created = [];
     fixture.componentInstance.created.subscribe((y) => created.push(y));
-    fixture.detectChanges();
   });
 
-  it('shows years with a plan as disabled and counts the KPI sets of the picked year', () => {
-    const options = fixture.nativeElement.querySelectorAll(
-      'option',
-    ) as NodeListOf<HTMLOptionElement>;
+  const page = () => fixture.nativeElement as HTMLElement;
+  const submit = () => page().querySelector('.modal-footer .button-primary') as HTMLButtonElement;
+  function choose(name = 'hoi-so.xlsx', size = 2048): void {
+    const field = page().querySelector('input[type="file"]') as HTMLInputElement;
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(size)], name));
+    field.files = files.files;
+    field.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  it('shows years with a plan as disabled and reads the picked year again', () => {
+    fixture.detectChanges();
+    const options = page().querySelectorAll('option');
     expect(options[0].disabled).toBeTrue();
     expect(options[0].textContent).toContain('đã có kế hoạch');
     expect(options[1].selected).toBeTrue();
-    expect(api.get).toHaveBeenCalledWith('br1', 2028);
-    const cards = fixture.nativeElement.querySelectorAll('.set-card');
-    expect(cards[0].textContent).toContain('1 KPI');
-    expect(cards[1].textContent).toContain('2 KPI');
-  });
 
-  it('reloads the catalogue when another year is picked', () => {
-    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    const select = page().querySelector('select')!;
     select.value = '2029';
     select.dispatchEvent(new Event('change'));
-    expect(api.get).toHaveBeenCalledWith('br1', 2029);
+    expect(api.get.calls.allArgs()).toEqual([
+      ['br1', 2028],
+      ['br1', 2029],
+    ]);
   });
 
-  it('creates the year periods and the plan with the previous-year KPIs', () => {
-    const submit = Array.from(
-      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
-    ).find((b) => b.textContent?.includes('Tạo và bắt đầu chia'))!;
-    submit.click();
+  it('creates the plan with the KPIs of last year and its year periods when there is no file', () => {
+    fixture.detectChanges();
+    expect(submit().textContent).toContain('Tạo kế hoạch với 1 KPI');
+    submit().click();
 
     expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
     expect(api.create).toHaveBeenCalledWith('br1', 2028, ['k1']);
+    expect(targets.importCommit).not.toHaveBeenCalled();
     expect(created).toEqual([2028]);
   });
 
-  it('lists the KPIs by group and creates the plan with the ones ticked', () => {
-    const boxes = fixture.nativeElement.querySelectorAll(
-      '.kpi-pick input',
-    ) as NodeListOf<HTMLInputElement>;
-    expect(boxes.length).toBe(2);
-    expect(boxes[0].checked).toBeTrue();
-    expect(boxes[1].checked).toBeFalse();
-    boxes[1].click();
+  it('creates an empty plan when no KPI had a target last year', () => {
+    api.get.and.returnValue(of({ ...yearPlan(2028), catalog: [] }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.kpi-pick').textContent).toContain('Đã chọn 2 KPI');
+    expect(submit().textContent?.trim()).toBe('Tạo kế hoạch');
+    submit().click();
+    expect(api.create).toHaveBeenCalledWith('br1', 2028, []);
+  });
 
-    const submit = Array.from(
-      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
-    ).find((b) => b.textContent?.includes('Tạo và bắt đầu chia'))!;
-    submit.click();
-    expect(api.create.calls.mostRecent().args[2].length).toBe(2);
+  it('checks the file as soon as it is chosen and creates the plan from it', () => {
+    fixture.detectChanges();
+    choose();
+    expect(targets.importPreview).toHaveBeenCalledWith('br1', 2028, jasmine.any(File));
+    expect(page().querySelector('.counts')?.textContent).toContain('6');
+    expect(submit().textContent).toContain('Tạo kế hoạch với 20 KPI');
+
+    submit().click();
+    expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2028, jasmine.any(File), true);
+    expect(api.create).not.toHaveBeenCalled();
+    expect(created).toEqual([2028]);
+  });
+
+  it('lists the rows to fix and offers the valid KPIs only', () => {
+    targets.importPreview.and.returnValue(of(preview(18, 2)));
+    fixture.detectChanges();
+    choose();
+    const rows = page().querySelectorAll('.rows li');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('Dòng 8');
+    expect(rows[0].textContent).toContain('Quá 100%');
+    expect(submit().textContent).toContain('Chỉ nhập 18 KPI hợp lệ');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(page().querySelector('.rows li')?.textContent).not.toContain('Quá 100%');
+  });
+
+  it('refuses a file that is not .xlsx or too large, and shows what the server refuses', () => {
+    fixture.detectChanges();
+    choose('hoi-so.csv');
+    expect(page().querySelector('.error')?.textContent).toContain('.xlsx');
+    choose('hoi-so.xlsx', 10 * 1024 * 1024 + 1);
+    expect(page().querySelector('.error')?.textContent).toContain('10 MB');
+    expect(targets.importPreview).not.toHaveBeenCalled();
+
+    targets.importPreview.and.returnValue(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { message: 'Sai chi nhánh' } })),
+    );
+    choose();
+    expect(page().querySelector('.error')?.textContent).toContain('Sai chi nhánh');
+    expect(submit().textContent?.trim()).toBe('Tạo kế hoạch');
+    expect(submit().disabled).toBeTrue();
+  });
+
+  it('only imports into a draft year, and needs a file for it', () => {
+    fixture.componentRef.setInput('importYear', 2027);
+    fixture.detectChanges();
+    expect(page().querySelector('select')).toBeNull();
+    expect(submit().disabled).toBeTrue();
+
+    choose();
+    expect(submit().textContent).toContain('Nhập 20 KPI');
+    submit().click();
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), true);
+    expect(periods.createYearPeriods).not.toHaveBeenCalled();
+  });
+
+  describe('KPIs of the plan that are not in the file', () => {
+    const removeOthers = () => page().querySelector('.others input') as HTMLInputElement;
+    const notInFile = (...typed: boolean[]): TargetImportPreview => ({
+      ...preview(20, 0),
+      kpisNotInFile: typed.map((hasTypedNumbers, i) => ({
+        kpiCode: `KPI_${i}`,
+        kpiName: `KPI ${i}`,
+        hasTypedNumbers,
+      })),
+    });
+    function chooseFor(file: TargetImportPreview): void {
+      targets.importPreview.and.returnValue(of(file));
+      fixture.componentRef.setInput('importYear', 2027);
+      fixture.detectChanges();
+      choose();
+    }
+
+    it('takes them out by default when nobody typed a number for them', () => {
+      chooseFor(notInFile(false, false));
+      expect(page().querySelector('.others')?.textContent).toContain(
+        'Bỏ 2 KPI không được giao khỏi kế hoạch',
+      );
+      expect(removeOthers().checked).toBeTrue();
+      submit().click();
+      expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), true);
+    });
+
+    it('keeps them by default when one has typed numbers, until the box is ticked', () => {
+      chooseFor(notInFile(false, true));
+      expect(removeOthers().checked).toBeFalse();
+      submit().click();
+      expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), false);
+
+      removeOthers().click();
+      fixture.detectChanges();
+      submit().click();
+      expect(targets.importCommit.calls.mostRecent().args[3]).toBeTrue();
+    });
+
+    it('keeps them by default when a row is refused, as its code may be mistyped', () => {
+      chooseFor({ ...preview(18, 2), kpisNotInFile: notInFile(false).kpisNotInFile });
+      expect(removeOthers().checked).toBeFalse();
+    });
+
+    it('asks nothing when the file has every KPI of the plan', () => {
+      chooseFor(preview(20, 0));
+      expect(page().querySelector('.others')).toBeNull();
+    });
+  });
+
+  it('keeps the dialog open with the reason when saving fails', () => {
+    targets.importCommit.and.returnValue(
+      throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Đã phát hành' } })),
+    );
+    fixture.detectChanges();
+    choose();
+    submit().click();
+    fixture.detectChanges();
+    expect(created).toEqual([]);
+    expect(page().querySelector('.body > .error')?.textContent).toContain('Đã phát hành');
   });
 });

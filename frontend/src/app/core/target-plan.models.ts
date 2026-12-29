@@ -1,7 +1,7 @@
 /** Year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan"): numbers are VND / catalogue units, null = empty. */
 
 export type PlanValueSource = 'USER' | 'SUGGESTED' | 'IMPORTED';
-export type PlanAggregation = 'SUM' | 'AVG' | 'RATIO' | 'NO_AGGREGATION';
+export type PlanAggregation = 'SUM' | 'AVG' | 'RATIO' | 'BALANCE' | 'NO_AGGREGATION';
 export type PlanDirection = 'HIGHER_BETTER' | 'LOWER_BETTER' | 'ON_TARGET';
 
 export interface PlanValue {
@@ -33,12 +33,27 @@ export interface PlanPeriod {
   locked: boolean;
 }
 
+/** What a version changes: the branch number, the share of the departments, or the share of the periods. */
+export type VersionKind = 'BRANCH' | 'DEPARTMENTS' | 'PERIODS';
+export type VersionReason = 'DOCUMENT' | 'STAFFING' | 'MARKET' | 'CORRECTION' | 'OTHER';
+
+/** The issued document behind a version; every part is optional. */
+export interface VersionDocument {
+  number: string | null;
+  /** `yyyy-MM-dd`. */
+  date: string | null;
+  fileName: string | null;
+  /** Bytes. */
+  fileSize: number | null;
+}
+
 /** A published version of the year plan. */
 export interface PlanVersion {
   id: string;
   number: number;
   name: string;
   status: 'DRAFT' | 'PENDING_DM' | 'APPLIED' | 'SUPERSEDED';
+  reasonType: VersionReason | null;
   reason: string | null;
   appliedAt: string | null;
   appliedByName: string | null;
@@ -48,6 +63,7 @@ export interface PlanDepartmentCell {
   departmentId: string;
   eligible: boolean;
   headcount: number;
+  /** Null while the department does not have the KPI. */
   deptYearId: string | null;
   year: PlanValue;
   quarters: PlanValue[];
@@ -75,6 +91,26 @@ export interface PlanKpi {
   departments: PlanDepartmentCell[];
   months?: PlanValue[];
   progress?: PlanHistory | null;
+}
+
+/** What a DM gave an employee on top of the target; never part of the BM's number. */
+export interface PlanSecondary {
+  year: number;
+  quarters: number[];
+}
+
+/** One employee's share of a SUM KPI of a published year (`GET /target-assignments/year-plan/employees`). */
+export interface PlanEmployee {
+  kpiId: string;
+  departmentId: string;
+  employeeId: string;
+  employeeName: string;
+  /** Null for an employee with results but no target. */
+  target: number | null;
+  targetQuarters: (number | null)[];
+  targetMonths: (number | null)[];
+  actualMonths: (number | null)[];
+  secondary: PlanSecondary | null;
 }
 
 export interface PlanDepartment {
@@ -152,6 +188,36 @@ export interface YearPlanSummary {
   versions?: PlanVersion[];
 }
 
+export interface PlanCompletionGroup {
+  name: string;
+  kpiCount: number;
+  /** Mean of its KPIs with a result, each capped at 100; null when none has one. */
+  percent: number | null;
+  /** The KPI furthest from its target; null once every one is met. */
+  lowest: { code: string; name: string; percent: number } | null;
+}
+
+/** How far a published year is met (`GET /target-assignments/plan-completion`). */
+export interface PlanCompletion {
+  year: number;
+  /** 1-4, or null for the whole year. */
+  quarter: number | null;
+  /** Months of the year that have started, 0-12. */
+  startedMonths: number;
+  kpiCount: number;
+  met: number;
+  /** From 90% of the target. */
+  near: number;
+  low: number;
+  noData: number;
+  groups: PlanCompletionGroup[];
+  /**
+   * Running total in percent of the period: one item per started month; the plan has the 4 quarter ends of a year or
+   * the 3 months of a quarter (empty when it is not split that far).
+   */
+  trend: { kpiCount: number; actual: number[]; plan: number[] };
+}
+
 /** One saved version with its plan document (`payload` is a JSON object as text). */
 export interface TargetPlanDraft extends TargetPlanDraftItem {
   branchId: string;
@@ -168,6 +234,14 @@ export interface PlanSnapshot {
   kpiIds: string[];
   cells: PlanCellInput[];
   quarters: PlanQuarterInput[];
+  /** The departments of each KPI, with or without a number. */
+  departments: PlanDepartmentKpi[];
+}
+
+/** A KPI given to a department. */
+export interface PlanDepartmentKpi {
+  kpiId: string;
+  departmentId: string;
 }
 
 /** A number of a version: `applied` is the value in effect; `editable` false for a closed period. */
@@ -209,7 +283,13 @@ export interface PlanVersionDetail {
   number: number;
   name: string;
   status: PlanVersion['status'];
+  /** Null while no number differs from the plan in effect. */
+  kind: VersionKind | null;
+  /** The reasons this kind of change allows. */
+  reasons: VersionReason[];
+  reasonType: VersionReason | null;
   reason: string | null;
+  document: VersionDocument | null;
   branchId: string;
   year: number;
   branchYearId: string | null;
@@ -223,7 +303,22 @@ export interface VersionCellInput {
   departmentId: string | null;
   periodType: 'YEAR' | 'QUARTER' | 'MONTH';
   index: number;
-  value: number;
+  /** Null empties a quarter, or the year, of whoever gets the KPI with the version. */
+  value: number | null;
+}
+
+/** `PUT year-plan/versions/{id}/kpis`: a KPI of the branch (`departmentId` null) or of one department. */
+export interface VersionKpiInput {
+  kpiId: string;
+  departmentId: string | null;
+}
+
+/** `POST year-plan/versions/{id}/apply`. */
+export interface ApplyVersionInput {
+  reasonType: VersionReason;
+  reason: string;
+  documentNumber: string | null;
+  documentDate: string | null;
 }
 
 export interface VersionChange {
@@ -234,6 +329,8 @@ export interface VersionChange {
   periodCode: string;
   oldValue: number;
   newValue: number;
+  /** Nothing is in effect yet: `oldValue` is 0. */
+  isNew?: boolean;
 }
 
 export interface VersionEmployeeImpact {

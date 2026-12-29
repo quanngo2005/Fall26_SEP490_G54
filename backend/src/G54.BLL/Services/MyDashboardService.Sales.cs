@@ -246,7 +246,7 @@ public sealed partial class MyDashboardService
                 && periodIds.Contains(t.EvaluationPeriodId))
             .Include(t => t.KpiDefinition).OrderBy(t => t.Id).ToListAsync(ct);
         var superseded = loaded.Where(t => t.Status == TargetAssignmentStatus.Superseded).ToDictionary(t => t.Id);
-        var assignments = loaded.Where(t => t.Status == TargetAssignmentStatus.Active).ToLookup(t => t.EvaluationPeriodId);
+        var assignments = EmployeeTargetRows.Together(loaded.Where(t => t.Status == TargetAssignmentStatus.Active)).ToLookup(t => t.EvaluationPeriodId);
 
         var result = new Dictionary<Guid, SalesTarget[]>();
         foreach (var period in periods)

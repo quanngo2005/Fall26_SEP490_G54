@@ -8,7 +8,7 @@ Permission: `target:manage` (SYSTEM_ADMIN = All, DEPT_MANAGER = Department). All
 > `GET`/`PUT …/{deptYearId}/employee-allocation`, `GET …/{deptYearId}/employee-allocations`, `GET …/{branchYearId}/progress`,
 > `PUT …/{branchYearId}/departments`, `PUT …/{deptYearId}/quarters`, `POST …/{deptYearId}/confirm`, `GET …/tree`, and
 > `POST /target-suggestions/{year}`. The BM edits through the year plan and its versions, the DM through the employee
-> plan (re-split, transfer, period reallocation). Sections below that describe them are history.
+> plan (re-split, transfer, adjust, change requests). Sections below that describe them are history.
 
 ## Phase 1: year target import
 
@@ -19,9 +19,9 @@ columns, Q1-Q4 ratios). See `docs/design/BRANCH_YEAR_KPI_IMPORT_DESIGN.md` for t
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| `GET` | `/target-assignments/import/template?year` | none | 200, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| `GET` | `/target-assignments/import/template?branchId&year` | none | 200, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | `POST` | `/target-assignments/import/preview?branchId&year` | multipart `file` (.xlsx, max 10 MB, max 500 data rows) | 200 |
-| `POST` | `/target-assignments/import/commit?branchId&year` | multipart `file` (the same file as the preview) | 201 |
+| `POST` | `/target-assignments/import/commit?branchId&year` | multipart `file` (the same file as the preview), optional `removeKpisNotInFile` (`true` / `false`, default `false`) | 201 |
 | `GET` | `/target-assignments/setup?branchId&year` | none | 200 (phase 1 returns the step-1 state) |
 
 ### File layout (year = the query parameter)
@@ -33,6 +33,15 @@ Sheet named `KPI Năm-Quý *` (first sheet if none matches). Header row is found
 `^KPI_[A-Z0-9_]+$`; group/total/note rows are skipped. Formula cells use the file's cached value only (never
 recalculated); a needed cell with no cache is a row error (`TARGET_IMPORT_FORMULA_NOT_CALCULATED`).
 
+The downloaded template is read too: its `Chỉ tiêu` column is the one under the `Năm {year}` band of the row above. A `%`
+KPI takes 0-100; a cell shown as a percent (98%) is read as 98. A row with a code and no number is `NOT_ASSIGNED`:
+neither valid nor invalid, never written. A file with a `Mã KPI` header but no column for the year (the template of another
+year) is 400 `TARGET_IMPORT_YEAR_COLUMN_MISSING`; `IMPORT_TEMPLATE_INVALID` is for a file with no `Mã KPI` header.
+The template of a later year is refused with the same `TARGET_IMPORT_YEAR_COLUMN_MISSING`: it shows this year only as history. A year
+number written `-` needs all of Q1-Q4, else the row is an error (`TARGET_IMPORT_INVALID_VALUE`). A year with no period yet can be previewed; committing needs the period (404).
+
+A target of a KPI in `%` is 0 to 100 and one in `điểm/5` is 0 to 5, in the file and when typed (`year-plan/cells`, version cells, `employee-plan/cells`, adjustments: 400 above).
+
 ### `POST /import/preview?branchId&year`
 
 Request: multipart `file`. Response `data`:
@@ -42,9 +51,9 @@ Request: multipart `file`. Response `data`:
   "fileName": "KPI_Chi_nhanh_2026.xlsx",
   "branchId": "guid",
   "year": 2026,
-  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2 },
+  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2, "notAssigned": 0, "overwritten": 12 },
   "quarterRatios": { "q1": 0.22, "q2": 0.24, "q3": 0.25, "q4": 0.29 },
-  "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "..." } ],
+  "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "...", "hasTypedNumbers": false } ],
   "rows": [
     {
       "rowNumber": 6,
@@ -63,28 +72,50 @@ Request: multipart `file`. Response `data`:
 }
 ```
 
-`action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `INVALID`. A row with any entry in `errors` always has
+`action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `NOT_ASSIGNED`, `INVALID`. A row with any entry in `errors` always has
 `action = INVALID` and is excluded from commit (R8).
+
+`summary.overwritten` (23/12/2026) counts the KPIs whose number in the plan is replaced by a different one; `update` also counts
+the KPIs of the plan that had no number yet.
+
+`kpisNotInFile` lists the KPIs of the plan the file gives no number for: absent, or a `NOT_ASSIGNED` row. A KPI whose row has
+an error is in the file. `hasTypedNumbers` (bool, 22/12/2026) is true when removing the KPI would lose what people entered: a
+typed branch number, quarter or month, or any department number (a proposed one too). A branch number that is only proposed or
+imported gives false.
 
 ### `POST /import/commit?branchId&year`
 
-Request: multipart `file`, the same workbook the preview used. It is read and validated again against the current
+Request: multipart `file`, the same workbook the preview used, and the optional form field `removeKpisNotInFile`. The file is read and validated again against the current
 DB state, so commit writes exactly what it checked; the AuditLog entry and the Branch-Year rows are written in one
 transaction. 0 valid rows -> 422 `TARGET_IMPORT_NO_VALID_ROWS`, nothing written. Response `data`: `TargetImportResultDto`
 (`branchId`, `year`, `targets: TargetNodeDto[]`) plus `committed`, `skipped`, and `needsReview` (true when any
 DRAFT child row was marked `NEEDS_REVIEW: re-imported`, G6). 201 on success.
 
-### `GET /import/template?year[&branchId]`
+What a commit does to the numbers already in the DRAFT plan (22/12/2026):
 
-Workbook with the same layout as the sample file: ratio row 2, header row 4 with columns `Mã KPI, Tên KPI, Đơn vị,
-Chiều, Trọng số, Năm {year-1}, Năm {year}, Q1, Q2, Q3, Q4, Tổng hợp`, and a `Mã chi nhánh` cell.
+- Every valid number of the file becomes the branch number with source `IMPORTED`, also when it equals the stored one
+  (still counted `UNCHANGED`). It is then an assigned number, see "Assigned numbers" under "Year plan".
+- A KPI of `kpisNotInFile` whose branch number is `SUGGESTED` loses that number (the KPI stays, not entered). A typed or
+  imported number stays.
+- When a branch number changes or is cleared, the `SUGGESTED` department year numbers under it are cleared with their quarters and
+  months, the same way as `value: null` in `PUT /year-plan/cells`: the department keeps the KPI. Typed ones stay.
+- `removeKpisNotInFile=true` takes every KPI of `kpisNotInFile` out of the plan with everything below it, whatever its
+  source, like `remove` in `PUT /year-plan/kpis`. A KPI whose row has an error is never removed or cleared.
 
-With `branchId` the template is pre-filled from the branch's year plan: one row per KPI of the plan (code, name, unit,
-`Chiều` as `HIGHER_BETTER`/`LOWER_BETTER`/`ON_TARGET`, `Năm {year-1}` = last year's branch target, `Năm {year}` and the
-SUM quarters when already set, `Tổng hợp` as `SUM`/`AVG`/`RATIO`/`NO_AGGREGATION`), plus a trailing column
-`Trạng thái KPI` (the plan row status) and a second sheet `Phân bổ phòng ban` (header row 3: `Mã KPI, Tên KPI, Đơn vị,
-Năm {year}`, then one column per department of the branch; `-` where the department has no staff for the KPI).
-The import reader ignores both additions, so the file stays importable as is.
+### `GET /import/template?branchId&year`
+
+Workbook `Mau-nhap-chi-tieu-{year}.xlsx` with two sheets (21/12/2026; it replaces the sheet with the department numbers):
+
+- `Nhập chỉ tiêu`, the sheet that is read. Every ACTIVE KPI is listed; only `Mã KPI` and the `Chỉ tiêu` under the
+  `Năm {year}` band can be typed (filled only with the branch numbers that were imported, never with a proposed or typed one). Name, unit, formula,
+  target / actual / % reached of the two years before, the change against last year's actual and a check are formulas
+  looking the code up in the second sheet. A KPI left without a number is not given to the branch. Codes removed from
+  the list are shown beside it.
+- `Từ điển KPI`, read only: every ACTIVE, INACTIVE or ARCHIVED KPI with its formula (`kpi_definition.formula`, a text by
+  aggregation type when empty), how it is shared between departments, direction, definition and the past numbers.
+
+Money is typed in `triệu VND`. Percent KPIs are in percentage points (98 for 98%). Excel must have saved the file: the
+look-ups have no value before that (`TARGET_IMPORT_FORMULA_NOT_CALCULATED`).
 
 ### `GET /setup?branchId&year`
 
@@ -337,10 +368,11 @@ Phase 2 (branch-year, branch-quarter, dept-year `ORG`, dept-quarter `PERIOD`, al
 | Method | Path | Body | Success |
 |---|---|---|---|
 | `GET` | `/target-assignments/year-plans?branchId` | none | 200 (plan list, below) |
-| `GET` | `/target-assignments/year-plan?branchId&year` | none | 200 |
+| `GET` | `/target-assignments/year-plan?branchId&year` | none | 200; `&withKpis={guid}` (repeatable) also lists KPIs that are not in the plan, without numbers, with their history and the departments that can work on them |
 | `POST` | `/target-assignments/year-plan` | `{ "branchId", "year", "kpiIds": [guid] }` | 201 |
 | `DELETE` | `/target-assignments/year-plan?branchId&year` | none | 204; 409 `TARGET_INVALID_STATE` once any row is published or has actuals. Removes every row under the branch-year rows (any depth) and soft-deletes the saved versions in one transaction |
 | `PUT` | `/target-assignments/year-plan/kpis` | `{ "branchId", "year", "add": [guid], "remove": [guid] }` | 200 |
+| `PUT` | `/target-assignments/year-plan/departments` | `{ "branchId", "year", "add": [{ "kpiId", "departmentId" }], "remove": [{ "kpiId", "departmentId" }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/cells` | `{ "branchId", "year", "cells": [{ "kpiId", "departmentId": guid or null, "value": number or null, "source": "USER" or "SUGGESTED" or "IMPORTED" or null }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/quarters` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarters": [4 × number or null], "sources": [4 × source or null] or null }] }` | 200 |
 | `GET` | `/target-assignments/year-plan/drafts?branchId&year` | none | 200 `[{ "id", "name", "updatedAt", "updatedByName" }]` |
@@ -362,7 +394,33 @@ versions per year (409 `TARGET_INVALID_STATE`).
 ```
 
 `yearDone` counts KPIs whose branch year number is set; `quarterDone` those whose 4 branch quarters are set (an AVG /
-RATIO / NO_AGGREGATION KPI counts once its year is set). A year with only saved versions is `DRAFT` with `kpiCount 0`.
+RATIO / NO_AGGREGATION KPI counts once its year is set, and every KPI once published). A year with only saved versions is `DRAFT` with `kpiCount 0`.
+
+`GET /target-assignments/plan-completion?departmentId&year&quarter` (`target:manage`, `DepartmentAccessGuard`; 403 outside the
+caller's scope, 404 for an id that is neither a branch nor a department) says how far a published year is met. The
+same route serves the branch (BM list) and a department (DM list):
+
+```json
+{ "year": 2026, "quarter": null, "startedMonths": 12, "kpiCount": 26, "met": 14, "near": 11, "low": 0, "noData": 1,
+  "groups": [{ "name": "Kinh doanh", "kpiCount": 20, "percent": 98.3,
+               "lowest": { "code": "KPI_EBANK_ACTIVE", "name": "Kích hoạt eBanking", "percent": 95.6 } }],
+  "trend": { "kpiCount": 15, "actual": [9.9, 18.4], "plan": [22, 46, 71, 100] } }
+```
+
+- `quarter` is optional: 1-4 measures that quarter alone, without it the whole year (400 outside 1-4). A SUM KPI is
+  compared with its own quarter target (`noData` when the year is not split into quarters); any other KPI with the year
+  target, unless the quarter has its own.
+- `startedMonths` (0-12) counts the months of the year that have started, whatever the quarter: a quarter whose first
+  month has not started has no results yet.
+- Only `ACTIVE` / `CLOSED` year rows count; a draft or missing year answers 200 with `kpiCount: 0`.
+- A KPI's percent is actual / target, capped at 100. LOWER_BETTER is 100 at or under the target, else target / actual.
+  `met` is 100, `near` from 90, `low` below; `noData` has no actual, or no target it can be measured against.
+- `groups[].percent` is the mean of its KPIs with a result (null when none); `lowest` is null once every one is met.
+- `trend` averages the running total of SUM, HIGHER_BETTER KPIs: `actual` per started month of the
+  period, `plan` at the 4 quarter ends of a year (empty without quarter targets) or at the 3 month ends of a quarter
+  (empty without month targets).
+- Actuals here and in the plan `history` / `progress`: a RATIO KPI is the sum of its values over the sum of its
+  denominators, in percentage points (98, not 0.98) when its unit is `%`, like its target.
 
 The other routes except `DELETE` return the full plan (`data`) below.
 
@@ -391,13 +449,21 @@ Rules:
   `value_source = 'EMPTY'` and returned as `null`; it blocks publishing (`GET /setup` blocker).
 - `value_source` (`USER`/`SUGGESTED`/`IMPORTED`) is kept per DRAFT row so the screen can colour suggested and imported
   numbers and clear the suggested ones after a reload. Import commit sets `IMPORTED`.
+- **Assigned numbers** (22/12/2026): a branch year number with source `IMPORTED` came from the Excel file. It can be typed over
+  (it becomes `USER`), cleared, and its KPI removed like any other. The screen never suggests over it, and while the plan has
+  one it does not suggest the branch numbers that are missing.
 - D4: SUM, AVG and RATIO KPIs take a number per department; NO_AGGREGATION stays one branch value (a department cell
   for it is 400). Only SUM KPIs must have department years equal to the branch year and department quarters adding
   up to the branch quarters. AVG/RATIO department quarters are stored equal to the department year (written with
   the year). An AVG/RATIO KPI no department is staffed for keeps its branch number and does not block publishing.
 - Department cells need a department of the branch (422 `TARGET_DEPARTMENT_NOT_IN_BRANCH`) with staff for the KPI
   (headcount > 0 through evaluation profiles / work types at 01/01 of the year, 422 `TARGET_DEPARTMENT_NOT_ELIGIBLE`).
-  `value: null` deletes the department-year row and its quarters.
+  `value: null` clears the number and its quarters; the department keeps the KPI.
+- A department has a KPI when `deptYearId` is not null. `PUT /year-plan/departments` gives KPIs of the plan to departments
+  (`add`: a row with `value_source = 'EMPTY'`; a pair already given is left as it is) or takes them back (`remove`: the
+  row with everything below it). Same department checks as the cells; 404 for a KPI outside the plan, 409 once published,
+  400 for a NO_AGGREGATION KPI. Writing a number for a department gives it the KPI too. Publishing is blocked while a KPI
+  some department can work on has no department, or a department has a KPI without a number.
 - Quarters are only for SUM KPIs (400 otherwise). A department row needs its department year first (409
   `TARGET_QUARTERS_NOT_READY`). The branch quarters of a KPI split by department are recomputed as the department
   totals; a KPI with no department takes its branch quarters directly (`departmentId: null`, 400 when it has departments).
@@ -407,7 +473,30 @@ Rules:
   version, so it is not created twice) and
   422 `TARGET_IMPORT_KPI_INACTIVE` for an unknown or inactive KPI.
 - `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
-  by quarter (a team counts for its department; SUM KPIs add up; AVG and RATIO divide by their observation counts, the year from the year totals; other KPIs average). CSAT and the 1-star rate read the ratings, see `SERVICE_RATING_IMPORT_CONTRACT.md` (also for `progress`, the employee plan, the period screen and `/my-targets`).
+  by quarter (a team counts for its department; SUM KPIs add up; NO_AGGREGATION KPIs take the latest month; AVG and RATIO divide by their observation counts, the year from the year totals; other KPIs average). CSAT and the 1-star rate read the ratings, see `SERVICE_RATING_IMPORT_CONTRACT.md` (also for `progress`, the employee plan, the period screen and `/my-targets`).
+
+### A `BALANCE` KPI (outstanding loans, 28/12/2026)
+
+A balance is shared out like a SUM KPI, so everything said about SUM KPIs here and below also holds for it: departments add
+up to the branch, employees to the department, and every quarter has a number of its own. Only the way over time differs:
+
+- The year is the balance at its end, so it is the number of quarter 4; a quarter is the balance of its last month. Quarters
+  and months are never added up. Quarters 1-3 and the first two months are free.
+- `PUT .../cells`: a new year number fills quarter 4 as long as that quarter is empty or still equal to the old year.
+  Another number typed in quarter 4 stays; the KPI is then not done and the plan cannot be published (422) until both are
+  the same. The employee plan works the same way.
+- `PUT .../months`: the last month must equal the quarter (400).
+- Publishing writes the months a quarter does not have yet on a straight line from the quarter before (for quarter 1: the last
+  balance of the year before, flat when there is none).
+- `history` and `progress` read the confirmed balance (`kpi_balance_snapshot`) of the last day of each month, in the running
+  month the one of yesterday; a quarter and the year have the last one read.
+- A version (`PUT .../cells`) sets a quarter and moves its open months along; quarter 4 or month 12 also sets the year, and a
+  new year sets quarter 4. The other quarters stay.
+- `POST /employee-plan/changes` with `MONTH`: what moves between employees stays where it went, so the later months, their
+  quarters and the year take the same difference. With `SECONDARY` the quarters after it get as much too.
+- Transfer: someone who leaves hands over the whole balance, also that of the running month (it is the one at the end of the
+  month). Each month moves by its own number; the last month of a quarter also moves the quarter, December the year.
+- A month without a row is on the straight line between the quarters around it.
 
 ## Year plan: months, progress and versions (BM, 13/12/2026)
 
@@ -431,7 +520,7 @@ Extends "Year plan" above. Periods go **YEAR -> QUARTER -> MONTH** (the HALF_YEA
   "periods": [{ "id": "guid", "code": "2026-12", "type": "YEAR | QUARTER | MONTH", "index": 12,
                 "startDate": "2026-12-01", "endDate": "2026-12-31", "status": "OPEN | IN_REVIEW | LOCKED | CLOSED",
                 "state": "ENDED | CURRENT | UPCOMING", "locked": false }],
-  "versions": [{ "id": "guid", "number": 1, "name": "Ban hành 2026", "status": "APPLIED", "reason": null,
+  "versions": [{ "id": "guid", "number": 1, "name": "Ban hành 2026", "status": "APPLIED", "reasonType": null, "reason": null,
                  "appliedAt": "2026-01-05T02:00:00Z", "appliedByName": "…" }],
   "kpis": [{ "…": "as before",
     "months": ["12 × { value, source }"],
@@ -450,6 +539,24 @@ Extends "Year plan" above. Periods go **YEAR -> QUARTER -> MONTH** (the HALF_YEA
 - `versions`: the published versions of the year, newest first (empty while the plan is a draft).
 
 `GET /target-assignments/year-plans` items add `"versions": [ … same version items … ]`.
+
+**Year plan: employees** (`GET /target-assignments/year-plan/employees?branchId&year`, same permission and branch access as
+the plan; 404 for an unknown branch, 403 for another one). The people behind a published year, for the BM's progress view:
+
+```json
+{ "year": 2026,
+  "rows": [{ "kpiId": "guid", "departmentId": "guid", "employeeId": "guid", "employeeName": "…",
+             "target": 5120000000, "targetQuarters": ["4 × number or null"], "targetMonths": ["12 × number or null"],
+             "actualMonths": ["12 × number or null"], "secondary": { "year": 40, "quarters": ["4 × number"] } }] }
+```
+
+- One row per employee and KPI; SUM KPIs with an `ACTIVE` branch year only (averages and ratios cannot be shared out).
+  `rows` is empty for a draft plan or a year without a period.
+- `target…`: the employee's own sent (`ACTIVE`, `PRIMARY`) numbers; `target` is null for an employee with actuals and no
+  target. Rows under a team count for the team's department.
+- `actualMonths`: VALID actuals recorded for the employee, by month, null when there is none.
+- `secondary`: what the DM gave on top and already sent (`target_kind = SECONDARY`), null without one. There is one actual per
+  employee and KPI: it fills the target first, only what is over it counts for the secondary target.
 
 **Publish** (`POST /{branchYearId}/publish`) now also, in the same transaction:
 1. creates the missing MONTH periods of the year (`{year}-01` … `{year}-12`, `OPEN`, under their quarter);
@@ -475,10 +582,14 @@ version in effect; nothing is written there until the version is applied. Permis
 |---|---|---|---|
 | `POST` | `/target-assignments/year-plan/versions` | `{ "branchId", "year", "name" }` | 201 (version) |
 | `GET` | `/target-assignments/year-plan/versions/{id}` | none | 200 (version) |
-| `PUT` | `/target-assignments/year-plan/versions/{id}/cells` | `{ "cells": [{ "kpiId", "departmentId": guid or null, "periodType": "YEAR \| QUARTER \| MONTH", "index": 1-12, "value": number }] }` | 200 (version) |
+| `PUT` | `/target-assignments/year-plan/versions/{id}/cells` | `{ "cells": [{ "kpiId", "departmentId": guid or null, "periodType": "YEAR \| QUARTER \| MONTH", "index": 1-12, "value": number or null }] }` | 200 (version) |
+| `PUT` | `/target-assignments/year-plan/versions/{id}/kpis` | `{ "add": [{ "kpiId", "departmentId": guid or null }], "remove": [same] }` | 200 (version), see "Add a KPI or a department" |
 | `DELETE` | `/target-assignments/year-plan/versions/{id}` | none | 204: deletes a DRAFT, or cancels a `PENDING_DM` version (nothing of it was written; the confirmed splits go with it and the waiting departments' managers are notified); 409 `TARGET_INVALID_STATE` otherwise |
 | `GET` | `/target-assignments/year-plan/versions/{id}/impact` | none | 200 (impact) |
-| `POST` | `/target-assignments/year-plan/versions/{id}/apply` | `{ "reason" }` | 200 (version) |
+| `PUT` | `/target-assignments/year-plan/versions/{id}/document` | multipart `file` | 200 (version): the file of the issued document of a DRAFT, in place of the one it had (409 otherwise) |
+| `DELETE` | `/target-assignments/year-plan/versions/{id}/document` | none | 200 (version): takes the file off a DRAFT |
+| `GET` | `/target-assignments/year-plan/versions/{id}/document` | none | 200 (the file, inline for a PDF or an image); 403 for a department the version was not sent to; 404 without a file |
+| `POST` | `/target-assignments/year-plan/versions/{id}/apply` | `{ "reasonType", "reason", "documentNumber": "… or null", "documentDate": "yyyy-MM-dd or null" }` | 200 (version) |
 
 `POST` needs the year plan published (`ACTIVE`) and no other `DRAFT` / `PENDING_DM` version of the year (409
 `TARGET_INVALID_STATE`); `name` is required, at most 120 characters (400). It copies the branch and department targets in
@@ -490,7 +601,10 @@ Version (`data`):
 ```json
 {
   "id": "guid", "number": 2, "name": "Giảm T12", "status": "DRAFT | PENDING_DM | APPLIED | SUPERSEDED",
-  "reason": null, "branchId": "guid", "year": 2026,
+  "kind": "BRANCH | DEPARTMENTS | PERIODS or null", "reasons": ["DOCUMENT", "CORRECTION"],
+  "reasonType": null, "reason": null,
+  "document": { "number": "1287/QĐ", "date": "2026-11-18", "fileName": "QD-1287.pdf", "fileSize": 253952 },
+  "branchId": "guid", "year": 2026,
   "periods": ["as in the year plan"],
   "kpis": [{
     "kpiId": "guid", "code": "KPI_ACC_OPEN", "name": "…", "unit": "TK", "aggregationType": "SUM",
@@ -503,6 +617,13 @@ Version (`data`):
 }
 ```
 
+- `kind` says what the numbers change against the plan in effect (null without a change), `reasons` which `reasonType` it
+  allows (since 26/12/2026):
+  - `BRANCH`: the year of the branch for a SUM KPI, or any branch level of another KPI. `DOCUMENT` or `CORRECTION`.
+  - `DEPARTMENTS`: numbers move between departments, the branch keeps its own. `STAFFING`, `MARKET`, `CORRECTION`, `OTHER`.
+  - `PERIODS`: numbers move between periods of the year. Same reasons as `DEPARTMENTS`.
+- `document` is optional in every part and null when nothing was given. The file follows the evidence rules (PDF, Office,
+  PNG, JPG, 25 MB, checked by content) and is deleted with the version.
 - `applied` is the value in effect; `editable` is false for a period that is `LOCKED`/`CLOSED` or has ended.
 - `branchYearId` (a branch-year row of the plan) is there for `POST /{branchYearId}/departments/{departmentId}/remind`.
 - `PUT .../cells` (DRAFT only, else 409 `TARGET_INVALID_STATE`) recalculates totals so they always equal the locked
@@ -513,14 +634,42 @@ Version (`data`):
     period (409 `PERIOD_LOCKED`) or a negative value (400) is refused.
   - The branch of a SUM KPI split by department is the department total (400 when edited directly).
   - AVG / RATIO / NO_AGGREGATION: the value is set on the period and its open sub-periods.
+  - Not `editable` and refused (400): a SUM of 0 whose quarters are stored as trees of their own (the 2027 sample).
 - `impact` lists every changed line (`departments`: KPI, department or branch, period, old, new) and, for departments
   whose employees already hold targets, an estimate per employee (`employees`: old, new split in proportion,
-  actual so far, % old / new, `belowActual` when the new target is under what was already achieved).
-- `apply` needs a `reason` (400). When a changed department already split its targets to employees, the version
-  becomes `PENDING_DM`: nothing is written yet, the department managers get a `TARGET_REVISED` notification and the
-  version takes effect once every one of them confirms (DM side, next increment). Otherwise it is written at once:
-  the changed `ACTIVE` branch and department rows get the new values in place (`ChangeReason`, an `ADJUST`
-  change-log entry each), the version becomes `APPLIED` and the previous one `SUPERSEDED`.
+  actual so far, % old / new, `belowActual` when the new target is under what was already achieved; who keeps the same
+  number after rounding is left out).
+  An average or ratio is estimated the way it is suggested to the manager (see "re-split a BM version").
+- An impact or revision line with `isNew: true` has nothing in effect (`oldValue` is 0): the KPI, the department or the
+  quarter comes with the version.
+- `apply` needs a `reasonType` allowed for the `kind` and a `reason` (400); `documentNumber` has 50 characters at most and
+  `documentDate` is not after today (400). The version becomes `PENDING_DM`: nothing is written yet, the managers of
+  **every** changed department get a `TARGET_REVISED` notification and the version takes effect once each of them
+  confirms, also a department that only has a new month, a new average / ratio, or no employee targets yet (since
+  26/12/2026). Only a change of numbers no department holds is written at once: the changed `ACTIVE` branch rows get
+  the new values in place (`ChangeReason`, an `ADJUST` change-log entry each), the version becomes `APPLIED` and the
+  previous one `SUPERSEDED`.
+
+### Add a KPI or a department (BM, 28/12/2026)
+
+`PUT .../versions/{id}/kpis` changes who has which KPI in a DRAFT (409 `TARGET_INVALID_STATE` otherwise). What it gives is
+a primary target; the plan in effect stays as it is until the version is applied.
+
+- `add` with `departmentId: null` gives an active KPI to the branch, with a department gives it to that department (and to
+  the branch when it does not have it). 422 `TARGET_IMPORT_KPI_INACTIVE`, `TARGET_DEPARTMENT_NOT_IN_BRANCH`,
+  `TARGET_DEPARTMENT_NOT_ELIGIBLE` (nobody there works on the KPI); 400 for a KPI that is not shared out by department or
+  has a target of 0 all year.
+- `remove` takes out what the version gave (`departmentId: null`: the KPI with all its departments). A KPI or department
+  that is in effect cannot be taken out during the year (409 `TARGET_INVALID_STATE`).
+- In the version such a row has `applied: null` everywhere and `value: null` until a number is given. `PUT .../cells`
+  accepts `value: null` for its year or quarters, to empty them.
+- SUM / BALANCE: it may start in any open quarter. Quarters before the first one stay empty, from the first one on every
+  quarter needs a number, and the year is what they make. Months are shared out by the server. `apply` answers 400 with the
+  department and the quarter that is missing.
+- The branch of a shared KPI is the sum of its departments, so the version is of the kind `BRANCH` (`DOCUMENT` or
+  `CORRECTION`).
+- The manager's revision lists it with `isNew: true` and the employees who work on the KPI, `current` 0, `suggested` shared
+  out evenly. Nobody is listed for a department that has not given targets to its employees yet.
 
 ## Phase 3: Tier 3 employee allocation (department -> employee)
 
@@ -664,7 +813,7 @@ or a saved version, newest first:
   rows as `DRAFT`), `DRAFT` when any employee row or saved version exists, else `NONE`.
 - `yearDone` counts KPIs whose eligible employees all have a year number and (SUM) add up to the department year;
   `quarterDone` those whose employees also have 4 quarters matching their year (SUM: adding up to it; others: equal
-  to it), the rule `publish-employees` checks. Employee quarters adding up to the department quarters is shown as a
+  to it, or any level once sent: it may have changed from a later quarter), the rule `publish-employees` checks. Employee quarters adding up to the department quarters is shown as a
   warning only.
 - `departmentChanged`: some KPI's department-year row was re-versioned by the BM (mid-term adjustment) and its SUM
   employee total no longer equals it.
@@ -699,7 +848,8 @@ or a saved version, newest first:
 Writes (`cells`, `quarters`, `DELETE`):
 - The department-year row must be `ACTIVE` (409 `TARGET_TIER_NOT_PUBLISHED`), the year period `OPEN` (409
   `TARGET_PERIOD_NOT_OPEN`), and the KPI must have no `ACTIVE` employee row (409 `TARGET_INVALID_STATE`: after
-  publishing, change numbers through `PUT /{deptYearId}/employee-allocation/adjust` with a reason). Unknown KPI for the
+  publishing, change numbers through `PUT /{deptYearId}/employee-allocation/adjust` with a reason; a KPI nobody had when the
+  year was sent is given for the first time the same way, to any eligible employees). Unknown KPI for the
   department/year → 404. Employee not eligible → 422 `TARGET_EMPLOYEE_NOT_ELIGIBLE`. Negative value → 400.
 - `cells`: `value: null` deletes the employee-year row and its quarters. AVG/RATIO quarters are stored equal to the year.
   No sum check: totals may differ from the department number.
@@ -726,34 +876,44 @@ children of the parent's kind, and the model's query filter returns primary rows
   `PERIOD_LOCKED`). Without quarters the year is split over the open quarters like the employee's primary quarters
   (evenly when none), in steps of the KPI unit, largest remainder. A primary target is not required. `year: null` or
   `0` removes it. No cap on the total.
-- `GET /employee-plan` cells add `"secondary": { "year", "quarters": [4] } or null`.
+- `GET /employee-plan` cells add `"secondary": { "year", "quarters": [4] } or null`, and `"responsible"`: false for someone
+  who left or no longer works on the KPI and still holds a sent number, which stays as it is. A draft of such a person is not
+  listed, and `publish-employees` drops it.
 - `PUT .../cells` and `.../quarters` keep any draft total (numbers can be moved between employees one cell at a time);
   `publish-employees` blocks a SUM KPI whose primary total is not the department number, and an excess is reported as
   "chuyển sang chỉ tiêu phụ".
+- An average / ratio KPI with an employee whose level is easier than the department's (lower for `HIGHER_BETTER`, higher
+  for `LOWER_BETTER`) blocks `publish-employees` (422): the year is sent at the department's level, then the DM asks the
+  BM through "adjust targets". `yearDone` of the KPI is false until then.
 - `publish-employees` also publishes the DRAFT secondary rows (422 when their quarters do not add up to their year);
   `DELETE /employee-plan` removes them.
 
 ### Employee plan: re-split a BM version (DM, 13/12/2026)
 
-When the BM applies a version that changes a quarter of a SUM KPI that a department already split to employees (an
-ACTIVE ORG row under that KPI's department-year), the version is `PENDING_DM` and one
-`target_plan_version_department` row per such department is `WAITING` (migration
-`AddTargetPlanVersionDepartment`). Nothing changes in `target_assignment` until **every** one of them confirmed: the
-department rows must keep adding up to the branch. Average / ratio KPIs keep the employees' levels.
+When the BM applies a version, it is `PENDING_DM` and one `target_plan_version_department` row per changed department is
+`WAITING`. Nothing changes in `target_assignment` until **every** one of them confirmed: the department rows must keep
+adding up to the branch.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
 | `GET` | `/target-assignments/employee-plan/revision` | `?departmentId=&year=` | 200, `data` null when no version waits for the department |
 | `PUT` | `/target-assignments/employee-plan/revision` | `{ "departmentId", "versionId", "rows": [{ "kpiId", "employeeId", "values": [n per changed quarter] }] }` | 200 (revision) |
 
-- Revision: `versionId`, `number`, `name`, `reason`, `status` (`WAITING` / `CONFIRMED`, `APPLIED` after the last
+- Revision: `versionId`, `number`, `name`, `reasonType`, `reason`, `document` (as in the version), `status` (`WAITING` / `CONFIRMED`, `APPLIED` after the last
   confirmation), `confirmedAt`, `departmentCount`, `confirmedCount`, `changes` (the department's changed numbers, every
-  KPI and period, each with the KPI `unit`), `kpis`: SUM KPIs with changed quarters, each with `quarters` (`periodId`, `code`, `index`,
-  `oldValue`, `newValue`) and `employees` (ACTIVE year rows at any depth under teams; a KPI nobody holds is not
-  listed and its department number is written as it is: `current`, `achieved` (VALID actuals), `suggested` (new
-  number split in proportion to the targets in effect, KPI unit step, largest remainder), `confirmed` or null), every
-  list in the order of `quarters`.
-- Confirm: every employee of every listed KPI, one value >= 0 per changed quarter, adding up to the new number (400);
+  KPI and period, each with the KPI `unit`, `kpiName`, `groupName` and `isNew`), `kpis`: the KPIs with changed quarters, each with `groupName`, `isNew`, `aggregationType`,
+  `direction`, `oldYear` and `newYear` of the department, `quarters` (`periodId`, `code`, `index`, `oldValue`, `newValue`)
+  and `employees` (ACTIVE year rows at any depth under teams; a KPI nobody holds is not listed and its department number is
+  written as it is: `year` and `newYear` (the year an average / ratio gets with the version; for a SUM or BALANCE KPI it
+  follows from the values given, so `newYear` = `year`), `current`,
+  `achieved` (VALID actuals, added up or averaged; null for an average / ratio without one), `suggested`, `confirmed` or
+  null), every list in the order of `quarters`.
+- `suggested`: for a SUM KPI the new number split in proportion to the targets in effect (KPI unit step, largest
+  remainder). For an average / ratio an employee follows the department's level, unless they already have to reach more
+  (and that is still not easier than the department) or were let off with less by the BM.
+- Confirm: every employee of every listed KPI, one value >= 0 per changed quarter (400). The values of a SUM KPI add up to
+  the new number; those of an average / ratio are not easier than the department's new level, except for an employee who
+  keeps the easier one approved before;
   a new number below the employee's ended or locked months of the quarter 400 (the suggestion keeps them and shares
   only the open part); unknown KPI / employee, duplicates or missing `rows` / `values` 400; not waiting 409; a changed period of the version
   that ended or was locked while waiting 409 `PERIOD_LOCKED` (nothing is written; the BM cancels the version with
@@ -761,54 +921,146 @@ department rows must keep adding up to the branch. Average / ratio KPIs keep the
   another department or version 404. Confirming again replaces the split while the version waits. Confirmations of a
   version run one at a time (row lock on the version), so the last one always sees the others.
 - The last confirmation writes, in one transaction, the branch and department numbers, the employees' changed quarters
-  and their years (sum of quarters; a quarter split into months moves the difference over its open months in
+  and their years (sum of quarters, quarter 4 of a BALANCE; a quarter split into months moves the difference over its open months in
   proportion to their numbers), team rows added up again (a missing team or employee quarter row is added on the
   next free version), with change log; the version becomes `APPLIED`, the previous one `SUPERSEDED`;
-  changed employees go to `RECONFIRM` and are notified. A department whose employees changed since it confirmed goes
-  back to `WAITING` (its manager is told) and the version keeps waiting.
-- `GET /employee-plans` summaries add `revision`: `{ versionId, number, name, reason, status }` or null.
+  changed employees go to `RECONFIRM` and are notified. Every confirmation also notifies the managers of the branch. For an
+  average / ratio the open months take the quarter's level and the year follows the department's year. A department
+  whose employees, or their targets in a changed quarter, changed since it confirmed goes back to `WAITING` (its manager
+  is told) and the version keeps waiting.
+- `GET /employee-plans` summaries add `revision`: `{ versionId, number, name, reasonType, reason, status }` or null.
 - Version detail `departments[].status`: `WAITING_DM` / `CONFIRMED` from these rows.
 
-### Employee plan: transfer targets (DM, sent years, 14/12/2026)
+### Employee plan: transfer targets (DM, sent years, 14/12/2026, reasons 25/12/2026)
 
-The DM moves one employee's targets to one or more colleagues, month by month from `fromMonth`: ended or locked months
-stay; in the running month the employee keeps what was achieved (never more than the target) and the rest moves; later
-months move whole. For every KPI and month the receivers' parts must add up to what moves, so the department totals
-never change and no BM approval is needed. Only SUM KPIs move (average / ratio are listed, not moved). Secondary targets
-(by quarter, from the quarter of `fromMonth`) move along (`MOVE`) or are dropped (`DROP`). Permission `target:manage`
-(Dept), `DepartmentAccessGuard`.
+The DM moves one employee's targets to one or more colleagues, month by month from `fromMonth`; ended or locked months
+stay. The reason decides what the running month keeps:
+
+| `reasonType` | Who | Running month | Later months | KPIs |
+|---|---|---|---|---|
+| `LEAVING` | HR status `PENDING_RESIGNATION`, `TERMINATED` or `INACTIVE` | keeps what was achieved (never more than the target), the rest moves; a BALANCE moves whole | move whole | every SUM and BALANCE KPI a colleague can take (400 otherwise) |
+| `DEPARTMENT_CHANGE` | an ACTIVE employee HR moves to another department within the year, also after that day | not touched while it is worked here; from the day of the change on, moves whole | the months from the day of the change move whole | like `LEAVING` |
+| `REASSIGN` | everyone else (and `PENDING_RESIGNATION`) | not touched | what the DM types, 0 to the target | the ones picked |
+
+For every KPI and month the receivers' parts must add up to what moves, so what they receive stays a **primary** target,
+the department totals never change and no BM approval is needed: the managers of the branch are notified. Only SUM and
+BALANCE KPIs move (average / ratio are listed, not moved). Whoever gives a KPI away does not keep a secondary target of it: the DM
+picks `MOVE` (to the receivers) or `DROP`, by quarter from the quarter of `fromMonth`; a quarter that has started keeps
+what it already brought over the primary target. Permission `target:manage` (Dept), `DepartmentAccessGuard`.
+
+**Department change (26/12/2026).** HR is never held up by targets: the change is scheduled for the first day of the next
+month (`EMPLOYEE_CONTRACT.md`), both managers are notified, and the old one hands over the months from that day on, before
+or after it. A department's people are those who work in it on some day of what is left of the plan year
+(`employee_department_history`), so the old department keeps the person until that day, the new one can give targets as
+soon as the change is scheduled (from `joinedMonth`), and next year's plan lists everyone where they will work. The person
+then has a target of the same KPI under both departments; their own target is the two together everywhere (my targets,
+dashboards, evaluation, scores), and of an average or ratio, which is not handed over, the level given last: the new
+department gives its own under "adjust targets", and until then the old one stays. Results stay with the department they worked in that day, also in the branch's plan.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
-| `GET` | `/target-assignments/employee-plan/transfer` | `?departmentId=&year=&fromEmployeeId=&fromMonth=` (both optional) | 200 (transfer) |
-| `PUT` | `/target-assignments/employee-plan/transfer` | `{ "departmentId", "year", "fromEmployeeId", "fromMonth", "reason", "secondaryMode": "MOVE" \| "DROP" \| null, "kpis": [{ "kpiId", "moves": [n per month, as previewed], "receivers": [{ "employeeId", "values": [n per month] }], "secondary": [{ "employeeId", "values": [n per quarter] }] }] }` | 200 (transfer after the move) |
+| `GET` | `/target-assignments/employee-plan/transfer` | `?departmentId=&year=&fromEmployeeId=&fromMonth=&reasonType=` (last three optional) | 200 (transfer) |
+| `PUT` | `/target-assignments/employee-plan/transfer` | `{ "departmentId", "year", "fromEmployeeId", "fromMonth", "reasonType", "reason", "secondaryMode": "MOVE" \| "DROP" \| null, "kpis": [{ "kpiId", "moves": [n per month], "receivers": [{ "employeeId", "values": [n per month] }], "secondary": [{ "employeeId", "values": [n per quarter] }] }] }` | 200 (transfer after the move) |
+| `GET` | `/target-assignments/employee-plan/transfers` | `?departmentId=&year=` | 200 (saved transfers, latest first, at most 100) |
 
-- Transfer: `departmentId`, `year`, `fromMonth` (default: the first open month), `employees` (`id`, `code`, `name`, `active`: who
-  holds targets, including someone who has already left (`active` false), who can only be the leaver), `fromEmployeeId`, `openMonths` / `months` (`index` 1-12, `code` `M12`, `state` `CURRENT` /
-  `UPCOMING`; `months` are the open ones from `fromMonth`), `quarters` (`index`, `code`), `kpis` (empty without
-  `fromEmployeeId`): `kpiId`, `code`, `name`, `unit`, `additive`, `current`, `achieved`, `keeps`, `transfer` (per month),
-  `receivers` (`employeeId`, `current` per month: ACTIVE colleagues responsible for the KPI with a sent year), `secondary` (the
-  employee's per quarter, null when none) and `secondaryReceivers` (their secondary per quarter).
-- Save: reason required (<= 500), at least one KPI, no duplicate KPI or receiver, `secondaryMode` MOVE / DROP / null
-  (400); unknown KPI, or a leaver holding no target of the department, 404; `moves` given and no longer what moves
-  (achieved or targets changed since the preview) 409 `TARGET_INVALID_STATE`; year not sent 409 `TARGET_INVALID_STATE`; `fromMonth` ended or locked 409
-  `PERIOD_LOCKED`; a non-SUM KPI, a receiver not responsible for the KPI, a value < 0, a missing value or a month (or
-  secondary quarter) not adding up to what moves 400. Writes the month rows (a quarter without months gets them, split
-  evenly) and their quarters, years and team rows in one transaction, with change log (basis `TRANSFER`, period `M1`..
-  `M12`, `Qn*` for secondary), audit; changed employees go to `RECONFIRM` and are notified after the commit. A secondary year left at 0
-  is removed; a receiver without one gets an ACTIVE secondary year with 4 quarters.
+- Transfer: `departmentId`, `year`, `fromMonth` (the first month from the one asked for that can move), `employees`
+  (`id`, `code`, `name`, `active` false for someone who has left or is about to, `holds` when they hold targets of the
+  year: only those hand over, `joinedMonth` 1-12 when hired or come from another department within the year, `reasons`
+  HR's record allows, the usual one first, `movesTo` / `movesOn` the department they go to and the day, or null),
+  `fromEmployeeId`, `reasonType` (the one asked for when the employee allows it, else their first), `openMonths` /
+  `months` (`index` 1-12, `code` `M12`, `state` `CURRENT` / `UPCOMING`; the ones that can move for this reason, `months`
+  from `fromMonth`; empty when none is left), `quarters` (`index`, `code`), `kpis` (empty without `fromEmployeeId`):
+  `kpiId`, `code`, `name`, `unit`, `groupName`, `aggregationType`, `direction`, `current`, `achieved`, `keeps`, `transfer` (per month;
+  `REASSIGN` keeps all until the DM types), `receivers` (`employeeId`, `current` per month: ACTIVE colleagues responsible
+  for the KPI with a sent year, or without any number of the KPI yet, such as someone new), `secondary` (the employee's
+  per quarter, null when none), `secondaryMoves` (what leaves it), `secondaryReceivers` (theirs per quarter) and `people`
+  (everyone with the KPI in the department and the receivers, with the numbers of "adjust targets" below).
+- Save: `reasonType` and `reason` (<= 500) required, at least one KPI, no duplicate KPI or receiver, `secondaryMode`
+  MOVE / DROP, null only when no secondary target leaves (400); unknown KPI, or a leaver holding no target of the
+  department, 404; a reason HR's record does not allow 409 `TARGET_INVALID_STATE`; `moves` required for `REASSIGN` (400) and
+  not over the target, for the others what the DM saw: no longer what moves (achieved or targets changed since) 409
+  `TARGET_INVALID_STATE`; year not sent 409 `TARGET_INVALID_STATE`; `fromMonth` ended, locked, running for `REASSIGN` or before the day of a
+  `DEPARTMENT_CHANGE` 409 `PERIOD_LOCKED`; an average / ratio KPI, a receiver not responsible for the KPI, a value < 0, a missing value, a number for
+  someone new before `joinedMonth`, or a month (or secondary quarter) not adding up to what moves 400. Writes the month
+  rows (a quarter without months gets them, split evenly) and their quarters, years and team rows in one transaction, with
+  change log (basis `TRANSFER`, period `M1`..`M12`, `Qn*` for secondary), audit; changed employees go to `RECONFIRM` and are
+  notified after the commit. A receiver without the KPI gets an ACTIVE year, the quarters from the first month that moves
+  and their months (earlier quarters stay without a target), and a `PENDING` acknowledgement when they had none. A secondary
+  year left at 0 is removed; a receiver without one gets an ACTIVE secondary year with 4 quarters.
+- History entry: `at`, `by` (name), `fromEmployeeId`, `reasonType` (null before 25/12/2026), `reason`, `cells`: `kpiCode`,
+  `kpiName`, `unit`, `employeeId`, `employeeCode`, `employeeName`, `period`, `from`, `to`.
 
-### Period detail and mid-year reallocation (DM, sent years)
+### Employee plan: adjust targets (DM, sent years, 25/12/2026)
 
-Once a year is sent (employee rows `ACTIVE`), the DM drills into it from the year list: year → quarter → month. Every
-period can be viewed; only a period that has not ended can be changed, and a change only moves numbers between the
-department's employees: the department total of the period stays the same and ended periods are never touched.
-Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelope.
+Replaces `PUT /target-assignments/employee-plan/period`. The department's own numbers never change; what the DM may
+decide takes effect at once and the managers of the branch are told, the rest becomes a request the BM answers:
+
+| `kind` | `period` | What changes | Who decides |
+|---|---|---|---|
+| `MONTH` | `M1`..`M12`, open | a SUM or `BALANCE` KPI's numbers move between employees within the month; the total stays (a balance stays moved to the end of the year) | DM for a month that has not started, **BM** for the running month |
+| `RATIO` | the first open quarter | an employee's level of an average / ratio KPI, from that quarter on (year, open quarters and months), also the first one of someone who joined during the year; a `BALANCE` KPI is refused, it changes by `MONTH` | **BM** when it gets easier and is easier than the department's level, or is given that way to someone new, else DM |
+| `SECONDARY` | `Q1`..`Q4`, open | more secondary target of a SUM KPI (only added, never less) | **BM** (before the year is sent the DM gives it alone, `PUT …/secondary`) |
+
+| Method | Path | Body / query | Success |
+|---|---|---|---|
+| `GET` | `/target-assignments/employee-plan/adjustment` | `?departmentId=&year=` | 200 (adjustment) |
+| `POST` | `/target-assignments/employee-plan/changes` | `{ "departmentId", "year", "kind", "period", "reasonType", "reason", "cells": [{ "kpiId", "employeeId", "from", "to" }] }` | 200 `{ "applied": [codes], "requested": [codes] }` |
+| `GET` | `/target-assignments/employee-plan/requests` | `?departmentId=` | 200 (requests of every year, latest first, at most 300) |
+| `DELETE` | `/target-assignments/employee-plan/requests/{id}` | none | 204 (withdrawn) |
+
+- Adjustment: `months` (12) and `quarters` (4): `index`, `code`, `state` (`ENDED` / `CURRENT` / `UPCOMING`), `open`;
+  `employees`: `id`, `code`, `name`, `active`, `joinedMonth`; `kpis`: `kpiId`, `code`, `name`, `unit`, `groupName`, `aggregationType`,
+  `direction`, the department's `year` and `quarters`, `waiting` (periods with an unanswered request) and `people`:
+  `employeeId`, `year`, `quarters` 4, `months` 12 (targets, null without one), `actuals` 12 and `quarterActuals` 4 (null
+  until the period starts), `yearActual` (the year so far), `secondary` 4; for a `BALANCE` the last balance read in the period. People are those who hold the KPI and those who can take it.
+- `reasonType`: `MONTH` `REASSIGN` / `CUSTOMERS` / `CORRECTION` / `OTHER`; `RATIO` `HANDOVER` / `REASSIGN` / `CORRECTION` /
+  `OTHER`; `SECONDARY` `NEW_CUSTOMERS` / `NEW_STAFF` / `AHEAD` / `OTHER`. `reason` (<= 500) is required.
+- One request per KPI. 400: wrong kind, period or reason, no cell or no changed one, a duplicate, a value < 0 (or over
+  100 for a KPI in percent), a KPI of the other sort, less secondary target, a number before `joinedMonth`. 404 unknown
+  KPI. 409 `PERIOD_LOCKED` when the period ended or is locked; 409 `TARGET_INVALID_STATE` when the year is not sent,
+  `from` is no longer the number in effect, the KPI already has a pending request for the period, or someone who has left
+  or is about to would take more. 422 `TARGET_EMPLOYEE_ALLOCATION_SUM_MISMATCH` when a month does not keep its total, 422
+  `TARGET_EMPLOYEE_NOT_ELIGIBLE` for an employee not responsible for the KPI.
+- What takes effect is written in place on the `ACTIVE` month row (missing months are created, split evenly) and added to
+  the employee's quarter and year and the team's year, quarter and month, so `trg_validate_target_children_sum` holds;
+  someone without the KPI gets its rows as in a transfer; of an average / ratio only from the month they joined (`from` is 0).
+  Change log `ADJUST` (basis `REALLOCATE`, period `M1`..`M12`, `YEAR` for a ratio, `Qn` for the first level of someone who
+  had none, `Qn*` for secondary), audit; changed employees go to `RECONFIRM` and are notified.
+
+### Change requests (BM, 25/12/2026)
+
+Table `target_change_request` with one `target_change_request_line` per employee who held the KPI when it was sent
+(migration `AddTargetChangeRequests`); nothing changes in `target_assignment` until the BM approves. A unique index allows
+one `PENDING` request per department, KPI and period. A pending request whose period ended or was locked is `EXPIRED`
+(worked out when read, not stored). Permission `target:manage`; the service only lets someone who manages the **branch**
+read or answer them (403 for a DM), and never the one who sent it (403).
+
+| Method | Path | Body / query | Success |
+|---|---|---|---|
+| `GET` | `/target-assignments/change-requests` | `?branchId=` | 200 (requests, latest first, at most 300) |
+| `GET` | `/target-assignments/change-requests/{id}` | none | 200 `{ "request", "adjustment" }` (the adjustment above with this KPI only) |
+| `POST` | `/target-assignments/change-requests/{id}/approve` | `{ "note": text or null }` | 200 (request) |
+| `POST` | `/target-assignments/change-requests/{id}/reject` | `{ "note": text }` | 200 (request) |
+
+- Request: `id`, `departmentId`, `departmentName`, `year`, `kind`, `period`, `kpiId`, `kpiCode`, `kpiName`, `unit`,
+  `direction`, `status` (`PENDING` / `APPROVED` / `REJECTED` / `WITHDRAWN` / `EXPIRED`), `reasonType`, `reason`,
+  `requestedBy`, `requestedAt`, `decidedBy`, `decidedAt`, `decisionNote`, `lines` (`employeeId`, `employeeCode`,
+  `employeeName`, `from`, `to`).
+- `note` is required to reject (400), <= 500. 404 unknown request. 409 `PERIOD_LOCKED` when expired, 409
+  `TARGET_INVALID_STATE` when already answered (also by someone else at the same moment) or, on approve, when a number of
+  the request changed since it was sent: the BM rejects it and the DM sends it again.
+- Approving writes the numbers as above in one transaction, with the BM as the actor. The BMs of the branch get
+  `TARGET_CHANGE_REQUESTED`, the DM who asked gets `TARGET_CHANGE_DECIDED`.
+
+### Period detail (DM, sent years)
+
+Once a year is sent (employee rows `ACTIVE`), the DM drills into it from the year list: year → quarter → month. Read
+only; numbers are changed through "adjust targets". Permission `target:manage` (Dept), `DepartmentAccessGuard`,
+`ApiResponse` envelope.
 
 | Method | Path | Body | Success |
 |---|---|---|---|
 | `GET` | `/target-assignments/employee-plan/period?departmentId&year&period` | none | 200 (period detail) |
-| `PUT` | `/target-assignments/employee-plan/period` | `{ "departmentId", "year", "period", "reason", "cells": [{ "kpiId", "employeeId", "value" }] }` | 200 (period detail) |
 
 `period` is `YEAR`, `Q1`..`Q4` or `M1`..`M12` (400 otherwise). Response `data`:
 
@@ -822,7 +1074,7 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
   "employees": [{ "id": "guid", "code": "NV002", "name": "…", "jobPositionName": "…", "teamName": "Team 1" }],
   "kpis": [{
     "kpiId": "guid", "code": "KPI_ACC_OPEN", "name": "…", "unit": "TK", "aggregationType": "SUM", "direction": "HIGHER_BETTER",
-    "groupName": "Kinh doanh", "editable": true,
+    "groupName": "Kinh doanh",
     "target": 190, "actual": 150, "closedActual": 148, "expected": 160, "departmentTarget": 190,
     "status": "SLOW", "statusReason": null,
     "children": [{ "code": "M10", "target": 60, "actual": 58 }],
@@ -836,7 +1088,6 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
 
 - `state`: `ENDED` once `endDate` is before today, `CURRENT` while today is inside the period, `UPCOMING` before it.
 - `editable`: the period has not ended, the year is sent and the period is `OPEN`; `lockedReason` says why not.
-  A KPI is `editable` when it is SUM, or AVG/RATIO at `YEAR` level only (its quarters and months keep the year value).
 - Targets come from the employee rows of the period (year, quarter under the year, month under the quarter, at any depth
   below the department, e.g. under a team). A quarter without month rows shows months split evenly (`derived: true`).
 - `actual` is the sum (SUM), total value / observation count (AVG), numerator / denominator (RATIO, x100 for `%`) or average (other KPIs) of the employee's VALID actual progress dated in the period up to
@@ -846,19 +1097,6 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
   last closed working day (`closedThrough`, `closedDays` of `workingDays`), and `expected` is `null` when it is unknown or the KPI has no
   pace. The KPI row is judged against the department's own target, or the employees' total when it has none; a department balance with a
   missing employee is `UNCLASSIFIED` / `SOURCE_PARTIAL` unless already met. `series` is by month for a year or quarter and by week (days 1-7, 8-14, …) for a month.
-
-`PUT` validation:
-- `reason` is required (400 `VALIDATION_ERROR`); the period must not have ended and must be `OPEN` (409 `PERIOD_LOCKED`);
-  the year must be sent (409 `TARGET_INVALID_STATE`); values ≥ 0; an AVG/RATIO KPI only at `YEAR` (400).
-- SUM KPIs: the employees' new total for the period must equal their current total (422
-  `TARGET_EMPLOYEE_ALLOCATION_SUM_MISMATCH`), so the department numbers never change.
-- A changed year is spread over the employee's open quarters (and their open months), a changed quarter over its open
-  months, both by the current proportions (largest remainder); 422 when the open part cannot absorb a decrease.
-  Missing month rows are created (even split) before a month is changed.
-- The change is written in place on the `ACTIVE` rows and added to every ancestor up to the department (the employee's
-  quarter and year, the team's year and the team quarter of the same period), so `trg_validate_target_children_sum`
-  holds; each changed employee row gets a `TargetChangeLog` `ADJUST` entry with the reason, changed employees move to
-  `RECONFIRM` and get a best-effort `TARGET_REVISED` notification.
 
 ## Mid-term adjustment (Target Allocation v3, D12/D13)
 
@@ -875,36 +1113,16 @@ changed leaf value gets one `TargetChangeLog` entry (`action: ADJUST`). All rout
 | `PUT` | `/target-assignments/{deptYearId}/employee-allocation/adjust` | `{ "employees": [{ "employeeId", "year", "q1", "q2", "q3", "q4" }], "changeReason" }` | 200 |
 | `POST` | `/target-assignments/{branchYearId}/departments/{departmentId}/remind` | none | 200 |
 
-`changeReason` is required (400 `VALIDATION_ERROR` if blank) on all three `PUT .../adjust` routes.
+`changeReason` is required (400 `VALIDATION_ERROR` if blank). The branch and its departments change through a version ("Year
+plan: new version, edit, impact, apply"), not here.
 
-### `PUT /{branchYearId}/quarter-split/adjust` (BM, tier 1)
-
-BM redistributes the branch's quarters for one or more already-`ACTIVE` KPIs; the branch-year value itself is
-fixed (not editable here). Same shape and validation as `PUT .../quarter-split` (Σquarters = year exactly, 422
-`TARGET_QUARTER_SUM_MISMATCH`; locked/past quarters read-only, 409 `PERIOD_LOCKED`), but requires the branch-year
-and the targeted KPI rows to already be `ACTIVE` (409 `TARGET_INVALID_STATE` otherwise — use the regular `PUT`
-before publish). Only quarters whose value actually changes are versioned. Response: same shape as `GET
-.../quarter-split`.
-
-### `PUT /{branchYearId}/kpis/{kpiId}/allocation/adjust` (BM, tier 2)
-
-BM redistributes one KPI's department allocation. The request is the **full** department set already allocated
-for this KPI (same as `PUT .../allocation`; adding/removing a department is rejected, 400 `VALIDATION_ERROR`).
-Same sum validation as `PUT .../allocation` (422 `TARGET_ALLOCATION_SUM_MISMATCH` / `TARGET_DEPT_QUARTER_SUM_MISMATCH`)
-and locked-quarter rule (409 `PERIOD_LOCKED`); requires every targeted department-year row to already be `ACTIVE`
-(409 `TARGET_INVALID_STATE` otherwise). **D13**: a department whose year or quarter values actually change gets its
-dept-year row and all 4 quarter children re-versioned together (so the quarter children never point at a
-superseded parent). That department's existing tier-3 (employee-year + employee-quarter) rows are re-parented onto
-the new dept-year row and **demoted to `DRAFT`** — they keep their own values untouched, so `GET
-.../employee-allocation` still shows them (now mismatched: `remaining != 0`, `matched: false` against the new
-department year) instead of disappearing, but they cannot stay `ACTIVE` because the database's deferred
-children-sum trigger (`trg_validate_target_children_sum`) requires every `ACTIVE` child of an `ACTIVE` `SUM`-KPI
-parent to sum exactly to it, which no longer holds. `PUT .../employee-allocation/adjust` treats these `DRAFT` rows
-the same as `ACTIVE` ones (both count as "already published" for that endpoint) and republishes them to `ACTIVE`
-with the DM's new numbers — this is the "DM rebalances and republishes" step the decision describes; no separate
-publish call is needed. The department's manager (resolved the same way as `DepartmentDetailDto.manager`) gets a
-best-effort `TARGET_REVISED` notification; a resolution failure never blocks the adjustment. Response: same shape
-as `GET .../kpis/{kpiId}/allocation`.
+`PUT …/employee-allocation/adjust` (the DM's "send again") since 25/12/2026: numbers that only move between employees in the
+running quarter, and an average / ratio level that gets easier than the department's, are 409 `TARGET_INVALID_STATE` (they go
+through "adjust targets"); an average / ratio KPI is compared person by person, not summed. Since 26/12/2026 someone who is
+no longer responsible for the KPI (left, other work) stays in the request with the numbers they have: only a changed number
+of theirs is 422 `TARGET_EMPLOYEE_NOT_ELIGIBLE`. The months of a quarter follow it: ended or locked ones stay, the open ones
+share the difference in proportion to their numbers (409 `PERIOD_LOCKED` when they cannot), and an average / ratio takes the
+new level. The branch managers get a `TARGET_REVISED` notification (`NORMAL`) per KPI sent again.
 
 ### `PUT /{deptYearId}/employee-allocation/adjust` (DM, tier 3)
 
@@ -974,10 +1192,7 @@ Removed with the suggestion engine (see below). The `targetSuggestionCeilingPerc
 ## Deferred (not in this increment)
 
 The following Target Allocation v3 decisions are **not yet implemented** and are tracked as follow-up work (see
-`docs/BE_STATUS.md`): the `BALANCE` KPI aggregation type (D2/D3/D4 — quarter = end-of-quarter balance level, only
-Q4 = year required, suggestion path from last year's quarter-end/year-end ratio — the `BALANCE` enum value exists
-on `KpiAggregationType` but nothing yet treats it differently from `SUM`/`RATIO`/`AVG`/`NO_AGGREGATION` in
-`TargetSetupService` or `TargetSuggestionService`), and jointly-optimized tier 2/3 quarter rounding (the "Open
+`docs/BE_STATUS.md`): jointly-optimized tier 2/3 quarter rounding (the "Open
 issues" note below still applies — each unit's quarters are rounded independently, not as a matrix, so the
 cross-unit quarter sum can still need a manual nudge after a suggestion).
 
@@ -1096,7 +1311,7 @@ department-access rule), scoped to the replying DM's own department.
 | `POST` | `/my-targets/{year}/feedback` | `{ "kpiId", "reason", "proposedYear"?, "proposedQ1".."proposedQ4"? }` | 201 |
 | `POST` | `/my-targets/feedback/{feedbackId}/reply` | `{ "reply" }` | 200 |
 | `GET` | `/my-targets/{year}/progress?period=` | none | 200 |
-| `GET` | `/my-targets/{year}/feedback?departmentId=&employeeId=` | none | 200 |
+| `GET` | `/my-targets/feedback?departmentId=` | none | 200 |
 | `GET` | `/my-targets/{year}/change-log?employeeId=&kpiId=` | none | 200 |
 | `GET` | `/my-targets/{year}/my-feedback?kpiId=` | none | 200 |
 | `GET` | `/my-targets/{year}/kpis/{kpiId}/contributions` | none | 200 |
@@ -1125,10 +1340,13 @@ Response `data`:
       "q1": 25, "q2": 25, "q3": 25, "q4": 45,
       "previousYearTarget": 100,
       "previousYearActual": 95,
+      "previousYearQuarters": [20, 25, 24, 26],
       "changed": true,
       "changedOldValue": 100,
       "changedNewValue": 120,
-      "hasFeedback": false
+      "hasFeedback": false,
+      "feedbackAnswered": false,
+      "secondary": { "year": 8, "quarters": [0, 2, 3, 3] }
     }
   ]
 }
@@ -1138,11 +1356,13 @@ Response `data`:
   mid-term adjustment changed a KPI after the employee had confirmed, D12/D13). No `EmployeeTargetAck` row yet
   reads as `PENDING` with `confirmedAt: null`.
 - `changed`/`changedOldValue`/`changedNewValue` come from the structured `TargetChangeLog` (D10): the latest
-  non-`PUBLISH` (`ADJUST`/`MANUAL`) entry for that employee + year + KPI's `YEAR` period, if any.
+  `ADJUST`/`MANUAL` entry for that employee + year + KPI's `YEAR` period, if any. What an employee proposed
+  (`FEEDBACK`) changes no target and is not counted.
+- `year` and `q1..q4` are the primary target; `secondary` is what the manager gave on top (null when none). A quarter is null
+  when the KPI was given later in the year.
 - `previousYearTarget`/`previousYearActual` mirror the Phase 2/3 fields one tier down: last year's `ACTIVE`
   employee-year row and the employee's VALID `ActualProgress` for that KPI over last year's dates, aggregated as `achieved` below.
-- `hasFeedback` is true when the employee has an open proposal (`proposedYear`/`proposedQ1..4` not null) on this
-  KPI, regardless of whether the DM has replied yet.
+- `hasFeedback` is true when the employee sent feedback on this KPI, `feedbackAnswered` when the latest one has a reply.
 
 ### `POST /my-targets/{year}/confirm`
 
@@ -1155,15 +1375,28 @@ No body. Creates the `EmployeeTargetAck` row (status `CONFIRMED`) if none exists
 Request: `kpiId` must be one of the caller's own year-target KPIs for that year (404 `NOT_FOUND` otherwise).
 `reason` is required, ≤ 500 characters (400 `MAX_LENGTH_EXCEEDED`, MSG08-style). `proposedYear`/`proposedQ1..4`
 are optional; when the KPI is `SUM`-aggregated and a proposed year is given, Σ proposed quarters must equal it
-exactly (422 `TARGET_FEEDBACK_PROPOSED_SUM_MISMATCH`). Writes one `TargetAssignmentFeedback` row (reusing the
+exactly (quarter 4 for a `BALANCE`; 422 `TARGET_FEEDBACK_PROPOSED_SUM_MISMATCH`); the year alone may be proposed. Writes one `TargetAssignmentFeedback` row (reusing the
 existing `COMMENT` type, extended with the `proposed*` columns) and one `TargetChangeLog` entry
-(`action: FEEDBACK`). 201 on success with the created `TargetFeedbackDto`.
+(`action: FEEDBACK`), and tells the managers of the employee's department (`TARGET_FEEDBACK_SENT`). 201 with the created
+`TargetFeedbackDto`:
+
+```json
+{
+  "id": "guid", "year": 2027, "kpiId": "guid", "kpiCode": "KPI_NEW_CUST", "kpiName": "Khách hàng mới", "unit": "KH",
+  "aggregationType": "SUM", "employeeId": "guid", "employeeCode": "NV032", "employeeName": "Phạm Thu Hương",
+  "reason": "…", "currentYear": 102, "currentQuarters": [22, 26, 26, 28],
+  "proposedYear": 92, "proposedQuarters": [12, 26, 26, 28],
+  "reply": null, "repliedByName": null, "repliedAt": null, "createdAt": "2027-01-18T02:20:00Z"
+}
+```
+
+`current*` are the primary targets in effect now, so a proposal that was followed shows no difference any more.
 
 ### `POST /my-targets/feedback/{feedbackId}/reply`
 
 DM-only (`target:manage` at `Department` scope, checked against the feedback owner's department). `reply` is
-required, ≤ 500 characters. Sets `reply`, `repliedBy`, `repliedAt` on the feedback row and writes a
-`TargetChangeLog` entry (`action: REPLY`). 404 `NOT_FOUND` for an unknown feedback id; 403 `FORBIDDEN` when the
+required, ≤ 500 characters. Sets `reply`, `repliedBy` (the employee behind the account), `repliedAt` on the feedback row,
+writes a `TargetChangeLog` entry (`action: REPLY`) and tells the employee (`TARGET_FEEDBACK_REPLIED`). 404 `NOT_FOUND` for an unknown feedback id; 403 `FORBIDDEN` when the
 DM is out of department scope.
 
 ### `GET /my-targets/{year}/progress?period=`
@@ -1203,11 +1436,10 @@ Response `data`:
 }
 ```
 
-### `GET /{year}/feedback?departmentId=&employeeId=` (DM, W9/W11)
+### `GET /my-targets/feedback?departmentId=` (DM, 28/12/2026)
 
-DM-only (`target:manage` at `Department` scope, checked against `departmentId`). Lists every feedback row for
-employees in that department for `year`, newest first; `employeeId` narrows it to one employee (W11 drawer). Same
-`TargetFeedbackDto` shape as `POST .../feedback`/`.../reply`.
+DM-only (`target:manage` at `Department` scope, checked against `departmentId`). Every feedback of the employees of the
+department and of its teams, all years, newest first, as `TargetFeedbackDto` (above).
 
 ### `GET /{year}/change-log?employeeId=&kpiId=` (W11 drawer)
 

@@ -1,4 +1,14 @@
-import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  Injector,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,8 +21,11 @@ import { TargetSetup } from '../../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
 import { PlanVersionDetail } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
+import { NotificationService } from '../../../core/notification.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { ImportBranchTargetModalComponent } from '../import-branch-target-modal/import-branch-target-modal.component';
+import { ActionIconComponent } from '../../../shared/ui';
+import { FilterSegment, PlanFiltersComponent } from './plan-filters.component';
+import { PlanCreateDialogComponent } from '../list/plan-create-dialog.component';
 import { fetchAllPages } from '../../../core/period.utils';
 import { PublishStepComponent } from '../publish-step/publish-step.component';
 import {
@@ -32,8 +45,8 @@ import { PlanQuarterComponent } from './plan-quarter.component';
 import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
 import { PlanProgressComponent } from './plan-progress.component';
 import { PlanVersionReviewComponent } from './plan-version-review.component';
-import { PlanSetupWizardComponent } from './plan-setup-wizard.component';
-import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
+import { PlanFilter, PlanView } from './plan-step';
+import { PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
 type PlanStep = 'year' | 'quarter' | 'month' | 'publish';
@@ -43,7 +56,7 @@ const NO_BRANCH = 'NO_BRANCH';
 
 /**
  * SCR-STRAT-04 (year plan, D1): the BM sets the year of the branch and of every department, then the quarters, then
- * publishes. Replaces the import → quarter split → allocation wizard. Cards per KPI or per department, red dots for
+ * publishes. Cards per KPI or per department, red dots for
  * what is still empty, Excel-like grids, suggestions from the plan engine. Plans are created, listed and their saved
  * versions managed on the plan list (`/target-setup`); `?version=<id>` opens a saved version after loading.
  */
@@ -55,12 +68,13 @@ const NO_BRANCH = 'NO_BRANCH';
     PlanAddKpiModalComponent,
     PlanProgressComponent,
     PlanVersionReviewComponent,
-    PlanSetupWizardComponent,
     PlanYearComponent,
     PlanQuarterComponent,
     PlanMonthComponent,
     PublishStepComponent,
-    ImportBranchTargetModalComponent,
+    PlanCreateDialogComponent,
+    PlanFiltersComponent,
+    ActionIconComponent,
   ],
   providers: [TargetPlanStore],
   templateUrl: './target-plan-page.component.html',
@@ -71,6 +85,8 @@ const NO_BRANCH = 'NO_BRANCH';
     './target-plan-page.component.scss',
     './target-plan-page.component.part2.scss',
     './target-plan-page.component.part3.scss',
+    './plan-segments.scss',
+    '../plan-buttons.scss',
   ],
 })
 export class TargetPlanPageComponent extends LocalizedComponent implements OnInit {
@@ -80,11 +96,15 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   private readonly departmentApi = inject(DepartmentService);
   private readonly targetApi = inject(TargetAssignmentService);
   private readonly planApi = inject(TargetPlanService);
+  private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   private readonly yearCards = viewChild(PlanYearComponent);
   private readonly quarterCards = viewChild(PlanQuarterComponent);
   private readonly monthCards = viewChild(PlanMonthComponent);
+  /** Last step of a version: the button that sends it stands in the heading. */
+  protected readonly review = viewChild(PlanVersionReviewComponent);
 
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
@@ -95,6 +115,8 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly view = signal<PlanView>('kpi');
   protected readonly filter = signal<PlanFilter>('all');
   protected readonly query = signal('');
+  protected readonly group = signal('');
+  protected readonly unit = signal('');
   protected readonly menu = signal<Menu>(null);
   protected readonly showImport = signal(false);
   protected readonly setup = signal<TargetSetup | null>(null);
@@ -107,8 +129,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly modes = ['progress', 'plan'] as const;
   /** Saved version to open once the plan is loaded (`?version=` from the plan list). */
   private pendingVersion: string | null = null;
-  /** Opened once after a new year is created from the list (`?wizard=1`) or from the toolbar. */
-  protected readonly showWizard = signal(false);
+
+  protected readonly views = ['kpi', 'dept'] as const;
+  /** Quarter whose months are on screen (0-3). */
+  protected readonly quarter = signal(0);
 
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'month', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
@@ -122,6 +146,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     this.localization.targetPlan.title.replace('{year}', `${this.yearParam() ?? ''}`),
   );
   protected readonly hasPlan = computed(() => (this.store.plan()?.status ?? 'NONE') !== 'NONE');
+  /** The steps are on screen: not the progress of a published plan. */
+  protected readonly showsSteps = computed(
+    () => !this.store.isPublished() || this.mode() === 'plan' || this.store.isVersion(),
+  );
+  /** A department has KPIs: suggestions share the branch numbers out. */
+  protected readonly sharesOut = computed(() =>
+    this.store.kpis().some((k) => this.store.deptCells(k).length > 0),
+  );
   protected readonly counts = this.store.counts;
   protected readonly yearDone = computed(
     () => this.counts().kpis > 0 && this.counts().yearDone === this.counts().kpis,
@@ -161,34 +193,56 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         dept: scopes.size,
       };
     }
-    const branchEmpty = kpis.some((k) => k.year.value === null);
     return {
       kpi: kpis.filter((k) => !this.store.yearDone(k)).length,
-      dept: branchEmpty ? 1 : 0,
+      dept: [null, ...this.store.departments().map((d) => d.id)].filter((scope) =>
+        kpis.some((k) =>
+          scope === null ? k.year.value === null : this.store.missingDepts(k).includes(scope),
+        ),
+      ).length,
     };
   });
 
-  protected readonly segments = computed(() => {
+  protected readonly quarterTabs = computed(() => {
+    this.store.version();
+    const rows = this.store
+      .kpis()
+      .flatMap((kpi) => this.store.quarterScopes(kpi).map((scope) => ({ kpi, scope })));
+    return [0, 1, 2, 3].map((q) => ({
+      q,
+      missing: new Set(
+        rows.filter((r) => !this.store.monthQuarterEntered(r.kpi, r.scope, q)).map((r) => r.kpi),
+      ).size,
+      locked:
+        this.store.isQuarterLocked(q + 1) ||
+        [1, 2, 3].every((m) => this.store.isMonthLocked(q * 3 + m)),
+    }));
+  });
+
+  private readonly facets = computed(
+    () => this.activeStepCards()?.facets() ?? { total: 0, all: 0, open: 0, sug: 0, shown: 0 },
+  );
+  /** Statuses of the step with the KPIs each leaves; months carry no suggestion. */
+  protected readonly segments = computed<FilterSegment[]>(() => {
     const t = this.localization.targetPlan.filter;
-    const c = this.counts();
-    const step = this.step();
-    if (step === 'month') {
-      return [
-        { id: 'all' as PlanFilter, label: t.all, n: c.monthRows },
-        { id: 'open' as PlanFilter, label: t.open, n: c.monthRows - c.monthEntered },
-      ];
-    }
-    const quarter = step === 'quarter';
+    const n = this.facets();
     return [
-      { id: 'all' as PlanFilter, label: t.all, n: quarter ? c.quarterRows : c.kpis },
-      { id: 'open' as PlanFilter, label: t.open, n: quarter ? c.quarterOpen : c.kpis - c.yearDone },
-      {
-        id: 'sug' as PlanFilter,
-        label: t.suggested,
-        n: quarter ? this.store.suggestedQuarterCount() : c.suggested,
-      },
+      { id: 'all', label: t.all, n: n.all },
+      { id: 'open', label: t.open, n: n.open },
+      ...(this.step() === 'month' ? [] : [{ id: 'sug', label: t.suggested, n: n.sug }]),
     ];
   });
+  protected readonly filtered = computed(() => ({
+    n: this.facets().shown,
+    total: this.facets().total,
+    label: this.localization.targetPlan.filters.shown,
+  }));
+  protected readonly groups = computed(() => [
+    ...new Set(this.store.kpis().map((k) => k.groupName)),
+  ]);
+  protected readonly units = computed(() =>
+    this.store.departments().map((d) => ({ value: d.id, label: d.name })),
+  );
 
   protected readonly suggestedCount = computed(() => {
     this.store.version();
@@ -196,7 +250,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     return s === 'quarter'
       ? this.store.suggestedQuarterCount()
       : s === 'month'
-        ? this.store.monthClearCount(() => true)
+        ? this.store.monthClearCount()
         : this.counts().suggested;
   });
 
@@ -206,15 +260,27 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   ngOnInit(): void {
     this.pendingVersion = this.route.snapshot.queryParamMap.get('version');
-    this.showWizard.set(this.route.snapshot.queryParamMap.get('wizard') === '1');
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const year = Number(params.get('year'));
       this.yearParam.set(Number.isInteger(year) && year > 0 ? year : null);
       this.load();
     });
+    this.notifications.targetChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshPublished());
   }
 
   // ---------------------------------------------------------------- versions of the published plan
+
+  /** The name of the version about to be made. */
+  protected readonly versionName = signal('');
+  protected readonly appliedVersion = computed(() =>
+    this.store.plan()?.versions?.find((v) => v.status === 'APPLIED'),
+  );
+  /** The version still being made or waiting for the managers: opened instead of making another one. */
+  protected readonly unfinishedVersion = computed(() =>
+    this.store.plan()?.versions?.find((v) => v.status === 'DRAFT' || v.status === 'PENDING_DM'),
+  );
 
   protected createVersion(name: string): void {
     this.planApi.createVersion(this.store.branchId()!, this.store.year(), name).subscribe({
@@ -232,6 +298,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   /** A version opens in the same steps as a new year: a draft on the year, one waiting for managers on step 4. */
   private showVersion(version: PlanVersionDetail): void {
+    this.versionName.set('');
     this.store.openPlanVersion(version);
     this.filter.set('all');
     this.goTo(version.status === 'DRAFT' ? 'year' : 'publish');
@@ -242,11 +309,40 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     this.store.notify('error', body?.message || this.localization.targetPlan.loadFailed);
   }
 
+  /** A version that was sent stays on screen with who has to confirm; one already in effect gives way to the plan. */
+  protected onVersionSent(version: PlanVersionDetail): void {
+    if (version.status === 'PENDING_DM') {
+      this.store.openPlanVersion(version);
+    } else {
+      this.closeVersion();
+    }
+  }
+
   /** Back to the progress view, reloading the plan (its numbers and versions may have changed). */
   protected closeVersion(): void {
     this.store.closePlanVersion();
     this.mode.set('progress');
     this.load();
+  }
+
+  /** A department answered: a waiting version shows who is left, or gives way to the plan once it is in effect. */
+  private refreshPublished(): void {
+    const version = this.store.versionDetail();
+    if (version?.status === 'PENDING_DM') {
+      this.planApi
+        .getVersion(version.id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (fresh) =>
+            fresh.status === 'PENDING_DM' ? this.store.openPlanVersion(fresh) : this.closeVersion(),
+          error: () => this.closeVersion(),
+        });
+    } else if (!version && this.store.isPublished()) {
+      this.store
+        .load(this.store.branchId()!, this.store.year())
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (plan) => this.store.setPlan(plan), error: () => undefined });
+    }
   }
 
   /** Deletes a draft version, or cancels one waiting for the managers (nothing of it was written yet). */
@@ -296,8 +392,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           this.store.loadDrafts();
           this.loading.set(false);
           this.openPendingVersion();
-          this.showWizard.update((open) => open && plan.status === 'DRAFT' && plan.kpis.length > 0);
-          this.openEmptyYearByDepartment();
+          this.openNewYearByDepartment();
           this.step.set(
             this.yearDone()
               ? this.quarterDone()
@@ -310,7 +405,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           if (this.step() === 'publish') {
             this.loadSetup();
           }
-          queueMicrotask(() => this.openFirstPending());
+          this.openFirstPending();
         },
         error: (error: unknown) => {
           this.noAccess.set(
@@ -324,10 +419,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       });
   }
 
-  /** A year started with no KPI has nothing to pick per KPI: it opens on the department view. */
-  private openEmptyYearByDepartment(): void {
+  /** A draft with KPIs no department has yet opens on the department view, where they are given out. */
+  private openNewYearByDepartment(): void {
     const plan = this.store.plan();
-    if (plan?.status === 'DRAFT' && plan.kpis.length === 0) {
+    if (plan?.status === 'DRAFT' && (!plan.kpis.length || this.store.unassignedKpis().length)) {
       this.view.set('dept');
     }
   }
@@ -373,19 +468,21 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       return;
     }
     this.step.set(step);
+    this.store.notify('clear', this.refused);
     this.filter.set('all');
+    this.menu.set(null);
     if (step === 'publish') {
       if (!this.store.isVersion()) {
         this.loadSetup();
       }
     } else {
-      queueMicrotask(() => this.openFirstPending());
+      this.openFirstPending();
     }
   }
 
-  protected toggleView(): void {
-    this.view.update((v) => (v === 'kpi' ? 'dept' : 'kpi'));
-    queueMicrotask(() => this.openFirstPending());
+  protected setView(view: PlanView): void {
+    this.view.set(view);
+    this.openFirstPending();
   }
 
   private activeStepCards() {
@@ -398,14 +495,20 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   }
 
   private openFirstPending(): void {
-    this.activeStepCards()?.openFirstPending();
+    afterNextRender(() => this.activeStepCards()?.openFirstPending(), { injector: this.injector });
+  }
+
+  protected setFilter(status: string): void {
+    this.filter.set(status as PlanFilter);
   }
 
   protected expandAll(): void {
+    this.menu.set(null);
     this.activeStepCards()?.expandAll();
   }
 
   protected collapseAll(): void {
+    this.menu.set(null);
     this.activeStepCards()?.collapseAll();
   }
 
@@ -433,20 +536,18 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   }
 
   protected clearSuggested(): void {
-    const s = this.step();
-    const n =
-      s === 'month'
-        ? this.store.clearMonths(() => true)
-        : s === 'quarter'
-          ? this.store.clearSuggestedQuarters()
-          : this.store.clearSuggestedYear();
+    const t = this.localization.targetPlan;
+    const n = this.suggestedCount();
+    if (this.step() === 'month') {
+      this.store.clearMonths();
+    } else if (this.step() === 'quarter') {
+      this.store.clearSuggestedQuarters();
+    } else {
+      this.store.clearSuggestedYear();
+    }
     this.store.notify(
       'ok',
-      n
-        ? s === 'month'
-          ? this.localization.targetPlan.monthStep.cleared.replace('{n}', `${n * 3}`)
-          : this.localization.targetPlan.cleared.replace('{n}', `${n}`)
-        : this.localization.targetPlan.nothingToClear,
+      (this.step() === 'month' ? t.monthStep.cleared : t.cleared).replace('{n}', `${n}`),
     );
   }
 
@@ -496,7 +597,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url;
-          link.download = `KPI-Nam-Quy-${year}-mau.xlsx`;
+          link.download = `Mau-nhap-chi-tieu-${year}.xlsx`;
           link.click();
           URL.revokeObjectURL(url);
         },
@@ -511,6 +612,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   protected onImported(): void {
     this.showImport.set(false);
+    this.store.forgetUndo();
     this.load();
   }
 
@@ -577,7 +679,11 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     return step >= 1e9 ? `${step / 1e9} ${money.ty}` : `${step / 1e6} ${money.trieu}`;
   }
 
+  /** What the grid of this step refused, taken away when the step changes. */
+  private refused = '';
+
   protected onNotify(notice: GridNotice): void {
+    this.refused = notice.refused ? notice.text : '';
     this.store.notify(notice.kind, notice.text);
   }
 }

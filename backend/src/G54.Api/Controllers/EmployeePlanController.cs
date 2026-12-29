@@ -25,17 +25,47 @@ public sealed class EmployeePlanController(
         return Ok(ApiResponse<EmployeePeriodDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    [HttpPut("employee-plan/period")]
-    [ProducesResponseType<ApiResponse<EmployeePeriodDto>>(StatusCodes.Status200OK)]
+    [HttpGet("employee-plan/adjustment")]
+    [ProducesResponseType<ApiResponse<EmployeeAdjustmentDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<EmployeeAdjustmentDto>>> GetEmployeePlanAdjustment(
+        [FromQuery] Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await periodService.GetAdjustmentAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeAdjustmentDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("employee-plan/changes")]
+    [ProducesResponseType<ApiResponse<EmployeeChangesResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<EmployeePeriodDto>>> SaveEmployeePlanPeriod(
-        [FromBody] SaveEmployeePeriodRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<EmployeeChangesResultDto>>> SaveEmployeePlanChanges(
+        [FromBody] SaveEmployeeChangesRequest request, CancellationToken cancellationToken)
     {
-        var result = await periodService.SaveAsync(request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse<EmployeePeriodDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+        var result = await periodService.ChangeAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeChangesResultDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("employee-plan/requests")]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<TargetChangeRequestDto>>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<TargetChangeRequestDto>>>> ListEmployeePlanRequests(
+        [FromQuery] Guid departmentId, CancellationToken cancellationToken)
+    {
+        var result = await periodService.ListDepartmentRequestsAsync(departmentId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<TargetChangeRequestDto>>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpDelete("employee-plan/requests/{requestId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> WithdrawEmployeePlanRequest(Guid requestId, CancellationToken cancellationToken)
+    {
+        await periodService.WithdrawRequestAsync(requestId, User.GetRequiredUserId(), cancellationToken);
+        return NoContent();
     }
 
     [HttpGet("employee-plans")]
@@ -124,9 +154,9 @@ public sealed class EmployeePlanController(
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<EmployeeTransferDto>>> GetEmployeePlanTransfer(
         [FromQuery] Guid departmentId, [FromQuery] int year, [FromQuery] Guid? fromEmployeeId, [FromQuery] int? fromMonth,
-        CancellationToken cancellationToken)
+        [FromQuery] string? reasonType, CancellationToken cancellationToken)
     {
-        var result = await periodService.GetTransferAsync(departmentId, year, fromEmployeeId, fromMonth, User.GetRequiredUserId(), cancellationToken);
+        var result = await periodService.GetTransferAsync(departmentId, year, fromEmployeeId, fromMonth, reasonType, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse<EmployeeTransferDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -141,6 +171,16 @@ public sealed class EmployeePlanController(
     {
         var result = await periodService.SaveTransferAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse<EmployeeTransferDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("employee-plan/transfers")]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<EmployeeTransferHistoryDto>>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<EmployeeTransferHistoryDto>>>> GetEmployeePlanTransfers(
+        [FromQuery] Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await periodService.GetTransferHistoryAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<EmployeeTransferHistoryDto>>.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
     [HttpDelete("employee-plan")]

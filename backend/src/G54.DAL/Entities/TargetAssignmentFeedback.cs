@@ -29,6 +29,7 @@ public partial class TargetAssignmentFeedback
     /// <summary>DM's reply to the employee's feedback (&lt;= 500 chars); null until replied.</summary>
     public string? Reply { get; set; }
 
+    /// <summary>The employee who replied, not their account.</summary>
     public Guid? RepliedBy { get; set; }
 
     public DateTimeOffset? RepliedAt { get; set; }

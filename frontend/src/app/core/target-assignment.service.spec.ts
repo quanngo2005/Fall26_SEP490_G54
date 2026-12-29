@@ -65,20 +65,20 @@ describe('TargetAssignmentService', () => {
     const request = http.expectOne((r) => r.url === `${url}/import/commit` && r.method === 'POST');
     expect(request.request.params.get('branchId')).toBe('b1');
     expect(request.request.params.get('year')).toBe('2026');
-    expect(request.request.body instanceof FormData).toBeTrue();
+    const body = request.request.body as FormData;
+    expect((body.get('file') as File).name).toBe('kpi.xlsx');
+    expect(body.get('removeKpisNotInFile')).toBe('false');
     request.flush({ success: true, status: 201, data: { committed: 5, skipped: 1 } });
 
     expect(result).toEqual({ committed: 5, skipped: 1 } as never);
   });
 
-  it('downloads the template for a given year', () => {
-    service.downloadTemplate(2026).subscribe();
+  it('asks the commit to take the KPIs that are not in the file out of the plan', () => {
+    service.importCommit('b1', 2026, new File(['x'], 'kpi.xlsx'), true).subscribe();
 
-    const request = http.expectOne(
-      (r) => r.url === `${url}/import/template` && r.params.get('year') === '2026',
-    );
-    expect(request.request.responseType).toBe('blob');
-    request.flush(new Blob());
+    const request = http.expectOne((r) => r.url === `${url}/import/commit`);
+    expect((request.request.body as FormData).get('removeKpisNotInFile')).toBe('true');
+    request.flush({ success: true, status: 201, data: { committed: 1, skipped: 0 } });
   });
 
   it('reads the import setup state for a branch and year', () => {
@@ -91,16 +91,6 @@ describe('TargetAssignmentService', () => {
     request.flush({ success: true, status: 200, data: { hasBranchYear: false, step: 'IMPORT' } });
 
     expect(result).toEqual({ hasBranchYear: false, step: 'IMPORT' } as never);
-  });
-
-  it('reads every KPI allocation in one call for the matrix view', () => {
-    let result: unknown;
-    service.getAllAllocations('by1').subscribe((allocations) => (result = allocations));
-
-    const request = http.expectOne((r) => r.url === `${url}/by1/allocations` && r.method === 'GET');
-    request.flush({ success: true, status: 200, data: [{ kpiId: 'k1' }] });
-
-    expect(result).toEqual([{ kpiId: 'k1' }] as never);
   });
 
   it('publishes a branch year without a body', () => {

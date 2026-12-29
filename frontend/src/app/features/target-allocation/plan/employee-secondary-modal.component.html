@@ -46,6 +46,7 @@
                 (change)="pct.set(+$any($event.target).value || 0)"
               />
               <button type="button" class="button button-secondary" (click)="addPct()">
+                <app-action-icon name="add" />
                 {{text.addPct}}
               </button>
             </span>
@@ -59,8 +60,11 @@
               .replace('{bm}', store.format(t.bm, unit))
               .replace('{secondary}', store.format(t.secondary, unit))
               .replace('{goal}', store.format(t.goal, unit))
-              .replace('{pct}', t.pct === null ? '—' : '' + t.pct)}}
+              .replace('{pct}%', percent(t.pct))}}
         </p>
+        @if (error()) {
+          <p class="error" role="alert">{{error()}}</p>
+        }
         <div class="table-wrap">
           <table>
             <thead>
@@ -79,9 +83,9 @@
                     <input
                       class="input"
                       inputmode="decimal"
-                      [value]="store.format(secondaryOf(e.employeeId), unit)"
+                      [value]="store.raw(secondaryOf(e.employeeId), unit)"
                       [attr.aria-label]="text.secondaryCol"
-                      (change)="setValue(e.employeeId, $any($event.target).value)"
+                      (change)="setValue(e.employeeId, $any($event.target))"
                     />
                   </td>
                 </tr>

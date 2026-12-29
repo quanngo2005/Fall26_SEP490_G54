@@ -42,9 +42,10 @@ public sealed partial class UnitDashboardService
                         || (t.EvaluationPeriod.PeriodType == PeriodType.Year && t.EvaluationPeriod.StartDate == yearStart))
                     && ((t.EmployeeId != null && ownerPeople.Contains(t.EmployeeId.Value))
                         || (t.EmployeeId == null && t.DepartmentId != null && ownerUnits.Contains(t.DepartmentId.Value))))
-                .Select(t => new { Owner = t.EmployeeId ?? t.DepartmentId!.Value, t.KpiDefinitionId, t.EvaluationPeriodId, t.TargetValue })
+                .Select(t => new { Owner = t.EmployeeId ?? t.DepartmentId!.Value, t.KpiDefinitionId, t.EvaluationPeriodId, t.TargetValue, t.CreatedAt, t.KpiDefinition.AggregationType })
                 .ToListAsync(ct))
-            .GroupBy(t => (t.Owner, t.KpiDefinitionId, t.EvaluationPeriodId)).ToDictionary(g => g.Key, g => g.First().TargetValue);
+            .GroupBy(t => (t.Owner, t.KpiDefinitionId, t.EvaluationPeriodId)).ToDictionary(g => g.Key,
+                g => EmployeeTargetRows.TargetOf(g.First().AggregationType, g, t => t.TargetValue, t => t.CreatedAt));
         var yearId = await db.EvaluationPeriods.AsNoTracking()
             .Where(p => p.PeriodType == PeriodType.Year && p.StartDate == yearStart).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
         var plans = KpiMonthPlan.Build(await KpiMonthPlan.Query(db.TargetAssignments, view.Start, view.End)

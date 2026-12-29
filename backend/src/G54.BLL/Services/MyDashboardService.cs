@@ -172,22 +172,22 @@ public sealed partial class MyDashboardService(
         CancellationToken cancellationToken)
     {
         // 1. Fetch active targets for this employee in this period
-        var targets = await db.TargetAssignments.AsNoTracking()
+        var targets = EmployeeTargetRows.Together(await db.TargetAssignments.AsNoTracking()
             .Where(t => t.EmployeeId == caller.EmployeeId
                 && t.EvaluationPeriodId == period.Id
                 && t.Status == TargetAssignmentStatus.Active)
             .Include(t => t.KpiDefinition)
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken));
 
         // If monthly period and no direct targets found, check if parent quarter has targets to prorate
         if (targets.Count == 0 && period.PeriodType == PeriodType.Month && period.ParentPeriodId.HasValue)
         {
-            var quarterTargets = await db.TargetAssignments.AsNoTracking()
+            var quarterTargets = EmployeeTargetRows.Together(await db.TargetAssignments.AsNoTracking()
                 .Where(t => t.EmployeeId == caller.EmployeeId
                     && t.EvaluationPeriodId == period.ParentPeriodId.Value
                     && t.Status == TargetAssignmentStatus.Active)
                 .Include(t => t.KpiDefinition)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(cancellationToken));
 
             if (quarterTargets.Count > 0)
             {

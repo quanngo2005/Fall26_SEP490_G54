@@ -17,7 +17,6 @@ import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   NOTIFICATION_TYPES,
-  notificationLink,
   NotificationItem,
   NotificationQuery,
   NotificationRecipientOption,
@@ -224,12 +223,12 @@ export class NotificationListComponent extends LocalizedComponent {
           error: () => undefined,
         });
     }
-    const link = notificationLink(item);
+    const link = this.api.link(item);
     if (link) void this.router.navigate(link.commands, { state: link.state });
   }
 
   hasLink(item: NotificationItem): boolean {
-    return notificationLink(item) !== null;
+    return this.api.link(item) !== null;
   }
 
   markAllRead(): void {

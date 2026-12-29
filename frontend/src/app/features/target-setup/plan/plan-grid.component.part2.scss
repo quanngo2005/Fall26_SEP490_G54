@@ -1,0 +1,257 @@
+td.tone-ok {
+  color: #047857;
+}
+td.tone-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+td.tone-bad {
+  color: #b91c1c;
+}
+td.tone-na {
+  color: #9aa1a9;
+}
+td.tone-imp {
+  background: #f1f4f8;
+  color: #0f172a;
+}
+td.tone-changed {
+  background: #fffbeb;
+  color: #92400e;
+  font-weight: 600;
+}
+td.locked-col {
+  background: #f8fafc;
+  color: #64748b;
+}
+td.ed {
+  cursor: cell;
+  color: #0f172a;
+  background: #f5f8ff;
+  &:hover {
+    background: #eff6ff;
+  }
+}
+td.tone-sug {
+  background: #ecfdf5;
+  color: #047857;
+  font-style: italic;
+}
+/* does not make the number above it */
+td.tone-off {
+  background: #fdeee2;
+  color: #b45309;
+  font-weight: 600;
+}
+td.in-rng {
+  background-image: linear-gradient(rgba(37, 99, 235, 0.08), rgba(37, 99, 235, 0.08));
+}
+td.act {
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+tr.is-open > td:first-child,
+tr.picked > td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+tr.picked > td {
+  background-color: #eff6ff;
+}
+tr.is-open > td:first-child .cell-text {
+  font-weight: 700;
+}
+tr[aria-expanded] > td:first-child {
+  cursor: pointer;
+}
+tr.row-note td {
+  height: 24px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 11.5px;
+}
+td.level-1 {
+  padding-left: 8px;
+}
+/* a step in from the names of the KPIs */
+td.level-2 {
+  padding-left: 40px;
+}
+.cell-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+td.num .cell-line {
+  justify-content: flex-end;
+}
+.cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  &.strong {
+    font-weight: 700;
+  }
+}
+.arrow {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px 0 3px;
+  border: solid #64748b;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(-45deg);
+  &.down {
+    transform: translateY(-2px) rotate(45deg);
+  }
+}
+.enter {
+  color: #94a3b8;
+  font-style: normal;
+}
+.locked-col,
+.cell-lock {
+  --action-size: 12px;
+}
+.cell-lock {
+  margin-right: auto;
+  opacity: 0.7;
+}
+.cell-link {
+  --action-size: 13px;
+}
+.was {
+  color: #64748b;
+  font-weight: 400;
+}
+.delta {
+  flex: none;
+  font-size: 10.5px;
+  font-style: normal;
+  color: #64748b;
+  width: 31px;
+  text-align: left;
+  &.up {
+    color: #047857;
+  }
+  &.down {
+    color: #b91c1c;
+  }
+}
+/* the code stays whole, the name after it is cut */
+.cell-text:has(+ .sub) {
+  flex: none;
+  max-width: 100%;
+}
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 400;
+}
+.tag {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #e6f5f3;
+  color: #0f766e;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 19px;
+}
+td:first-child > .cell-line {
+  container-type: inline-size;
+}
+/* a mark is short in a narrow column (one with a number sooner), and left out rather than cut next to a long code */
+@mixin short {
+  display: flex;
+  align-items: center;
+  font-size: 0;
+  &::after {
+    content: attr(data-short);
+    font-size: 11px;
+  }
+}
+@container (max-width: 250px) {
+  .tag {
+    @include short;
+  }
+}
+@container (max-width: 280px) {
+  .tag[data-short^='+'] {
+    @include short;
+  }
+}
+.cell-line:has(.sub + .tag) {
+  flex-wrap: wrap;
+  max-height: 19px;
+  overflow: hidden;
+  > .sub {
+    flex: 1 1 0;
+    order: 1;
+    min-width: 40px;
+  }
+}
+.compare {
+  position: relative;
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 2px;
+  height: 22px;
+  margin-right: 4px;
+  padding-top: 3px;
+  box-sizing: border-box;
+  i {
+    height: 7px;
+    border-radius: 3px;
+  }
+  b {
+    position: absolute;
+    top: 0;
+    width: 2px;
+    height: 100%;
+    margin-left: -1px;
+  }
+}
+/* the numbers stay in line whatever their length */
+.compare ~ .cell-text {
+  flex: none;
+  width: 58px;
+  font-weight: 600;
+}
+.remove {
+  display: inline-flex;
+  border: 0;
+  padding: 0 2px;
+  vertical-align: middle;
+  background: transparent;
+  cursor: pointer;
+  --action-tone: #94a3b8;
+  &:hover,
+  &:focus-visible {
+    --action-tone: #dc2626;
+  }
+}
+.grid-editor {
+  width: 100%;
+  height: 24px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  text-align: right;
+}
+td:has(> .remove) {
+  padding: 0 2px;
+  text-align: center;
+}
+/* a row that does not open lines up with the names of the rows that do */
+td.level-1:not(:has(.arrow)) {
+  padding-left: 27px;
+}
+/* right-aligned headings may use the padding on their left */
+thead th.num:not(:has(app-split-state)) {
+  padding-left: 2px;
+}

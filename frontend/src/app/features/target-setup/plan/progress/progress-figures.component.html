@@ -1,0 +1,54 @@
+@let f = row().forecast;
+@let unit = row().kpi.unit;
+<div class="main" [attr.data-level]="f.level">
+  <span class="label">{{outcome(scope(), f)}}</span>
+  <strong class="level">{{num(f.value, unit)}}</strong>
+  <span class="change">
+    <b class="level">{{f.gap ? (f.gap < 0 ? '▼ ' : '▲ ') : ''}}{{signed(f.gap, unit)}}</b>
+    <span
+      >{{text.percent}} <b class="level">{{percent(f.percent)}}</b></span
+    >
+  </span>
+</div>
+<div>
+  @if (over()) {
+    <span class="label">{{text.target}}</span>
+    <b class="target">{{num(f.target, unit)}}</b>
+  } @else {
+    <span class="label">{{text.actualTarget}}</span>
+    <b class="actual">{{num(f.actual, unit)}}</b>
+    <small>/ {{num(f.target, unit)}}</small>
+  }
+  @if (reached(); as part) {
+    <span class="note">{{part}}</span>
+  }
+</div>
+@if (f.speed !== null) {
+  <div>
+    <span class="label">{{adds() ? text.speedRecent : text.averageRecent}}</span>
+    <b>{{num(f.speed, unit)}}</b>
+    @if (adds()) {
+      <small>/ {{text.perMonth}}</small>
+    }
+    @if (change(); as c) {
+      <span class="note">
+        <span class="trend" [class.good]="c.good" [class.bad]="c.good === false">{{c.text}}</span>
+        {{text.versusBefore}}
+      </span>
+    }
+  </div>
+}
+@if (f.needed !== null) {
+  <div [attr.data-level]="f.level">
+    <span class="label">{{text.neededShort}}</span>
+    @if (f.needed > 0) {
+      <b class="level">{{num(f.needed, unit)}}</b>
+      <small>/ {{text.perMonth}}</small>
+      @if (times(); as note) {
+        <span class="note level">{{note}}</span>
+      }
+    } @else {
+      <b class="good">{{text.covered}}</b>
+    }
+  </div>
+}

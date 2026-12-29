@@ -1,0 +1,47 @@
+@let text = localization.employeePlan.transfer;
+@let tp = localization.targetPlan;
+<div class="segments" role="radiogroup" [attr.aria-label]="tp.progress.scopeAria">
+  @for (s of scopes(); track s) {
+    <button
+      type="button"
+      role="radio"
+      [class.on]="scope() === s"
+      [attr.aria-checked]="scope() === s"
+      (click)="scope.set(s)"
+    >
+      {{s === 0 ? tp.progress.wholeYear : tp.progress.quarter.replace('{n}', '' + s)}}
+    </button>
+  }
+</div>
+<span class="tools">
+  <button type="button" class="tb" [disabled]="!picked()" (click)="suggest.emit()">
+    <app-action-icon name="suggest" />
+    {{text.suggest}}
+  </button>
+  <button type="button" class="tb" [disabled]="!picked()" (click)="clear.emit()">
+    <app-action-icon name="delete" />
+    {{text.clear}}
+  </button>
+  @if (secondary() !== null) {
+    <button
+      type="button"
+      class="tb"
+      [class.on]="secondary()"
+      [attr.aria-pressed]="secondary()"
+      (click)="toggleSecondary.emit()"
+    >
+      <app-action-icon name="layers" />
+      {{tp.progress.secondary}}
+    </button>
+  }
+  <button
+    type="button"
+    class="tb is-icon"
+    [disabled]="!canUndo()"
+    [attr.aria-label]="tp.undo"
+    [attr.title]="tp.undo"
+    (click)="undo.emit()"
+  >
+    <app-action-icon name="undo" />
+  </button>
+</span>

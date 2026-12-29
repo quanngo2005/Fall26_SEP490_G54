@@ -1,3 +1,5 @@
+export { ActionIconComponent } from './action-icon.component';
+export type { ActionIconName } from './action-icon.component';
 export { BulkSubmitBarComponent } from './bulk-submit-bar.component';
 export { CompareSliderComponent } from './compare-slider.component';
 export type { ComparePeriodMode } from './compare-slider.component';

@@ -63,7 +63,8 @@ public sealed class EmployeeImportService(
 
     public async Task<ImportPreviewDto> PreviewAsync(string fileName, Stream file, CancellationToken cancellationToken)
     {
-        var (rows, _) = await AnalyzeAsync(file, cancellationToken);
+        var (rows, ctx) = await AnalyzeAsync(file, cancellationToken);
+        var transfers = await TransfersAsync(rows, ctx, cancellationToken);
 
         var invalid = rows.Count(r => r.Errors.Count > 0);
         var create = rows.Count(r => r.Errors.Count == 0 && !r.IsUpdate);
@@ -72,7 +73,46 @@ public sealed class EmployeeImportService(
         return new ImportPreviewDto(
             fileName,
             new ImportSummaryDto(rows.Count, rows.Count - invalid, invalid, create, update),
-            rows.Select(ToPreviewRow).ToList());
+            rows.Select(r => ToPreviewRow(r) with { Transfer = transfers.GetValueOrDefault(r.RowNumber) }).ToList());
+    }
+
+    /// <summary>The department changes of the valid rows, by row number.</summary>
+    private async Task<Dictionary<int, ImportTransferDto>> TransfersAsync(List<EmployeeOrgRow> rows, ImportContext ctx, CancellationToken ct)
+    {
+        var byId = ctx.DepartmentsByCode.Values.ToDictionary(d => d.Id);
+        var moving = rows
+            .Where(r => r.Errors.Count == 0 && r.IsUpdate)
+            .Select(r => (Row: r, Employee: ctx.EmployeesByCode[r.EmployeeCode!]))
+            .Where(m => !string.Equals(byId[m.Employee.DepartmentId].Code, m.Row.DeptCode, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var result = new Dictionary<int, ImportTransferDto>();
+        if (moving.Count == 0)
+        {
+            return result;
+        }
+
+        // one scheduled earlier this month has the same day
+        var from = EmployeeService.NextTransferDate((time ?? TimeProvider.System).GetBusinessToday());
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments, ct);
+        var units = moving.ToDictionary(m => m.Employee.Id, m => DepartmentHandover.UnitOf(hierarchy, m.Employee.DepartmentId));
+        var left = await DepartmentHandover.KpisLeftAsync(db, hierarchy, units, from, ct);
+        var managers = new Dictionary<Guid, string?>();
+        foreach (var (row, employee) in moving)
+        {
+            var unit = units[employee.Id];
+            var within = ctx.DepartmentsByCode.TryGetValue(row.DeptCode!, out var target) && DepartmentHandover.UnitOf(hierarchy, target.Id) == unit;
+            if (!managers.TryGetValue(unit, out var manager))
+            {
+                var managerIds = await NotificationRecipients.ActiveDepartmentManagersAsync(db, unit, ct);
+                managers[unit] = manager = await db.Employees.AsNoTracking().Where(e => managerIds.Contains(e.Id))
+                    .OrderBy(e => e.EmployeeCode).Select(e => e.FullName).FirstOrDefaultAsync(ct);
+            }
+
+            result[row.RowNumber] = new ImportTransferDto(
+                byId[employee.DepartmentId].Name, row.DeptName!, from, within ? 0 : left.GetValueOrDefault(employee.Id), manager);
+        }
+
+        return result;
     }
 
     public async Task<ImportCommitResultDto> CommitAsync(Stream file, CancellationToken cancellationToken)
@@ -93,7 +133,13 @@ public sealed class EmployeeImportService(
 
         try
         {
-            var result = await uow.ExecuteInTransactionAsync(ct => WriteAsync(validRows, skippedRows, ctx, ct), cancellationToken);
+            var moves = new List<DepartmentMove>();
+            var result = await uow.ExecuteInTransactionAsync(ct => WriteAsync(validRows, skippedRows, ctx, moves, ct), cancellationToken);
+            if (moves.Count > 0 && notifier is not null)
+            {
+                await DepartmentHandover.TellManagersAsync(db, notifier, moves, cancellationToken);
+            }
+
             if (skippedRows.Count > 0 && notifier is not null)
             {
                 var adminIds = await NotificationRecipients.ActiveAdminsAsync(db, cancellationToken);
@@ -460,6 +506,7 @@ public sealed class EmployeeImportService(
         List<EmployeeOrgRow> rows,
         List<ImportSkippedRowDto> skippedRows,
         ImportContext ctx,
+        List<DepartmentMove> moves,
         CancellationToken ct)
     {
         var departments = new Dictionary<string, Department>(ctx.DepartmentsByCode, StringComparer.OrdinalIgnoreCase);
@@ -505,8 +552,12 @@ public sealed class EmployeeImportService(
             }
             else
             {
-                await EmployeeService.ScheduleDepartmentTransferAsync(db, employee, departmentId, row.Status, today,
-                    allowCurrentDepartment: true, ct);
+                if (await EmployeeService.ScheduleDepartmentTransferAsync(db, employee, departmentId, row.Status, today,
+                    allowCurrentDepartment: true, ct) is { } on)
+                {
+                    moves.Add(new DepartmentMove(employee.Id, employee.EmployeeCode, row.FullName!, employee.DepartmentId, departmentId, on));
+                }
+
                 await EmployeeService.SyncEmploymentHistoryAsync(db, employee, row.Status, today, ct);
                 updated++;
             }

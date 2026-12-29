@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   MyTargetConfirmResult,
+  MyTargetChange,
   MyTargetFeedback,
   MyTargetFeedbackRequest,
   MyTargetProgress,
@@ -36,6 +37,29 @@ export class MyTargetsService {
   feedback(year: number, request: MyTargetFeedbackRequest): Observable<MyTargetFeedback> {
     return this.http
       .post<ApiResponse<MyTargetFeedback>>(`${this.url}/${year}/feedback`, request)
+      .pipe(map((response) => response.data));
+  }
+
+  /** What the employee sent about a KPI, latest first, with the replies. */
+  myFeedback(year: number, kpiId: string): Observable<MyTargetFeedback[]> {
+    const params = new HttpParams().set('kpiId', kpiId);
+    return this.http
+      .get<ApiResponse<MyTargetFeedback[]>>(`${this.url}/${year}/my-feedback`, { params })
+      .pipe(map((response) => response.data));
+  }
+
+  /** The feedback of a department's employees, every year, latest first. */
+  received(departmentId: string): Observable<MyTargetFeedback[]> {
+    const params = new HttpParams().set('departmentId', departmentId);
+    return this.http
+      .get<ApiResponse<MyTargetFeedback[]>>(`${this.url}/feedback`, { params })
+      .pipe(map((response) => response.data));
+  }
+
+  changes(year: number, employeeId: string, kpiId: string): Observable<MyTargetChange[]> {
+    const params = new HttpParams().set('employeeId', employeeId).set('kpiId', kpiId);
+    return this.http
+      .get<ApiResponse<MyTargetChange[]>>(`${this.url}/${year}/change-log`, { params })
       .pipe(map((response) => response.data));
   }
 

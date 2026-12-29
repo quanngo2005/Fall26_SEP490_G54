@@ -4,6 +4,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.Handover;
+using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +22,7 @@ public sealed partial class HandoverService(
     AppDbContext db,
     IPermissionService permissions,
     INotifier notifier,
+    IEmployeePeriodService targets,
     IOptions<SystemParametersOptions> parameters,
     ILogger<HandoverService> logger,
     TimeProvider time) : IHandoverService
@@ -36,11 +38,17 @@ public sealed partial class HandoverService(
             new EventId(3, "HandoverRequested"),
             "Handover audit: Action=REQUEST, HandoverId={HandoverId}, WorkId={WorkId}, FromEmployeeId={FromEmployeeId}, ToEmployeeId={ToEmployeeId}");
 
-    private static readonly Action<ILogger, Guid, int, Exception?> LogTargetsMoved =
-        LoggerMessage.Define<Guid, int>(
+    private static readonly Action<ILogger, Guid, int, int, Exception?> LogTargetsMoved =
+        LoggerMessage.Define<Guid, int, int>(
             LogLevel.Information,
             new EventId(1, "HandoverTargetsMoved"),
-            "Handover audit: Action=MOVE_TARGETS, HandoverId={HandoverId}, MovedKpiMonths={MovedKpiMonths}");
+            "Handover audit: Action=MOVE_TARGETS, HandoverId={HandoverId}, MovedKpiMonths={MovedKpiMonths}, RequestedKpiMonths={RequestedKpiMonths}");
+
+    private static readonly Action<ILogger, Guid, DateOnly, Exception?> LogTargetsKept =
+        LoggerMessage.Define<Guid, DateOnly>(
+            LogLevel.Warning,
+            new EventId(4, "HandoverTargetsKept"),
+            "Handover audit: Action=KEEP_TARGETS, HandoverId={HandoverId}, Month={Month}");
 
     private static readonly Action<ILogger, string, Guid, Guid, Guid, Guid, Exception?> LogHandoverDecided =
         LoggerMessage.Define<string, Guid, Guid, Guid, Guid>(
@@ -146,10 +154,9 @@ public sealed partial class HandoverService(
             UpdatedAt = now,
         };
         db.TaskHandovers.Add(handover);
-        var movedMonths = 0;
         if (transfer)
         {
-            movedMonths = await MoveWorkAsync(handover, work, handedOverStatus, caller.Id, now, cancellationToken);
+            MoveWork(handover, work, handedOverStatus, caller.Id, now);
         }
 
         try
@@ -167,8 +174,8 @@ public sealed partial class HandoverService(
         if (transfer)
         {
             LogHandoverDecided(logger, "TRANSFER", handover.Id, workId, from.Id, recipient.Id, null);
-            LogTargetsMoved(logger, handover.Id, movedMonths, null);
             await notifier.TryPublishAsync(AutomaticNotifications.HandoverDecided(handover, work, from, recipient, caller.Id), cancellationToken);
+            return Map(handover, work, from, recipient) with { Targets = await MoveTargetsAsync(handover, work, from, caller) };
         }
         else
         {
@@ -179,11 +186,8 @@ public sealed partial class HandoverService(
         return Map(handover, work, from, recipient);
     }
 
-    /// <summary>
-    /// Moves the work to the recipient (it becomes HANDED_OVER) and its expected result from the giver's monthly KPI target
-    /// to the recipient's. Returns how many (KPI, month) pairs were moved.
-    /// </summary>
-    private async Task<int> MoveWorkAsync(TaskHandover handover, Work work, WorkStatus nextStatus, Guid decidedBy, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The work is the recipient's from now on and becomes HANDED_OVER.</summary>
+    private static void MoveWork(TaskHandover handover, Work work, WorkStatus nextStatus, Guid decidedBy, DateTimeOffset now)
     {
         handover.Status = HandoverStatus.Accepted;
         handover.AcceptedAt = now;
@@ -192,7 +196,55 @@ public sealed partial class HandoverService(
         work.AssigneeEmployeeId = handover.ToEmployeeId;
         work.Status = nextStatus;
         work.UpdatedAt = now;
-        return await HandoverTargetAdjuster.MoveAsync(db, work, handover.FromEmployeeId, handover.ToEmployeeId, decidedBy, time.GetBusinessToday(), now, cancellationToken);
+    }
+
+    /// <summary>
+    /// The expected result of the work (<see cref="Work.TargetValue"/>) goes with it, from the giver's target of this month
+    /// and the next to the recipient's, for every SUM KPI its type has then. The work has changed hands already: a target
+    /// that cannot follow stays where it is, and a caller who closes the page does not stop the rest.
+    /// </summary>
+    private async Task<EmployeeChangesResultDto> MoveTargetsAsync(TaskHandover handover, Work work, Employee giver, Employee caller)
+    {
+        var cancellationToken = CancellationToken.None;
+        var (applied, requested) = (new List<string>(), new List<string>());
+        if (work.TargetValue is not > 0 || work.WorkTypeId is null || caller.Account is null)
+        {
+            return new EmployeeChangesResultDto(applied, requested);
+        }
+
+        var type = await db.WorkTypes.AsNoTracking()
+            .Include(w => w.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
+            .FirstOrDefaultAsync(w => w.Id == work.WorkTypeId, cancellationToken);
+        var department = DepartmentHandover.UnitOf(await DepartmentHierarchy.LoadAsync(db.Departments, cancellationToken), giver.DepartmentId);
+        var today = time.GetBusinessToday();
+        foreach (var date in new[] { today, new DateOnly(today.Year, today.Month, 1).AddMonths(1) })
+        {
+            var kpis = (type?.WorkTypeKpis.Select(k => k.KpiDefinitionId).Distinct() ?? [])
+                .Where(id => VerifiedResultRecorder.SelectInEffectMapping(type, date, id) is not null)
+                .ToList();
+            if (kpis.Count == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                var result = await targets.MoveWithWorkAsync(
+                    new WorkTargetMove(department, date, giver.Id, handover.ToEmployeeId, kpis, work.TargetValue.Value, $"Bàn giao công việc {work.Code}"),
+                    caller.Account.Id, cancellationToken);
+                applied.AddRange(result.Applied);
+                requested.AddRange(result.Requested);
+            }
+            catch (Exception ex) when (ex is AppException or DbUpdateException)
+            {
+                // nothing half-changed may be saved with what comes next
+                db.ChangeTracker.Clear();
+                LogTargetsKept(logger, handover.Id, date, ex);
+            }
+        }
+
+        LogTargetsMoved(logger, handover.Id, applied.Count, requested.Count, null);
+        return new EmployeeChangesResultDto(applied.Distinct().ToList(), requested.Distinct().ToList());
     }
 
     private async Task SaveDecisionAsync(CancellationToken cancellationToken)

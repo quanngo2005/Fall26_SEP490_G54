@@ -40,6 +40,30 @@ describe('TargetPlanService', () => {
     expect(result).toEqual(plan);
   });
 
+  it('reads the employees behind a published year', () => {
+    let names: string[] = [];
+    service.employees('b', 2026).subscribe((rows) => (names = rows.map((r) => r.employeeName)));
+    const request = http.expectOne(`${base}/year-plan/employees?branchId=b&year=2026`);
+    expect(request.request.method).toBe('GET');
+    request.flush({ success: true, data: { year: 2026, rows: [{ employeeName: 'An' }] } });
+    expect(names).toEqual(['An']);
+  });
+
+  it('reads how far a unit has met a year', () => {
+    let met: number | undefined;
+    service.completion('d', 2026).subscribe((value) => (met = value.met));
+    const request = http.expectOne(`${base}/plan-completion?departmentId=d&year=2026`);
+    expect(request.request.method).toBe('GET');
+    request.flush({ success: true, data: { met: 14 } });
+    expect(met).toBe(14);
+
+    service.completion('d', 2026, 3).subscribe();
+    http.expectOne(`${base}/plan-completion?departmentId=d&year=2026&quarter=3`).flush({
+      success: true,
+      data: { met: 13 },
+    });
+  });
+
   it('lists the plans of a branch and deletes a draft year', () => {
     let years: number[] = [];
     service.list('b').subscribe((value) => (years = value.map((p) => p.year)));
@@ -132,15 +156,43 @@ describe('TargetPlanService', () => {
       .expectOne(`${base}/year-plan/versions/v/impact`)
       .flush({ success: true, data: { departments: [], employees: [] } });
 
-    service.applyVersion('v', 'Lý do').subscribe();
+    const input = {
+      reasonType: 'DOCUMENT' as const,
+      reason: 'Lý do',
+      documentNumber: '1287/QĐ',
+      documentDate: '2026-11-18',
+    };
+    service.applyVersion('v', input).subscribe();
     const apply = http.expectOne(`${base}/year-plan/versions/v/apply`);
-    expect(apply.request.body).toEqual({ reason: 'Lý do' });
+    expect(apply.request.body).toEqual(input);
     apply.flush({ success: true, data: { id: 'v' } });
 
     service.deleteVersion('v').subscribe();
     const remove = http.expectOne(`${base}/year-plan/versions/v`);
     expect(remove.request.method).toBe('DELETE');
     remove.flush(null);
+  });
+
+  it('puts, reads and takes back the document of a version', () => {
+    const url = `${base}/year-plan/versions/v/document`;
+    const file = new File(['x'], 'QD.pdf', { type: 'application/pdf' });
+    service.saveVersionDocument('v', file).subscribe();
+    const put = http.expectOne(url);
+    expect(put.request.method).toBe('PUT');
+    expect(((put.request.body as FormData).get('file') as File).name).toBe('QD.pdf');
+    put.flush({ success: true, data: { id: 'v' } });
+
+    let read: Blob | undefined;
+    service.versionDocument('v').subscribe((blob) => (read = blob));
+    const get = http.expectOne(url);
+    expect(get.request.responseType).toBe('blob');
+    get.flush(new Blob(['x']));
+    expect(read?.size).toBe(1);
+
+    service.deleteVersionDocument('v').subscribe();
+    const remove = http.expectOne(url);
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush({ success: true, data: { id: 'v' } });
   });
 
   it('adds and removes KPIs', () => {
@@ -150,7 +202,16 @@ describe('TargetPlanService', () => {
     request.flush({ success: true, data: plan });
   });
 
-  it('downloads the pre-filled template', () => {
+  it('gives KPIs to departments and takes them back', () => {
+    const add = [{ kpiId: 'k', departmentId: 'd' }];
+    service.updateDepartments('b', 2027, add, []).subscribe();
+    const request = http.expectOne(`${base}/year-plan/departments`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ branchId: 'b', year: 2027, add, remove: [] });
+    request.flush({ success: true, data: plan });
+  });
+
+  it('downloads the template to fill in', () => {
     service.downloadTemplate('b', 2027).subscribe();
     const request = http.expectOne(`${base}/import/template?year=2027&branchId=b`);
     expect(request.request.responseType).toBe('blob');

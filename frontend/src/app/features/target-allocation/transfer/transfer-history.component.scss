@@ -1,0 +1,59 @@
+article {
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h3,
+p,
+ul {
+  margin: 0;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+time {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 12px;
+}
+.why {
+  margin: 6px 0 8px;
+  color: #334155;
+  font-size: 13px;
+  small {
+    display: block;
+    color: #64748b;
+  }
+}
+ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+li {
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #f8fafc;
+  > span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+  }
+}
+.who {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 23px;
+  font-variant-numeric: tabular-nums;
+}

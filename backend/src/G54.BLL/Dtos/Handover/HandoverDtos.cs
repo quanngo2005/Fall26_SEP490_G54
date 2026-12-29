@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.TargetAllocation;
+
 namespace G54.BLL.Dtos.Handover;
 
 /// <summary>Body of <c>POST /works/{workId}/handovers</c>.</summary>
@@ -37,7 +39,11 @@ public sealed record HandoverDetailDto(
     string Status,
     DateTimeOffset HandoverAt,
     DateTimeOffset? AcceptedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>The targets that went with the work just handed over: changed at once, or waiting for the branch manager.</summary>
+    public EmployeeChangesResultDto? Targets { get; init; }
+}
 
 /// <summary>A colleague a work can be handed over to (<c>GET /handovers/recipients</c>).</summary>
 public sealed record HandoverRecipientDto(

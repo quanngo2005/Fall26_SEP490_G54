@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.IO;
 using System.Text.Json;
 using G54.Api.Middleware;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace G54.UnitTests;
@@ -125,6 +127,38 @@ public sealed class ApiResponseAndExceptionTests
         Assert.DoesNotContain("Sensitive DB error", body);
         Assert.Contains(ErrorCodes.InternalError, body);
         Assert.Contains("internal-trace-id", body);
+    }
+
+    /// <summary>Two people changing the same targets is a 409 to read again; any other database refusal stays a 500.</summary>
+    [Theory]
+    [InlineData("P0001", "Children sum (900) must sum to parent target (1000)", 409, ErrorCodes.TargetInvalidState)]
+    [InlineData("23505", "duplicate key value violates unique constraint \"ux_target_assignment_root\"", 409, ErrorCodes.TargetInvalidState)]
+    [InlineData("P0001", "Child is outside the organisation of its parent", 500, ErrorCodes.InternalError)]
+    [InlineData("23505", "duplicate key value violates unique constraint \"ux_employee_code\"", 500, ErrorCodes.InternalError)]
+    public async Task GlobalExceptionHandler_TargetsChangedMeanwhile_IsAConflict(string sqlState, string message, int status, string errorCode)
+    {
+        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance);
+        var refused = new DatabaseRefusal(sqlState, message);
+
+        // raw at commit (deferred trigger), or wrapped by EF at SaveChanges
+        foreach (var exception in new Exception[] { refused, new DbUpdateException("save", refused) })
+        {
+            var context = new DefaultHttpContext();
+            context.Response.Body = new MemoryStream();
+
+            Assert.True(await handler.TryHandleAsync(context, exception, CancellationToken.None));
+
+            Assert.Equal(status, context.Response.StatusCode);
+            context.Response.Body.Position = 0;
+            using var body = await JsonDocument.ParseAsync(context.Response.Body);
+            Assert.Equal(errorCode, body.RootElement.GetProperty("errorCode").GetString());
+            Assert.DoesNotContain(message, body.RootElement.GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+    }
+
+    private sealed class DatabaseRefusal(string sqlState, string message) : DbException(message)
+    {
+        public override string SqlState => sqlState;
     }
 
     [Fact]

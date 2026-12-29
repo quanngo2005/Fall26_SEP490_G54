@@ -50,14 +50,16 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
         Validate(rows, context);
         foreach (var row in rows)
         {
-            row.Action = row.Errors.Count > 0 ? "INVALID" : Classify(row, context);
+            row.Action = row.IsNotAssigned ? "NOT_ASSIGNED" : row.Errors.Count > 0 ? "INVALID" : Classify(row, context);
+            row.Overwrites = row.Action == "UPDATE"
+                && context.CurrentByKpiId[context.KpiByCode[row.KpiCode!].Id].ValueSource != TargetValueSources.Empty;
         }
 
         return (rows, context);
     }
 
-    /// <summary>KPIs that already have a Branch-Year target for this branch+year but are absent from the file
-    /// (section 3.5: they are left untouched, only listed so the preview can show them).</summary>
+    /// <summary>KPIs of the plan the file gives no number for: absent, or listed with an empty number. A row with an error
+    /// still counts as in the file.</summary>
     public static IReadOnlyList<KpiDefinition> KpisNotInFile(IReadOnlyList<BranchYearTargetRow> rows, BranchYearTargetContext context)
     {
         var codesInFile = rows.Select(r => r.KpiCode).Where(c => c is not null).Select(c => c!)
@@ -71,10 +73,10 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
 
     private static void Validate(List<BranchYearTargetRow> rows, BranchYearTargetContext context)
     {
-        foreach (var row in rows)
+        // A KPI left without a number is not assigned to the branch: it is neither written nor an error.
+        foreach (var row in rows.Where(r => !r.IsNotAssigned))
         {
             Require(row, KpiTargetSheetReader.KpiCodeColumn, row.KpiCodeRaw);
-            Require(row, KpiTargetSheetReader.YearColumn, row.YearRaw);
             BranchYearTargetFieldFormatRule.Validate(row);
             BranchYearTargetQuarterRule.Validate(row);
             BranchYearTargetCatalogRule.Validate(row, context);
@@ -106,7 +108,8 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
             return "CREATE";
         }
 
-        return existing.TargetValue == row.YearValue ? "UNCHANGED" : "UPDATE";
+        // a KPI with no number yet is stored as 0: a 0 from the file is its first number, as the committer counts it
+        return existing.TargetValue == row.YearValue && existing.ValueSource != TargetValueSources.Empty ? "UNCHANGED" : "UPDATE";
     }
 
     private async Task<BranchYearTargetContext> LoadContextAsync(
@@ -120,16 +123,18 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
 
         await DepartmentAccessGuard.EnsureDepartmentAccessAsync(uow, permissions, userId, branchId, cancellationToken);
 
-        var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken)
-            ?? throw new NotFoundException($"Year period {year} not found.");
-        if (yearPeriod.Status != PeriodStatus.Open)
+        // A new year has no period until its plan is created: its file can already be checked, not written.
+        var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken);
+        if (yearPeriod is not null && yearPeriod.Status != PeriodStatus.Open)
         {
             throw new ConflictException("Evaluation period is not open.", ErrorCodes.TargetPeriodNotOpen);
         }
 
         // Tracked: the committer mutates these entities directly (existing.TargetValue = ...) and relies on
         // SaveChangesAsync to pick up the change, so an AsNoTracking() read here would silently drop updates.
-        var currentByKpiId = await GetCurrentBranchYearRowsAsync(branchId, yearPeriod.Id, tracked: true, cancellationToken);
+        var currentByKpiId = yearPeriod is null
+            ? []
+            : await GetCurrentBranchYearRowsAsync(branchId, yearPeriod.Id, tracked: true, cancellationToken);
 
         // G6/D5: re-importing over a branch year that already went ACTIVE (published) is blocked;
         // revising a published plan goes through the allocation screens.

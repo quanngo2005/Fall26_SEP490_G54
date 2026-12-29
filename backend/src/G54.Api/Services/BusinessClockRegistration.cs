@@ -5,6 +5,27 @@ namespace G54.Api.Services;
 
 public static class BusinessClockRegistration
 {
+    public const string BusinessDateHeader = "X-Business-Date";
+
+    /// <summary>
+    /// Sends the pinned day with every answer, so the web app counts from the same day as the API. Nothing is sent on the
+    /// system clock, the only one allowed in Production.
+    /// </summary>
+    public static IApplicationBuilder UseBusinessDateHeader(this IApplicationBuilder app)
+    {
+        if (app.ApplicationServices.GetRequiredService<TimeProvider>() is not BusinessClockTimeProvider clock)
+        {
+            return app;
+        }
+
+        var day = clock.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return app.Use(async (context, next) =>
+        {
+            context.Response.Headers[BusinessDateHeader] = day;
+            await next();
+        });
+    }
+
     public static IServiceCollection AddBusinessClock(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {

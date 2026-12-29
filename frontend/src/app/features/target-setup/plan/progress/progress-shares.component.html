@@ -1,0 +1,94 @@
+@let unit = kpi().unit;
+@if (!compact()) {
+  <h3>{{title()}}</h3>
+}
+<div class="body">
+  @if (ring(); as slices) {
+    <svg viewBox="0 0 168 168" aria-hidden="true">
+      @for (path of slices; track $index) {
+        <path [attr.d]="path" [attr.data-part]="part($index)" fill-rule="evenodd" />
+      }
+      <text x="84" y="86">{{num(actual(), unit)}}</text>
+      <text x="84" y="107" class="small">{{text.actual}}</text>
+    </svg>
+  }
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{who()}}</th>
+          @if (!compact()) {
+            <th scope="col">{{text.target}}</th>
+            <th scope="col">{{text.actual}}</th>
+          }
+          @if (adds()) {
+            <th scope="col">{{text.share}}</th>
+          }
+          @if (!over()) {
+            <th scope="colgroup" colspan="2">{{text.speed}}</th>
+            @if (!compact() && adds()) {
+              <th scope="col">{{text.needed}}</th>
+            }
+          }
+          <th scope="col">{{text.gap}}</th>
+          <th scope="col">{{text.percent}}</th>
+          @if (openable()) {
+            <th></th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (line of lines(); track line.id) {
+          @let f = line.forecast;
+          <tr [attr.data-level]="f.level">
+            <th scope="row">
+              @if (ring()) {
+                <i [attr.data-part]="part($index)" aria-hidden="true"></i>
+              }
+              {{line.name}}
+            </th>
+            @if (!compact()) {
+              <td class="target">{{num(f.target, unit)}}</td>
+              <td>{{num(f.actual, unit)}}</td>
+            }
+            @if (adds()) {
+              <td class="strong">{{line.percent === null ? '—' : percent(line.percent)}}</td>
+            }
+            @if (!over()) {
+              <td class="speed">{{adds() ? num(f.speed, unit) : ''}}</td>
+              <td
+                class="trend"
+                [class.good]="line.trend?.good"
+                [class.bad]="line.trend?.good === false"
+              >
+                {{line.trend?.text}}
+              </td>
+              @if (!compact() && adds()) {
+                <td class="level" [class.good]="f.needed === 0">
+                  {{f.needed === null ? '' : f.needed === 0 ? text.covered : num(f.needed, unit)}}
+                </td>
+              }
+            }
+            <td class="level">{{signed(f.gap, unit)}}</td>
+            <td>
+              <span class="pill">{{percent(f.percent)}}</span>
+            </td>
+            @if (openable()) {
+              <td class="eye">
+                <button
+                  type="button"
+                  class="view"
+                  [attr.aria-label]="text.openUnit.replace('{name}', line.name)"
+                  [attr.title]="text.openUnit.replace('{name}', line.name)"
+                  (click)="opened.emit(line.id)"
+                >
+                  <app-action-icon name="view" />
+                </button>
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

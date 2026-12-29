@@ -1,0 +1,118 @@
+@let t = localization.targetPlan;
+<app-adjust-sheet
+  icon="kpi"
+  [heading]="localization.targetPlan.progress.primary"
+  [note]="summary()"
+  [legend]="grid.wide() ? legend() : []"
+>
+  @if (hasLinks()) {
+    <span class="linked" tools><app-action-icon name="link" /> {{linkText()}}</span>
+  }
+  <app-plan-grid
+    #grid
+    [columns]="columns()"
+    [rows]="rows()"
+    [cell]="cell"
+    [parse]="parse"
+    [formatTotal]="formatTotal"
+    [version]="store.version()"
+    [pickedRow]="picked()"
+    (commit)="commit($event)"
+    (notify)="notify.emit($event)"
+    (selectRow)="picked.set($event.id)"
+    (clickRow)="pick($event)"
+    (toggleRow)="toggle($event.id)"
+    (removeRow)="remove($event)"
+  >
+    <ng-template #slot let-row>
+      @switch (row.slot) {
+        @case ('department') {
+          @let id = refOf(row);
+          @let total = kpisOfScope(id).length;
+          @let done = doneIn(id);
+          @let target = departmentClear(id);
+          <div class="scope" [class.is-open]="open().has(id)">
+            <button
+              type="button"
+              class="scope-name"
+              [attr.aria-expanded]="open().has(id)"
+              (click)="toggle(id)"
+            >
+              <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
+              {{scopeName(id)}}
+            </button>
+            @if (store.canShape() && target.count && open().has(id)) {
+              <span class="actions">
+                <button type="button" class="act" (click)="target.run()">
+                  <app-action-icon name="delete" />
+                  {{target.label}}
+                </button>
+              </span>
+            }
+            <app-split-state
+              class="scope-done"
+              [text]="countText(t.split.kpis, done, total)"
+              [state]="{ done: done === total, note: '' }"
+            />
+          </div>
+        }
+        @case ('actions') {
+          <div class="row-actions">
+            @for (action of actionsOf(refOf(row)); track action.icon) {
+              <button type="button" class="act" (click)="action.run()">
+                <app-action-icon [name]="action.icon" /> {{action.label}}
+              </button>
+            }
+          </div>
+        }
+        @case ('shape') {
+          @let kpi = kpiById(refOf(row));
+          <div class="row-actions">
+            <app-plan-row-picker
+              [buttonLabel]="t.rowPicker.addDept"
+              [searchPlaceholder]="t.rowPicker.searchDept"
+              [allCategoriesLabel]="t.rowPicker.allDeptCats"
+              [emptyLabel]="t.rowPicker.empty"
+              [options]="addableDepartments(kpi)"
+              (pick)="addDepartments(kpi, $event)"
+            />
+            @if (store.isAdded(kpi, null)) {
+              <button type="button" class="act" (click)="store.updateKpis([], [kpi.kpiId])">
+                <app-action-icon name="delete" /> {{t.version.added.drop}}
+              </button>
+            }
+          </div>
+        }
+        @case ('chart') {
+          @let c = chartOf(refOf(row));
+          <app-plan-period-chart
+            [heading]="c.heading"
+            [target]="c.target"
+            [actual]="c.actual"
+            [plan]="c.plan"
+            [planActual]="c.planActual"
+            [planYear]="year()"
+            [tick]="c.tick"
+            [format]="c.format"
+          >
+            @if (store.isDraft()) {
+              <span class="actions">
+                <button type="button" class="act" (click)="fill(c.kpi)">
+                  <app-action-icon name="suggest" /> {{t.splitKpi}}
+                </button>
+                @if (c.count && store.canShape()) {
+                  <button type="button" class="act" (click)="c.clear()">
+                    <app-action-icon name="delete" /> {{c.label}}
+                  </button>
+                }
+              </span>
+            }
+          </app-plan-period-chart>
+        }
+        @default {
+          <p class="empty">{{t.noMatch}}</p>
+        }
+      }
+    </ng-template>
+  </app-plan-grid>
+</app-adjust-sheet>

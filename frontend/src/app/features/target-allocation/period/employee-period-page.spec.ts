@@ -25,7 +25,6 @@ const acc: EmployeePeriodKpi = {
   aggregationType: 'SUM',
   direction: 'HIGHER_BETTER',
   groupName: 'Kinh doanh',
-  editable: true,
   target: 12,
   actual: 3,
   closedActual: 3,
@@ -104,11 +103,6 @@ describe('EmployeePeriodPageComponent', () => {
     Array.from(page.querySelectorAll('button')).find((b) =>
       b.textContent?.includes(text),
     ) as HTMLButtonElement;
-  const type = (input: HTMLInputElement, value: string): void => {
-    input.value = value;
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-  };
 
   function create(data: EmployeePeriod = period()): void {
     api.getPeriod.and.returnValue(of(data));
@@ -133,10 +127,7 @@ describe('EmployeePeriodPageComponent', () => {
   }
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<EmployeePlanService>('EmployeePlanService', [
-      'getPeriod',
-      'savePeriod',
-    ]);
+    api = jasmine.createSpyObj<EmployeePlanService>('EmployeePlanService', ['getPeriod']);
     params = new BehaviorSubject(convertToParamMap({ year: '2026', period: 'm12' }));
   });
 
@@ -146,7 +137,9 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('h1')?.textContent).toContain('Theo dõi chỉ tiêu tháng 12/2026');
     expect(page.querySelector('.strip')?.textContent).toContain('26% · chốt 6/23 ngày làm việc');
     expect(page.querySelector('.kpi .badge')?.textContent).toContain('Hơi chậm');
-    expect(page.querySelector('.glossary')?.textContent).toContain('TĐ chuẩn');
+    expect(page.querySelector('.glossary')?.textContent).toContain(
+      'Tiến độ chuẩn = ngày làm việc đã chốt ÷ ngày làm việc của kỳ',
+    );
     const rows = page.querySelectorAll('.people tbody tr');
     expect(rows[0].textContent).toContain('Trần Thị Bình');
     expect(rows[0].textContent).toContain('Có nguy cơ');
@@ -177,50 +170,30 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('.kpi')).not.toBeNull();
   });
 
-  it('reassigns: totals must match, a reason is required, then saves', () => {
+  it('adjusts a period that has not ended on its own page, from its first month', () => {
     create();
-    api.savePeriod.and.returnValue(of(period()));
     button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
-    type(cells[0], '3');
-    expect(page.querySelector('.people tbody .badge')?.textContent).toContain('Tính khi lưu');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('tổng KH mới phải bằng 12');
-
-    type(cells[1], '9');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('Nhập lý do');
-
-    type(page.querySelector<HTMLInputElement>('input.reason')!, 'Bình nghỉ phép');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(api.savePeriod).toHaveBeenCalledWith('d1', 2026, 'M12', 'Bình nghỉ phép', [
-      { kpiId: 'k1', employeeId: 'e1', value: 3 },
-      { kpiId: 'k1', employeeId: 'e2', value: 9 },
-    ]);
-    expect(page.querySelector('.message')?.textContent).toContain('Đã lưu điều chỉnh 2 ô');
+    expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'adjust'], {
+      queryParams: { month: 12 },
+    });
   });
 
-  it('shows the API error when saving fails', () => {
-    create();
-    api.savePeriod.and.returnValue(
-      throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Kỳ đã khoá.' } })),
+  it('shows rounded money with its unit in words', () => {
+    create(
+      period({
+        kpis: [
+          {
+            ...acc,
+            unit: 'VND',
+            target: 12_345_600_000,
+            departmentTarget: 12_345_600_000,
+            employees: [{ ...acc.employees[0], target: 12_345_600_000 }],
+          },
+        ],
+      }),
     );
-    button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
-    type(cells[0], '5');
-    type(cells[1], '7');
-    type(page.querySelector<HTMLInputElement>('input.reason')!, 'Lý do');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('Kỳ đã khoá.');
-    button('Huỷ').click();
-    fixture.detectChanges();
-    expect(page.querySelector('input.cell')).toBeNull();
+    expect(page.querySelector('.kpi')?.textContent).toContain('12.346');
+    expect(page.querySelector('.kpi')?.textContent).toContain('triệu đồng');
   });
 
   it('shows an ended period as results only', () => {
@@ -278,7 +251,7 @@ describe('EmployeePeriodChartComponent', () => {
     const fixture = TestBed.createComponent(EmployeePeriodChartComponent);
     const model: PeriodChartModel = {
       title: 'KPI · KH và TH',
-      sub: 'ĐVT: TK',
+      sub: 'Đơn vị: TK',
       hint: 'gợi ý',
       legend: { target: 'KH', actual: 'TH', future: 'Chưa tới' },
       aria: 'biểu đồ',

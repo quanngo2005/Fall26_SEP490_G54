@@ -146,11 +146,11 @@ let nextSelectId = 0;
         justify-content: space-between;
         gap: 8px;
         width: 100%;
-        height: 38px;
+        height: var(--select-height, 38px);
         box-sizing: border-box;
-        border: 1px solid #cbd5e1;
-        border-radius: 4px;
-        background: #fff;
+        border: 1px solid var(--select-border, #cbd5e1);
+        border-radius: var(--select-radius, 4px);
+        background: var(--select-background, #fff);
         color: #1e293b;
         cursor: pointer;
         font:
@@ -168,7 +168,7 @@ let nextSelectId = 0;
         }
 
         &:focus-visible {
-          border-color: #002b49;
+          border-color: var(--select-focus, #002b49);
           box-shadow: 0 0 0 3px rgb(0 43 73 / 10%);
           outline: none;
         }
@@ -182,7 +182,7 @@ let nextSelectId = 0;
       }
 
       .ui-select-root.is-open .ui-select-trigger {
-        border-color: #002b49;
+        border-color: var(--select-focus, #002b49);
         box-shadow: 0 0 0 3px rgb(0 43 73 / 10%);
       }
 
@@ -206,13 +206,14 @@ let nextSelectId = 0;
       }
 
       .ui-select-prefix {
+        display: var(--select-prefix, inline);
         flex: 0 0 auto;
         color: #64748b;
         font-weight: 400;
       }
 
       .ui-select-prefix + .ui-select-value {
-        color: #0f172a;
+        color: var(--select-value, #0f172a);
         font-weight: 600;
       }
 

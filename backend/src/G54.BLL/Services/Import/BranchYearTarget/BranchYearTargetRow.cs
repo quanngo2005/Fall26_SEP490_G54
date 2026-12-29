@@ -60,8 +60,14 @@ public sealed class BranchYearTargetRow
 
     public decimal? WeightValue { get; set; }
 
-    /// <summary><c>CREATE</c>, <c>UPDATE</c>, <c>UNCHANGED</c> or <c>INVALID</c>.</summary>
+    /// <summary>No number in the row: the KPI is not given to the branch this year.</summary>
+    public bool IsNotAssigned => string.IsNullOrWhiteSpace(YearRaw);
+
+    /// <summary><c>CREATE</c>, <c>UPDATE</c>, <c>UNCHANGED</c>, <c>NOT_ASSIGNED</c> or <c>INVALID</c>.</summary>
     public string Action { get; set; } = "INVALID";
+
+    /// <summary>The number of the file takes the place of a different one already in the plan.</summary>
+    public bool Overwrites { get; set; }
 
     public List<ImportError> Errors { get; } = [];
 

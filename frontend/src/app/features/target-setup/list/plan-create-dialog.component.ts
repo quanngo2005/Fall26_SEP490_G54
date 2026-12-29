@@ -15,8 +15,10 @@ import { Observable, of, switchMap } from 'rxjs';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EvaluationService } from '../../../core/evaluation.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
-import { PlanCatalogKpi, YearPlanSummary } from '../../../core/target-plan.models';
+import { TargetAssignmentService } from '../../../core/target-assignment.service';
+import { YearPlanSummary } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
+import { CheckedPlanFile, PlanFileComponent } from './plan-file.component';
 
 /** A year offered by the create dialog; a year with a status already has a plan and cannot be picked. */
 export interface YearOption {
@@ -24,64 +26,81 @@ export interface YearOption {
   status: YearPlanSummary['status'] | null;
 }
 
-type KpiSet = 'previous' | 'previousPlus' | 'empty';
-
 /**
- * "Create plan" dialog of the plan list: the year (years with a plan are shown but disabled) and the KPI set, counted
- * from the catalogue of that year. Creates the year periods when the year has none, then the DRAFT plan.
+ * "Create plan" dialog of the plan list: the year (years with a plan are shown but disabled) and, when there is one, the
+ * Excel file with the assigned targets. Creates the year periods when the year has none, then the DRAFT plan: with the
+ * KPIs and branch numbers of the file, or with last year's KPIs and no number. With `importYear` it only imports the
+ * file into that draft year.
  */
 @Component({
   selector: 'app-plan-create-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [PlanFileComponent],
   templateUrl: './plan-create-dialog.component.html',
-  styleUrls: ['../../../shared/ui/ui-controls.scss', './plan-create-dialog.component.scss'],
+  styleUrls: [
+    '../../../shared/ui/ui-controls.scss',
+    '../../../shared/ui/modal.scss',
+    './plan-create-dialog.component.scss',
+    '../plan-buttons.scss',
+  ],
 })
 export class PlanCreateDialogComponent extends LocalizedComponent implements OnInit {
   readonly branchId = input.required<string>();
-  readonly years = input.required<readonly YearOption[]>();
-  readonly initialYear = input.required<number>();
+  readonly years = input<readonly YearOption[]>([]);
+  readonly initialYear = input(0);
+  /** The draft year to import into; null to create a plan. */
+  readonly importYear = input<number | null>(null);
   readonly created = output<number>();
   readonly closed = output<void>();
 
   private readonly api = inject(TargetPlanService);
+  private readonly targetApi = inject(TargetAssignmentService);
   private readonly evaluationApi = inject(EvaluationService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly year = signal(0);
-  protected readonly set = signal<KpiSet>('previous');
-  protected readonly catalog = signal<PlanCatalogKpi[] | null>(null);
-  protected readonly hasYearPeriod = signal(true);
-  protected readonly creating = signal(false);
-  /** The KPIs that will be in the plan: the set's KPIs by default, then ticked one by one. */
-  protected readonly picked = signal<string[]>([]);
-  protected readonly previousKpis = computed(() =>
-    (this.catalog() ?? []).filter((k) => k.hadPreviousYearTarget),
-  );
-  protected readonly newKpis = computed(() =>
-    (this.catalog() ?? []).filter((k) => !k.hadPreviousYearTarget),
-  );
+  protected readonly file = signal<CheckedPlanFile | null>(null);
+  protected readonly fileBlocked = signal(false);
+  private readonly hasYearPeriod = signal(true);
+  /** The year has been read, so the plan can be created. */
+  protected readonly ready = signal(false);
+  /** Without a file the plan starts with the KPIs that had a target the year before. */
+  private readonly lastYearKpis = signal<string[]>([]);
+  protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly sets = computed(() => {
-    const catalog = this.catalog() ?? [];
-    return [
-      {
-        id: 'previous' as KpiSet,
-        count: catalog.filter((k) => k.hadPreviousYearTarget).length,
-        recommended: true,
-      },
-      { id: 'previousPlus' as KpiSet, count: catalog.length, recommended: false },
-      { id: 'empty' as KpiSet, count: 0, recommended: false },
-    ];
+  protected readonly submitLabel = computed(() => {
+    const text = this.localization.targetPlan.create;
+    const file = this.file();
+    const importing = this.importYear() !== null;
+    const kept = this.lastYearKpis().length;
+    if (!file && !importing) {
+      return kept && !this.fileBlocked()
+        ? text.submitWithFile.replace('{n}', `${kept}`)
+        : text.submit;
+    }
+    const label = file?.invalid
+      ? text.submitValidOnly
+      : importing
+        ? text.importSubmit
+        : text.submitWithFile;
+    return label.replace('{n}', `${file?.valid ?? 0}`);
   });
 
   ngOnInit(): void {
-    this.pickYear(this.initialYear());
+    const importYear = this.importYear();
+    if (importYear === null) {
+      this.pickYear(this.initialYear());
+    } else {
+      this.year.set(importYear);
+      this.ready.set(true);
+    }
   }
 
   protected pickYear(year: number): void {
     this.year.set(year);
-    this.catalog.set(null);
+    this.ready.set(false);
+    this.lastYearKpis.set([]);
     this.error.set(null);
     this.api
       .get(this.branchId(), year)
@@ -89,32 +108,15 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
       .subscribe({
         next: (plan) => {
           if (this.year() === year) {
-            this.catalog.set(plan.catalog);
-            this.picked.set(this.defaults(this.set(), plan.catalog));
             this.hasYearPeriod.set(plan.hasYearPeriod);
+            this.lastYearKpis.set(
+              plan.catalog.filter((k) => k.hadPreviousYearTarget).map((k) => k.kpiId),
+            );
+            this.ready.set(true);
           }
         },
         error: () => this.error.set(this.localization.targetPlan.create.loadFailed),
       });
-  }
-
-  protected pickSet(set: KpiSet): void {
-    this.set.set(set);
-    this.picked.set(this.defaults(set, this.catalog() ?? []));
-  }
-
-  protected toggleKpi(kpiId: string): void {
-    this.picked.update((ids) =>
-      ids.includes(kpiId) ? ids.filter((id) => id !== kpiId) : [...ids, kpiId],
-    );
-  }
-
-  private defaults(set: KpiSet, catalog: readonly PlanCatalogKpi[]): string[] {
-    return set === 'empty'
-      ? []
-      : catalog
-          .filter((k) => set === 'previousPlus' || k.hadPreviousYearTarget)
-          .map((k) => k.kpiId);
   }
 
   protected yearLabel(option: YearOption): string {
@@ -126,29 +128,33 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
   }
 
   protected submit(): void {
-    const catalog = this.catalog();
-    if (!catalog || this.creating()) {
+    if (!this.ready() || this.saving()) {
       return;
     }
     const year = this.year();
-    const ids = this.picked();
+    const checked = this.file();
     const periods: Observable<unknown> = this.hasYearPeriod()
       ? of(null)
       : this.evaluationApi.createYearPeriods(year);
-    this.creating.set(true);
+    this.saving.set(true);
     this.error.set(null);
     periods
       .pipe(
-        switchMap(() => this.api.create(this.branchId(), year, ids)),
+        switchMap((): Observable<unknown> => {
+          this.hasYearPeriod.set(true);
+          return checked
+            ? this.targetApi.importCommit(this.branchId(), year, checked.file, checked.removeOthers)
+            : this.api.create(this.branchId(), year, this.lastYearKpis());
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: () => {
-          this.creating.set(false);
+          this.saving.set(false);
           this.created.emit(year);
         },
         error: (error: HttpErrorResponse) => {
-          this.creating.set(false);
+          this.saving.set(false);
           this.error.set(
             (error.error as ApiResponse<unknown> | undefined)?.message ??
               this.localization.targetPlan.saveFailed,

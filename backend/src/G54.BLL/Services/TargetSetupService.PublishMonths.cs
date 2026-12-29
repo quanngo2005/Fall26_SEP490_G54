@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.DAL.Entities;
@@ -10,19 +11,20 @@ namespace G54.BLL.Services;
 /// and versions"): the missing MONTH periods are created, every quarter gets its 3 ACTIVE month rows and version #1 is
 /// stored. A SUM quarter keeps the DRAFT months the BM entered when they add up to it; otherwise it is split by
 /// "tỷ trọng cùng kỳ năm ngoái" (last year's VALID actuals of the same months). A quarter with neither blocks publishing.
+/// A balance quarter without its own months grows in a straight line from the balance before it.
 /// </summary>
 public sealed partial class TargetSetupService
 {
-    /// <summary>The 3 month values of one SUM quarter row; <c>Draft</c> when the BM's DRAFT month rows are kept.</summary>
+    /// <summary>The 3 month values of one split quarter row; <c>Draft</c> when the BM's DRAFT month rows are kept.</summary>
     private sealed record PublishMonthPlan(Guid QuarterRowId, int Quarter, IReadOnlyList<decimal> Values, bool Draft);
 
-    /// <summary>Plans the months of every SUM quarter (branch and departments) and lists the quarters that cannot be split.</summary>
+    /// <summary>Plans the months of every split quarter (branch and departments) and lists the quarters that cannot be split.</summary>
     private async Task<(List<PublishMonthPlan> Plans, List<string> Blockers)> PlanPublishMonthsAsync(
         Guid branchId, int year, EvaluationPeriod yearPeriod, CancellationToken ct)
     {
         var rows = await LoadBranchYearRowsAsync(branchId, yearPeriod.Id, false, ct);
-        var sumRows = rows.Where(r => IsPeriodAdditive(r.KpiDefinition.AggregationType)).ToList();
-        var tree = await LoadPlanTreeAsync(sumRows, false, ct);
+        var sumRows = rows.Where(r => r.KpiDefinition.AggregationType.IsSplit()).ToList();
+        var tree = await PlanTree.LoadAsync(uow, sumRows, false, ct);
         var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, ct))
             .OrderBy(p => p.StartDate).ToList();
         var departments = await LoadPlanDepartmentsAsync(branchId, ct);
@@ -43,6 +45,7 @@ public sealed partial class TargetSetupService
             foreach (var (yearRow, dept) in owners)
             {
                 IReadOnlyList<decimal?>? lastYear = null;
+                decimal? opening = null;
                 for (var q = 1; q <= quarterPeriods.Count; q++)
                 {
                     if (tree.QuarterOf(yearRow.Id, quarterPeriods[q - 1].Id) is not { } quarter)
@@ -51,9 +54,23 @@ public sealed partial class TargetSetupService
                     }
 
                     var drafts = tree.MonthsOf(quarter.Id).OrderBy(m => m.EffectiveFrom).ToList();
-                    if (drafts.Count == 3 && drafts.Sum(m => m.TargetValue) == quarter.TargetValue)
+                    if (drafts.Count == 3 && kpi.AggregationType.Total(drafts.Select(m => m.TargetValue)) == quarter.TargetValue)
                     {
                         ownerPlans.Add(new PublishMonthPlan(quarter.Id, q, drafts.Select(m => m.TargetValue).ToList(), true));
+                        opening = quarter.TargetValue;
+                        continue;
+                    }
+
+                    if (kpi.AggregationType == KpiAggregationType.Balance)
+                    {
+                        if (q == 1)
+                        {
+                            history ??= await LoadPlanHistoryAsync(branchId, departments, sumRows.Select(r => r.KpiDefinition).ToList(), [year - 1], ct);
+                            opening = history.For(kpi, dept, [year - 1])[0].ActualMonths[^1];
+                        }
+
+                        ownerPlans.Add(new PublishMonthPlan(quarter.Id, q, KpiSplit.MonthPath(opening ?? quarter.TargetValue, quarter.TargetValue), false));
+                        opening = quarter.TargetValue;
                         continue;
                     }
 
@@ -182,7 +199,7 @@ public sealed partial class TargetSetupService
             }
 
             var values = plan?.Values
-                ?? (IsPeriodAdditive(kpiOf[quarter.KpiDefinitionId].AggregationType) ? null : [quarter.TargetValue, quarter.TargetValue, quarter.TargetValue]);
+                ?? (kpiOf[quarter.KpiDefinitionId].AggregationType.IsSplit() ? null : [quarter.TargetValue, quarter.TargetValue, quarter.TargetValue]);
             if (values is null)
             {
                 continue;

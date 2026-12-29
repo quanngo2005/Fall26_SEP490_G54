@@ -1,0 +1,62 @@
+/* The line of tools above the list. The search box comes from plan-filters, whose :host is undone. */
+:host {
+  display: block;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+}
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.card {
+  border: 1px solid #d9e0e9;
+  border-radius: 8px;
+  background: #fff;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  min-width: 1120px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th,
+td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #edf0f4;
+  text-align: left;
+  vertical-align: middle;
+}
+thead th {
+  padding-block: 8px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nowrap {
+  color: #475569;
+  white-space: nowrap;
+}
+td.end {
+  display: table-cell;
+  text-align: right;
+}
+td.none {
+  text-align: center;
+}

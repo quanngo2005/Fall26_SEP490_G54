@@ -1,7 +1,7 @@
 import { Component, ElementRef, HostListener, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
-import { notificationLink, NotificationItem } from '../../core/notification.models';
+import { NotificationItem } from '../../core/notification.models';
 import { NotificationService } from '../../core/notification.service';
 import { LayoutIconComponent } from './layout-icon.component';
 
@@ -64,7 +64,7 @@ export class NotificationBellComponent extends LocalizedComponent {
   openItem(item: NotificationItem): void {
     this.open.set(false);
     if (!item.isRead) this.notifications.markRead(item).subscribe({ error: () => undefined });
-    const link = notificationLink(item);
+    const link = this.notifications.link(item);
     if (link) void this.router.navigate(link.commands, { state: link.state });
     else void this.router.navigate(['/notifications']);
   }

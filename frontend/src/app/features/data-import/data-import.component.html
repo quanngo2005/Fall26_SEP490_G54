@@ -268,68 +268,13 @@
 
         @case ('PREVIEW') {
           @if (employeePreview(); as preview) {
-            <section class="import-card">
-              <h2 class="card-title">{{t.employeePreview}}</h2>
-              <p>
-                {{t.total}}: {{preview.summary.totalRows}} · {{t.employeeValid}}:
-                {{preview.summary.valid}} · {{t.employeeCreated}}:
-                {{preview.summary.create}} · {{t.employeeUpdated}}:
-                {{preview.summary.update}} · {{t.errors}}: {{preview.summary.invalid}}
-              </p>
-              <div class="ui-table-wrap">
-                <table class="ui-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">{{t.colRow}}</th>
-                      <th scope="col">{{t.employeeCode}}</th>
-                      <th scope="col">{{t.employeeAction}}</th>
-                      <th scope="col">{{t.colMessage}}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (row of preview.rows; track row.rowNumber) {
-                      <tr>
-                        <td>{{row.rowNumber}}</td>
-                        <td>{{row.data['Mã NV*']}}</td>
-                        <td>
-                          {{row.action === 'CREATE'
-                              ? t.employeeCreated
-                              : row.action === 'UPDATE'
-                                ? t.employeeUpdated
-                                : t.errors}}
-                        </td>
-                        <td>
-                          @for (error of row.errors; track $index) {
-                            <div>{{error.column}}: {{employeeError(error)}}</div>
-                          }
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              @if (uploadError()) {
-                <div class="ui-banner tone-danger" role="alert">{{uploadError()}}</div>
-              }
-              <div class="card-actions">
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  [disabled]="employeeBusy()"
-                  (click)="restart()"
-                >
-                  {{t.employeeChangeFile}}
-                </button>
-                <button
-                  type="button"
-                  class="button button-primary"
-                  [disabled]="!preview.summary.valid || employeeBusy()"
-                  (click)="commitEmployee()"
-                >
-                  {{t.commitEmployee}}
-                </button>
-              </div>
-            </section>
+            <app-employee-preview
+              [preview]="preview"
+              [busy]="employeeBusy()"
+              [failure]="uploadError()"
+              (again)="restart()"
+              (commit)="commitEmployee()"
+            />
           }
         }
 

@@ -6,6 +6,7 @@ import { provideRouter, withRouterConfig } from '@angular/router';
 
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth.interceptor';
+import { businessDateInterceptor } from './core/business-date.service';
 
 registerLocaleData(localeVi, 'vi');
 
@@ -14,7 +15,7 @@ export const appConfig: ApplicationConfig = {
     provideZoneChangeDetection({ eventCoalescing: true }),
     // Detail pages keep their record id in history state, so opening another record keeps the same URL.
     provideRouter(routes, withRouterConfig({ onSameUrlNavigation: 'reload' })),
-    provideHttpClient(withXhr(), withInterceptors([authInterceptor])),
+    provideHttpClient(withXhr(), withInterceptors([authInterceptor, businessDateInterceptor])),
     { provide: LOCALE_ID, useValue: 'vi-VN' },
   ],
 };

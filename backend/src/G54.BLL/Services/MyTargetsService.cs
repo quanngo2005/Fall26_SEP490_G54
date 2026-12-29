@@ -15,14 +15,12 @@ namespace G54.BLL.Services;
 /// Implementation of the employee-facing "my-targets" flow (Target Allocation v3, BR-36).
 /// Contract: docs/api/TARGET_ALLOCATION_CONTRACT.md "Employee side".
 /// </summary>
-public sealed class MyTargetsService(
+public sealed partial class MyTargetsService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, TimeProvider time,
     IWorkingDayCalendar workingCalendar,
-    Microsoft.Extensions.Options.IOptions<G54.BLL.Common.SystemParametersOptions> systemParameters)
+    Microsoft.Extensions.Options.IOptions<G54.BLL.Common.SystemParametersOptions> systemParameters, INotifier notifier)
     : IMyTargetsService
 {
-    private const int ReasonMaxLength = 500;
-
     public async Task<MyTargetsDto> GetMyTargetsAsync(Guid userId, int year, CancellationToken cancellationToken = default)
     {
         var employee = await ResolveEmployeeAsync(userId, cancellationToken);
@@ -43,31 +41,33 @@ public sealed class MyTargetsService(
                 && t.Status == TargetAssignmentStatus.Active)
             .ToListAsync(cancellationToken);
 
-        var yearRowIds = yearRows.Select(r => r.Id).ToList();
-        var quarterRows = yearRowIds.Count == 0
-            ? []
-            : await uow.TargetAssignments.Query(false)
-                .AsNoTracking()
-                .Where(t => t.ParentAssignmentId != null && yearRowIds.Contains(t.ParentAssignmentId.Value)
-                    && t.SplitDimension == TargetSplitDimension.Period
-                    && t.Status == TargetAssignmentStatus.Active)
-                .ToListAsync(cancellationToken);
-        var quarterByYear = quarterRows.GroupBy(q => q.ParentAssignmentId!.Value)
-            .ToDictionary(g => g.Key, g => g.ToList());
+        // a quarter hangs from the employee's year, or from the row of the same quarter above it
+        var quarterRows = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
+            .Include(t => t.KpiDefinition)
+            .Where(t => t.EmployeeId == employee.Id
+                && t.EvaluationPeriod.PeriodType == PeriodType.Quarter
+                && t.EvaluationPeriod.StartDate >= yearPeriod.StartDate && t.EvaluationPeriod.EndDate <= yearPeriod.EndDate
+                && t.Status == TargetAssignmentStatus.Active)
+            .ToListAsync(cancellationToken);
+        yearRows = EmployeeTargetRows.Together(yearRows);
+        var quarterByKpi = EmployeeTargetRows.Together(quarterRows).ToLookup(q => q.KpiDefinitionId);
 
         var previousYearPeriod = await uow.EvaluationPeriods.GetYearAsync(year - 1, cancellationToken);
         var prevYearByKpi = new Dictionary<Guid, TargetAssignment>();
         var prevActualByKpi = new Dictionary<Guid, decimal>();
+        var prevQuartersByKpi = new Dictionary<Guid, decimal?[]>();
         if (previousYearPeriod is not null)
         {
             var prevRows = await uow.TargetAssignments.Query(false)
                 .AsNoTracking()
+                .Include(t => t.KpiDefinition)
                 .Where(t => t.EmployeeId == employee.Id
                     && t.EvaluationPeriodId == previousYearPeriod.Id
                     && t.SplitDimension == TargetSplitDimension.Org
                     && t.Status == TargetAssignmentStatus.Active)
                 .ToListAsync(cancellationToken);
-            prevYearByKpi = prevRows.GroupBy(r => r.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First());
+            prevYearByKpi = EmployeeTargetRows.Together(prevRows).ToDictionary(r => r.KpiDefinitionId);
 
             var kpiIds = yearRows.Where(r => r.KpiDefinition.AggregationType != KpiAggregationType.Balance)
                 .Select(r => r.KpiDefinitionId).ToList();
@@ -99,25 +99,37 @@ public sealed class MyTargetsService(
             foreach (var group in actuals.GroupBy(a => a.KpiDefinitionId))
             {
                 // EX06B: last year's distinct customers; an untraced closed year keeps its recorded sum.
-                var value = KpiDistinctCustomerReader.Applies(kpiById[group.Key])
-                    ? KpiDistinctCustomerReader.Count(group.Select(a => new DistinctProgressRow(a.Id, employee.Id, a.Value)).ToList(),
-                        cifs, previousYearPeriod.Status == PeriodStatus.Closed).Actual.Actual
-                    : AggregateActual(kpiById[group.Key], group.Select(a => (a.ProgressDate, a.Value, a.Denominator)).ToList());
-                if (value is { } v)
+                decimal? ActualOf(IReadOnlyList<(Guid Id, DateOnly Date, decimal Value, decimal? Denominator)> rows) =>
+                    KpiDistinctCustomerReader.Applies(kpiById[group.Key])
+                        ? KpiDistinctCustomerReader.Count(rows.Select(a => new DistinctProgressRow(a.Id, employee.Id, a.Value)).ToList(),
+                            cifs, previousYearPeriod.Status == PeriodStatus.Closed).Actual.Actual
+                        : AggregateActual(kpiById[group.Key], rows.Select(a => (a.Date, a.Value, a.Denominator)).ToList());
+                var all = group.Select(a => (a.Id, a.ProgressDate, a.Value, a.Denominator)).ToList();
+                if (ActualOf(all) is { } v)
                 {
                     prevActualByKpi[group.Key] = v;
                 }
+
+                var byQuarter = all.ToLookup(a => (a.ProgressDate.Month - 1) / 3);
+                prevQuartersByKpi[group.Key] = Enumerable.Range(0, 4).Select(q => byQuarter.Contains(q) ? ActualOf(byQuarter[q].ToList()) : null).ToArray();
             }
 
-            var closingDate = KpiBalanceSnapshotReader.ClosingDate(previousYearPeriod.EndDate, time.GetBusinessToday());
+            // a balance is the one at the end of the year, or of each quarter
+            DateOnly[] closingDates = [.. Enumerable.Range(1, 4).Select(q =>
+                KpiBalanceSnapshotReader.ClosingDate(new DateOnly(previousYearPeriod.StartDate.Year, 1, 1).AddMonths(q * 3).AddDays(-1), time.GetBusinessToday()))];
             var balanceIds = yearRows.Where(r => r.KpiDefinition.AggregationType == KpiAggregationType.Balance)
                 .Select(r => r.KpiDefinitionId).ToArray();
             var balances = await KpiBalanceSnapshotReader.LatestRevisions(uow.Repository<KpiBalanceSnapshot>().Query(false)
-                    .Where(s => s.EmployeeId == employee.Id && s.BusinessDate == closingDate && balanceIds.Contains(s.KpiDefinitionId)))
+                    .Where(s => s.EmployeeId == employee.Id && closingDates.Contains(s.BusinessDate) && balanceIds.Contains(s.KpiDefinitionId)))
                 .ToListAsync(cancellationToken);
-            foreach (var balance in balances)
+            foreach (var kpiId in balances.Select(s => s.KpiDefinitionId).Distinct())
             {
-                prevActualByKpi.Add(balance.KpiDefinitionId, balance.BalanceValue);
+                var ends = closingDates.Select(d => balances.FirstOrDefault(s => s.KpiDefinitionId == kpiId && s.BusinessDate == d)?.BalanceValue).ToArray();
+                prevQuartersByKpi[kpiId] = ends;
+                if (ends[3] is { } end)
+                {
+                    prevActualByKpi[kpiId] = end;
+                }
             }
         }
 
@@ -126,24 +138,26 @@ public sealed class MyTargetsService(
 
         var changeLogs = await changeLog.GetByEmployeeYearAsync(employee.Id, year, cancellationToken);
         var changesByKpi = changeLogs
-            .Where(c => c.Action != TargetChangeLogAction.Publish && c.Period == "YEAR")
+            // what an employee proposed, and its answer, change no target
+            .Where(c => c.Action is not (TargetChangeLogAction.Publish or TargetChangeLogAction.Feedback or TargetChangeLogAction.Reply) && c.Period == "YEAR")
             .GroupBy(c => c.KpiDefinitionId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.OccurredAt).First());
 
-        var feedbackKpiIds = (await uow.TargetAssignmentFeedbacks.Query(false)
+        var feedback = (await uow.TargetAssignmentFeedbacks.Query(false)
                 .AsNoTracking()
-                .Where(f => f.EmployeeId == employee.Id
-                    && (f.ProposedYear != null || f.ProposedQ1 != null || f.ProposedQ2 != null
-                        || f.ProposedQ3 != null || f.ProposedQ4 != null))
-                .Select(f => f.TargetAssignment.KpiDefinitionId)
+                .Where(f => f.EmployeeId == employee.Id && f.Type == TargetAssignmentFeedbackType.Comment
+                    && f.TargetAssignment.EvaluationPeriod.StartDate.Year == year)
+                .Select(f => new { f.TargetAssignment.KpiDefinitionId, f.CreatedAt, Answered = f.Reply != null })
                 .ToListAsync(cancellationToken))
-            .ToHashSet();
+            .GroupBy(f => f.KpiDefinitionId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(f => f.CreatedAt)!.Answered);
+        var secondary = await LoadSecondaryAsync(employee.Id, yearPeriod, quarterPeriods, cancellationToken);
 
         var rows = yearRows
             .OrderBy(r => r.KpiDefinition.Code)
             .Select(yr =>
             {
-                var quarters = quarterByYear.TryGetValue(yr.Id, out var qs) ? qs : [];
+                var quarters = quarterByKpi[yr.KpiDefinitionId];
                 decimal? GetQuarter(int index) => index < quarterPeriods.Count
                     ? quarters.FirstOrDefault(q => q.EvaluationPeriodId == quarterPeriods[index].Id)?.TargetValue
                     : null;
@@ -158,14 +172,36 @@ public sealed class MyTargetsService(
                     yr.TargetValue, GetQuarter(0), GetQuarter(1), GetQuarter(2), GetQuarter(3),
                     prevRow?.TargetValue, hasPrevActual ? prevActual : null,
                     change is not null, change?.OldValue, change?.NewValue,
-                    feedbackKpiIds.Contains(yr.KpiDefinitionId),
-                    systemParameters.Value.TargetSuggestionCeilingPercent);
+                    feedback.ContainsKey(yr.KpiDefinitionId),
+                    systemParameters.Value.TargetSuggestionCeilingPercent)
+                {
+                    PreviousYearQuarters = prevQuartersByKpi.GetValueOrDefault(yr.KpiDefinitionId) ?? new decimal?[4],
+                    FeedbackAnswered = feedback.GetValueOrDefault(yr.KpiDefinitionId),
+                    Secondary = secondary.GetValueOrDefault(yr.KpiDefinitionId),
+                };
             })
             .ToList();
 
         return new MyTargetsDto(
             year, employee.Id, employee.FullName, employee.DepartmentId, employee.DepartmentName,
             ack?.Status ?? EmployeeTargetAckStatus.Pending, ack?.ConfirmedAt, rows);
+    }
+
+    /// <summary>What the manager gave on top of the targets, by KPI: the year and its quarters.</summary>
+    private async Task<Dictionary<Guid, MyTargetSecondaryDto>> LoadSecondaryAsync(
+        Guid employeeId, EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarterPeriods, CancellationToken ct)
+    {
+        var rows = await uow.TargetAssignments.Query(false).IgnoreQueryFilters().AsNoTracking()
+            .Where(t => t.EmployeeId == employeeId && t.TargetKind == TargetKinds.Secondary && t.Status == TargetAssignmentStatus.Active
+                && t.EvaluationPeriod.StartDate >= yearPeriod.StartDate && t.EvaluationPeriod.EndDate <= yearPeriod.EndDate)
+            .Select(t => new { t.KpiDefinitionId, t.EvaluationPeriodId, t.TargetValue })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.KpiDefinitionId)
+            .Select(g => (g.Key, Value: new MyTargetSecondaryDto(
+                g.Where(r => r.EvaluationPeriodId == yearPeriod.Id).Sum(r => r.TargetValue),
+                quarterPeriods.Select(q => g.Where(r => r.EvaluationPeriodId == q.Id).Sum(r => r.TargetValue)).ToList())))
+            .Where(x => x.Value.Year > 0)
+            .ToDictionary(x => x.Key, x => x.Value);
     }
 
     public async Task<ConfirmMyTargetsResultDto> ConfirmAsync(Guid userId, int year, CancellationToken cancellationToken = default)
@@ -208,119 +244,6 @@ public sealed class MyTargetsService(
         return new ConfirmMyTargetsResultDto(year, ack.Status, now);
     }
 
-    public async Task<TargetFeedbackDto> SubmitFeedbackAsync(
-        Guid userId, int year, SubmitTargetFeedbackRequest request, CancellationToken cancellationToken = default)
-    {
-        var employee = await ResolveEmployeeAsync(userId, cancellationToken);
-
-        if (string.IsNullOrWhiteSpace(request.Reason))
-        {
-            throw new ValidationException("Lý do góp ý là bắt buộc.");
-        }
-
-        if (request.Reason.Length > ReasonMaxLength)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MaxLengthExceeded,
-                $"Lý do góp ý không được vượt quá {ReasonMaxLength} ký tự.");
-        }
-
-        var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken)
-            ?? throw new NotFoundException($"Kỳ đánh giá năm {year} không tồn tại.");
-
-        var targetAssignment = await uow.TargetAssignments.Query(false)
-            .Include(t => t.KpiDefinition)
-            .FirstOrDefaultAsync(t => t.EmployeeId == employee.Id
-                && t.KpiDefinitionId == request.KpiId
-                && t.EvaluationPeriodId == yearPeriod.Id
-                && t.SplitDimension == TargetSplitDimension.Org, cancellationToken)
-            ?? throw new NotFoundException("Không tìm thấy chỉ tiêu KPI của bạn cho năm này.");
-
-        if (request.ProposedYear.HasValue
-            && targetAssignment.KpiDefinition.AggregationType == KpiAggregationType.Sum)
-        {
-            var sum = (request.ProposedQ1 ?? 0) + (request.ProposedQ2 ?? 0)
-                + (request.ProposedQ3 ?? 0) + (request.ProposedQ4 ?? 0);
-            if (sum != request.ProposedYear.Value)
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.TargetFeedbackProposedSumMismatch, statusCode: 422);
-            }
-        }
-
-        var now = time.GetUtcNow();
-        var feedback = new TargetAssignmentFeedback
-        {
-            Id = Guid.NewGuid(),
-            TargetAssignmentId = targetAssignment.Id,
-            EmployeeId = employee.Id,
-            Type = TargetAssignmentFeedbackType.Comment,
-            Comment = request.Reason,
-            ProposedYear = request.ProposedYear,
-            ProposedQ1 = request.ProposedQ1,
-            ProposedQ2 = request.ProposedQ2,
-            ProposedQ3 = request.ProposedQ3,
-            ProposedQ4 = request.ProposedQ4,
-            CreatedAt = now
-        };
-
-        await uow.TargetAssignmentFeedbacks.AddAsync(feedback, cancellationToken);
-        await uow.SaveChangesAsync(cancellationToken);
-
-        await changeLog.LogAsync(
-            userId, TargetChangeLogAction.Feedback, tier: 3, kpiId: request.KpiId,
-            unit: targetAssignment.KpiDefinition.Unit, period: "YEAR",
-            oldValue: targetAssignment.TargetValue, newValue: request.ProposedYear,
-            basis: "FEEDBACK", employeeId: employee.Id, departmentId: employee.DepartmentId, year: year,
-            cancellationToken: cancellationToken);
-
-        return ToFeedbackDto(feedback, targetAssignment.KpiDefinitionId, targetAssignment.KpiDefinition.Name, employee.FullName, null);
-    }
-
-    public async Task<TargetFeedbackDto> ReplyFeedbackAsync(
-        Guid userId, Guid feedbackId, ReplyTargetFeedbackRequest request, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(request.Reply))
-        {
-            throw new ValidationException("Nội dung phản hồi là bắt buộc.");
-        }
-
-        if (request.Reply.Length > ReasonMaxLength)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.MaxLengthExceeded,
-                $"Nội dung phản hồi không được vượt quá {ReasonMaxLength} ký tự.");
-        }
-
-        var feedback = await uow.TargetAssignmentFeedbacks.Query(false)
-            .Include(f => f.TargetAssignment).ThenInclude(t => t.KpiDefinition)
-            .Include(f => f.Employee)
-            .FirstOrDefaultAsync(f => f.Id == feedbackId, cancellationToken)
-            ?? throw new NotFoundException("Góp ý", feedbackId);
-
-        // DM scope: own department only (reuses the Phase 2/3 target:manage department-access rule).
-        await DepartmentAccessGuard.EnsureDepartmentAccessAsync(
-            uow, permissions, userId, feedback.Employee.DepartmentId, cancellationToken);
-
-        var now = time.GetUtcNow();
-        feedback.Reply = request.Reply;
-        feedback.RepliedBy = userId;
-        feedback.RepliedAt = now;
-
-        await uow.SaveChangesAsync(cancellationToken);
-
-        await changeLog.LogAsync(
-            userId, TargetChangeLogAction.Reply, tier: 3, kpiId: feedback.TargetAssignment.KpiDefinitionId,
-            unit: feedback.TargetAssignment.KpiDefinition.Unit, period: "YEAR",
-            oldValue: null, newValue: null, basis: "REPLY",
-            employeeId: feedback.EmployeeId, departmentId: feedback.Employee.DepartmentId,
-            cancellationToken: cancellationToken);
-
-        return ToFeedbackDto(
-            feedback, feedback.TargetAssignment.KpiDefinitionId, feedback.TargetAssignment.KpiDefinition.Name,
-            feedback.Employee.FullName, null);
-    }
-
     public async Task<MyTargetsProgressDto> GetProgressAsync(
         Guid userId, int year, string? period, CancellationToken cancellationToken = default)
     {
@@ -339,11 +262,23 @@ public sealed class MyTargetsService(
                 && t.Status == TargetAssignmentStatus.Active)
             .ToListAsync(cancellationToken);
 
-        var periodTargets = (await uow.TargetAssignments.Query(false).AsNoTracking()
+        var periodTargets = EmployeeTargetRows.Together(await uow.TargetAssignments.Query(false).AsNoTracking()
+                .Include(t => t.KpiDefinition)
                 .Where(t => t.EmployeeId == employee.Id && t.EvaluationPeriodId == targetPeriod.Id && t.Status == TargetAssignmentStatus.Active)
-                .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
-            .GroupBy(t => t.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First().TargetValue);
+                .ToListAsync(cancellationToken))
+            .ToDictionary(t => t.KpiDefinitionId, t => t.TargetValue);
+        // a month of a balance without a number of its own has the one its quarter ends on
+        foreach (var quarter in targetPeriod.PeriodType != PeriodType.Month ? [] : await uow.TargetAssignments.Query(false).AsNoTracking()
+            .Where(t => t.EmployeeId == employee.Id && t.Status == TargetAssignmentStatus.Active
+                && t.KpiDefinition.AggregationType == KpiAggregationType.Balance
+                && t.EvaluationPeriod.PeriodType == PeriodType.Quarter
+                && t.EvaluationPeriod.StartDate <= targetPeriod.StartDate && t.EvaluationPeriod.EndDate >= targetPeriod.EndDate)
+            .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
+        {
+            periodTargets.TryAdd(quarter.KpiDefinitionId, quarter.TargetValue);
+        }
 
+        yearRows = EmployeeTargetRows.Together(yearRows);
         var rows = new List<MyTargetsProgressRowDto>();
         var today = time.GetBusinessToday();
         var closingDate = KpiBalanceSnapshotReader.ClosingDate(targetPeriod.EndDate, today);
@@ -501,39 +436,6 @@ public sealed class MyTargetsService(
         return employee;
     }
 
-    public async Task<IReadOnlyList<TargetFeedbackDto>> GetFeedbackAsync(
-        Guid userId, int year, Guid departmentId, Guid? employeeId, CancellationToken cancellationToken = default)
-    {
-        await DepartmentAccessGuard.EnsureDepartmentAccessAsync(uow, permissions, userId, departmentId, cancellationToken);
-
-        var query = uow.TargetAssignmentFeedbacks.Query(false)
-            .AsNoTracking()
-            .Include(f => f.TargetAssignment).ThenInclude(t => t.KpiDefinition)
-            .Include(f => f.TargetAssignment).ThenInclude(t => t.EvaluationPeriod)
-            .Include(f => f.Employee)
-            .Where(f => f.Employee.DepartmentId == departmentId
-                && f.TargetAssignment.EvaluationPeriod.StartDate.Year == year);
-
-        if (employeeId.HasValue)
-        {
-            query = query.Where(f => f.EmployeeId == employeeId.Value);
-        }
-
-        var rows = await query.OrderByDescending(f => f.CreatedAt).ToListAsync(cancellationToken);
-
-        var replierIds = rows.Where(f => f.RepliedBy.HasValue).Select(f => f.RepliedBy!.Value).Distinct().ToList();
-        var replierNames = replierIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await uow.Employees.Query(false).AsNoTracking().Where(e => replierIds.Contains(e.Id))
-                .ToDictionaryAsync(e => e.Id, e => e.FullName, cancellationToken);
-
-        return rows
-            .Select(f => ToFeedbackDto(
-                f, f.TargetAssignment.KpiDefinitionId, f.TargetAssignment.KpiDefinition.Name, f.Employee.FullName,
-                f.RepliedBy.HasValue ? replierNames.GetValueOrDefault(f.RepliedBy.Value) : null))
-            .ToList();
-    }
-
     public async Task<IReadOnlyList<TargetChangeLogEntryDto>> GetChangeLogAsync(
         Guid userId, int year, Guid employeeId, Guid? kpiId, CancellationToken cancellationToken = default)
     {
@@ -556,37 +458,6 @@ public sealed class MyTargetsService(
             .Select(e => new TargetChangeLogEntryDto(
                 e.Id, e.OccurredAt, e.Action, e.Tier, e.KpiDefinitionId, e.KpiDefinition.Name, e.Unit, e.Period,
                 e.OldValue, e.NewValue, e.Basis))
-            .ToList();
-    }
-
-    public async Task<IReadOnlyList<TargetFeedbackDto>> GetMyFeedbackAsync(
-        Guid userId, int year, Guid? kpiId, CancellationToken cancellationToken = default)
-    {
-        var employee = await ResolveEmployeeAsync(userId, cancellationToken);
-
-        var query = uow.TargetAssignmentFeedbacks.Query(false)
-            .AsNoTracking()
-            .Include(f => f.TargetAssignment).ThenInclude(t => t.KpiDefinition)
-            .Include(f => f.TargetAssignment).ThenInclude(t => t.EvaluationPeriod)
-            .Where(f => f.EmployeeId == employee.Id && f.TargetAssignment.EvaluationPeriod.StartDate.Year == year);
-
-        if (kpiId.HasValue)
-        {
-            query = query.Where(f => f.TargetAssignment.KpiDefinitionId == kpiId.Value);
-        }
-
-        var rows = await query.OrderByDescending(f => f.CreatedAt).ToListAsync(cancellationToken);
-
-        var replierIds = rows.Where(f => f.RepliedBy.HasValue).Select(f => f.RepliedBy!.Value).Distinct().ToList();
-        var replierNames = replierIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await uow.Employees.Query(false).AsNoTracking().Where(e => replierIds.Contains(e.Id))
-                .ToDictionaryAsync(e => e.Id, e => e.FullName, cancellationToken);
-
-        return rows
-            .Select(f => ToFeedbackDto(
-                f, f.TargetAssignment.KpiDefinitionId, f.TargetAssignment.KpiDefinition.Name, employee.FullName,
-                f.RepliedBy.HasValue ? replierNames.GetValueOrDefault(f.RepliedBy.Value) : null))
             .ToList();
     }
 
@@ -641,13 +512,6 @@ public sealed class MyTargetsService(
                 status);
         }).ToList();
     }
-
-    private static TargetFeedbackDto ToFeedbackDto(
-        TargetAssignmentFeedback feedback, Guid kpiId, string kpiName, string employeeName, string? repliedByName) => new(
-        feedback.Id, feedback.TargetAssignmentId, kpiId, kpiName,
-        feedback.EmployeeId, employeeName, feedback.Comment,
-        feedback.ProposedYear, feedback.ProposedQ1, feedback.ProposedQ2, feedback.ProposedQ3, feedback.ProposedQ4,
-        feedback.Reply, feedback.RepliedBy, repliedByName, feedback.RepliedAt, feedback.CreatedAt);
 
     private sealed record CallerInfo(Guid Id, string FullName, Guid DepartmentId, string DepartmentName);
 }

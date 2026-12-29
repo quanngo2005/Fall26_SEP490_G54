@@ -1,6 +1,40 @@
 import { notificationLink, NotificationItem } from './notification.models';
 
 describe('notificationLink', () => {
+  it('opens a target where the reader works on it', () => {
+    const target = { type: 'TARGET_REVISED', relatedType: 'TARGET', relatedId: 'unit' } as const;
+    expect(notificationLink(target, ['BRANCH_MANAGER'])?.commands).toEqual(['/target-setup']);
+    expect(notificationLink(target, ['DEPT_MANAGER'])?.commands).toEqual(['/target-allocation']);
+    // a manager's own targets carry no unit
+    expect(notificationLink({ ...target, relatedId: null }, ['DEPT_MANAGER'])?.commands).toEqual([
+      '/my-targets',
+    ]);
+  });
+
+  it('opens the requests where they are answered, and where the answer is read', () => {
+    const request = { relatedType: 'TARGET', relatedId: 'unit' } as const;
+    expect(notificationLink({ ...request, type: 'TARGET_CHANGE_REQUESTED' })?.commands).toEqual([
+      '/target-setup/requests',
+    ]);
+    expect(
+      notificationLink({
+        ...request,
+        type: 'TARGET_CHANGE_DECIDED',
+        createdAt: '2026-11-20T03:00:00Z',
+      })?.commands,
+    ).toEqual(['/target-allocation', '2026', 'requests']);
+  });
+
+  it('opens the feedback of an employee, and the reply on their own page', () => {
+    const target = { relatedType: 'TARGET', relatedId: null } as const;
+    expect(notificationLink({ ...target, type: 'TARGET_FEEDBACK_SENT' })?.commands).toEqual([
+      '/target-allocation/feedback',
+    ]);
+    expect(notificationLink({ ...target, type: 'TARGET_FEEDBACK_REPLIED' })?.commands).toEqual([
+      '/my-targets',
+    ]);
+  });
+
   const link = (
     type: NotificationItem['type'],
     relatedType: NotificationItem['relatedType'],

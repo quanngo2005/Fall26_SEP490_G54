@@ -28,6 +28,9 @@ public interface ITargetChangeLogService
         decimal? roundingStep = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Appends many entries in one save (a transfer changes every KPI of an employee at once).</summary>
+    Task LogAllAsync(Guid actorId, IReadOnlyList<TargetChangeLog> entries, CancellationToken cancellationToken = default);
+
     /// <summary>Change-log rows for one employee's year, newest first.</summary>
     Task<IReadOnlyList<TargetChangeLog>> GetByEmployeeYearAsync(
         Guid employeeId, int year, CancellationToken cancellationToken = default);

@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.TargetAllocation;
@@ -75,15 +76,16 @@ public sealed partial class EmployeePlanService
         foreach (var row in request.Rows)
         {
             var deptYear = EditableDeptYear(data, row.KpiId, request.Year);
-            if (!IsAdditive(deptYear.KpiDefinition))
+            var aggregation = deptYear.KpiDefinition.AggregationType;
+            if (!aggregation.IsSplit())
             {
-                throw new ValidationException($"KPI {deptYear.KpiDefinition.Code} không cộng dồn: chỉ KPI cộng dồn mới có chỉ tiêu phụ.");
+                throw new ValidationException($"KPI {deptYear.KpiDefinition.Code} là KPI tỷ lệ: không có chỉ tiêu phụ.");
             }
 
             EnsureEligible(data, deptYear, row.EmployeeId);
-            if (row.Year is < 0 || row.Quarters is { } q && (q.Count != 4 || q.Any(v => v < 0) || q.Sum() != row.Year))
+            if (row.Year is < 0 || row.Quarters is { } q && (q.Count != 4 || q.Any(v => v < 0) || aggregation.Total(q) != row.Year))
             {
-                throw new ValidationException("Chỉ tiêu phụ phải >= 0, và nếu có 4 quý thì tổng 4 quý phải bằng số năm.");
+                throw new ValidationException("Chỉ tiêu phụ phải >= 0, và nếu có 4 quý thì tổng 4 quý (quý 4 với số dư) phải bằng số năm.");
             }
 
             var locked = data.QuarterPeriods.Where((p, i) => p.Status != PeriodStatus.Open && row.Quarters?[i] is > 0).ToList();
@@ -152,7 +154,8 @@ public sealed partial class EmployeePlanService
 
     /// <summary>
     /// A secondary year split over the open quarters like the employee's primary quarters (evenly when there are none),
-    /// in whole money / count steps of the KPI unit (largest remainder); closed quarters get 0.
+    /// in whole money / count steps of the KPI unit (largest remainder); closed quarters get 0. A balance ends on the year and
+    /// has the same share of the primary number in every quarter before.
     /// </summary>
     private static IReadOnlyList<decimal> SplitLikePrimary(PlanData data, TargetAssignment deptYear, Guid employeeId, decimal value)
     {
@@ -167,6 +170,14 @@ public sealed partial class EmployeePlanService
         }
 
         var unitStep = SuggestionMath.StepFor(deptYear.KpiDefinition.Unit);
+        if (deptYear.KpiDefinition.AggregationType == KpiAggregationType.Balance)
+        {
+            var last = weights[^1];
+            return weights.Select((w, i) => i == weights.Count - 1 ? value
+                : last <= 0 ? w > 0 ? value : 0m
+                : SuggestionMath.RoundToStep(value * w / last, value >= unitStep ? unitStep : 1m, SuggestionRoundingMode.Nearest)).ToList();
+        }
+
         var openCount = open.Count(o => o);
         var step = value >= unitStep * openCount ? unitStep : value == Math.Floor(value) ? 1m : 0m;
         return SuggestionMath.DistributeByShare(value, weights, step, SuggestionRoundingMode.Nearest, SuggestionRemainderMethod.LargestRemainder);

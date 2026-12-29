@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -22,6 +23,7 @@ public sealed partial class TargetPlanVersionService(
     ITargetChangeLogService changeLog,
     INotifier notifier,
     IDepartmentService departmentService,
+    IStorageService storage,
     TimeProvider? time = null) : ITargetPlanVersionService
 {
     // 5D item 9: the business date follows the configured clock (Fixed in a demo), never the machine clock alone.
@@ -29,6 +31,7 @@ public sealed partial class TargetPlanVersionService(
 
     private const int MaxNameLength = 120;
     private const int MaxReasonLength = 500;
+    private const int MaxDocumentNumberLength = 50;
 
     public async Task<TargetPlanVersionDetailDto> CreateAsync(CreateTargetPlanVersionRequest request, Guid userId, CancellationToken cancellationToken)
     {
@@ -72,7 +75,7 @@ public sealed partial class TargetPlanVersionService(
     public async Task<TargetPlanVersionDetailDto> GetAsync(Guid versionId, Guid userId, CancellationToken cancellationToken)
     {
         var version = await LoadVersionAsync(versionId, userId, false, cancellationToken);
-        var plan = await LoadPlanAsync(version.BranchId, version.Year, false, cancellationToken);
+        var plan = await LoadPlanAsync(version, false, cancellationToken);
         return await ToDetailAsync(version, plan, cancellationToken);
     }
 
@@ -88,6 +91,7 @@ public sealed partial class TargetPlanVersionService(
         var waiting = version.Departments.Select(d => d.DepartmentId).ToList();
         db.TargetPlanVersions.Remove(version);
         await db.SaveChangesAsync(cancellationToken);
+        await storage.DeleteEvidenceFilesAsync(StoredFiles(version), cancellationToken);
         await NotifyManagersAsync(waiting, version, userId, "BM đã huỷ phiên bản, không cần chia lại", cancellationToken);
     }
 
@@ -106,6 +110,17 @@ public sealed partial class TargetPlanVersionService(
 
         public TargetAssignment? Find(Guid kpiId, Guid? owner, Guid periodId) =>
             Rows.FirstOrDefault(r => r.KpiDefinitionId == kpiId && r.EvaluationPeriodId == periodId && OwnerOf(r) == owner);
+
+        private readonly HashSet<Guid> added = [];
+
+        /// <summary>The row only exists once the version is applied.</summary>
+        public bool IsNew(TargetAssignment row) => added.Contains(row.Id);
+
+        public void AddNew(TargetAssignment row)
+        {
+            added.Add(row.Id);
+            Rows.Add(row);
+        }
     }
 
     private async Task<PlanRows> LoadPlanAsync(Guid branchId, int year, bool tracked, CancellationToken ct)
@@ -152,12 +167,19 @@ public sealed partial class TargetPlanVersionService(
             parentIds = level.Select(r => r.Id).ToList();
         }
 
+        if (roots.Count > 0)
+        {
+            var known = rows.Select(r => (r.KpiDefinitionId, r.DepartmentId, r.EvaluationPeriodId)).ToHashSet();
+            rows.AddRange((await PlanTree.LevelRowsAsync(uow, query, roots, ct))
+                .Where(r => known.Add((r.KpiDefinitionId, r.DepartmentId, r.EvaluationPeriodId))));
+        }
+
         return new PlanRows(yearPeriod, roots, rows, departments, branchId);
     }
 
     private async Task<TargetPlanVersion> LoadVersionAsync(Guid versionId, Guid userId, bool tracked, CancellationToken ct)
     {
-        var query = db.TargetPlanVersions.Include(v => v.Lines).Include(v => v.Departments).Where(v => v.Id == versionId && !v.IsDeleted);
+        var query = db.TargetPlanVersions.AsSplitQuery().Include(v => v.Lines).Include(v => v.Departments).Where(v => v.Id == versionId && !v.IsDeleted);
         var version = await (tracked ? query : query.AsNoTracking()).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy phiên bản.");
         await EnsureBranchAccessAsync(version.BranchId, userId, ct);
@@ -246,6 +268,8 @@ public sealed partial class TargetPlanVersionService(
             .OrderBy(k => k.KpiGroup.Code).ThenBy(k => k.Code)
             .ToListAsync(ct);
         var withEmployees = await DepartmentsWithEmployeeTargetsAsync(plan, ct);
+        var fixedKpis = kpis.Where(k => IsFixed(k, plan)).Select(k => k.Id).ToHashSet();
+        var kpiById = kpis.ToDictionary(k => k.Id);
 
         TargetPlanVersionValueDto Value(Guid kpiId, Guid? owner, PeriodInfo? period)
         {
@@ -255,7 +279,14 @@ public sealed partial class TargetPlanVersionService(
             }
 
             var line = version.Lines.FirstOrDefault(l => l.KpiDefinitionId == kpiId && l.DepartmentId == owner && l.EvaluationPeriodId == period.Period.Id);
-            return new TargetPlanVersionValueDto(line?.TargetValue, plan.Find(kpiId, owner, period.Period.Id)?.TargetValue, line is not null && period.Open);
+            var row = plan.Find(kpiId, owner, period.Period.Id);
+            var grid = new OwnerGrid(version.Lines, kpiId, owner, periods);
+            // the year of who has just been given the KPI says nothing until a quarter has a number
+            var isEmpty = period.Type == "YEAR" && row is not null && plan.IsNew(row) && !grid.HasQuarters;
+            return new TargetPlanVersionValueDto(
+                isEmpty ? null : line?.TargetValue,
+                row is null || plan.IsNew(row) ? null : row.TargetValue,
+                period.Open && !fixedKpis.Contains(kpiId) && (line is not null || CanStart(version, plan, kpiById[kpiId], owner, period)));
         }
 
         TargetPlanVersionRowDto Row(Guid kpiId, Guid? owner) => new(
@@ -272,30 +303,31 @@ public sealed partial class TargetPlanVersionService(
                 .OrderBy(id => plan.Departments.FindIndex(d => d.Id == id))
                 .Select(id => Row(k.Id, id)).ToList())).ToList();
 
-        var changedDepartments = ChangedLines(version, plan).Where(c => c.Line.DepartmentId is not null).Select(c => c.Line.DepartmentId!.Value).ToHashSet();
-        var toConfirm = version.Status == TargetPlanVersionStatuses.Draft
-            ? await DepartmentsToConfirmAsync(ChangedLines(version, plan).Where(c => c.Row is not null).ToList(), plan, ct)
-            : [];
+        var changed = ChangedLines(version, plan).Where(c => c.Row is not null).ToList();
+        var changedDepartments = ChangedDepartments(changed);
         var departments = plan.Departments
             .Where(d => version.Lines.Any(l => l.DepartmentId == d.Id))
             .Select(d =>
             {
-                var changed = changedDepartments.Contains(d.Id);
-                var hasEmployees = withEmployees.Contains(d.Id);
+                var isChanged = changedDepartments.Contains(d.Id);
                 var confirmation = version.Departments.FirstOrDefault(x => x.DepartmentId == d.Id);
-                var status = !changed ? "UNCHANGED"
-                    : confirmation is not null ? confirmation.Status == TargetPlanVersionDepartmentStatuses.Waiting ? "WAITING_DM" : "CONFIRMED"
-                    : toConfirm.Contains(d.Id) ? "WAITING_DM"
-                    : "CONFIRMED";
-                return new TargetPlanVersionDepartmentDto(d.Id, d.Name, changed, hasEmployees, status);
+                var status = !isChanged ? "UNCHANGED"
+                    : confirmation?.Status == TargetPlanVersionDepartmentStatuses.Confirmed ? "CONFIRMED"
+                    : "WAITING_DM";
+                return new TargetPlanVersionDepartmentDto(d.Id, d.Name, isChanged, withEmployees.Contains(d.Id), status);
             })
             .ToList();
+        var kind = KindOf(changed, kpis, plan.YearPeriod.Id);
 
         return new TargetPlanVersionDetailDto(
             version.Id, version.Number, version.Name, version.Status, version.Reason, version.BranchId, version.Year,
             periods.Select(ToPeriodDto).ToList(), kpiDtos, departments)
         {
             BranchYearId = plan.Roots.FirstOrDefault()?.Id,
+            Kind = kind,
+            Reasons = kind is null ? [] : TargetPlanVersionReasons.Of(kind),
+            ReasonType = version.ReasonType,
+            Document = TargetPlanVersionDocumentDto.Of(version),
         };
     }
 
@@ -303,35 +335,35 @@ public sealed partial class TargetPlanVersionService(
     private static List<(TargetPlanVersionLine Line, TargetAssignment? Row)> ChangedLines(TargetPlanVersion version, PlanRows plan) =>
         version.Lines
             .Select(l => (Line: l, Row: plan.Find(l.KpiDefinitionId, l.DepartmentId, l.EvaluationPeriodId)))
-            .Where(x => x.Row is null || x.Row.TargetValue != x.Line.TargetValue)
+            .Where(x => x.Row is null || plan.IsNew(x.Row) || x.Row.TargetValue != x.Line.TargetValue)
             .ToList();
 
+    /// <summary>Every department with a changed number: its manager confirms before the version takes effect.</summary>
+    private static HashSet<Guid> ChangedDepartments(IEnumerable<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed) =>
+        changed.Select(c => c.Line.DepartmentId).OfType<Guid>().ToHashSet();
+
     /// <summary>
-    /// The departments whose managers re-split the version: a changed quarter of a SUM KPI already split to employees
-    /// (an ACTIVE ORG row under that KPI's department-year). Other changes are written as they are.
+    /// What the changes are about (<see cref="TargetPlanVersionKinds"/>). The branch is given its year, so the quarters and
+    /// months of a KPI that is split may move without changing it; any other KPI has one level, whatever the period.
     /// </summary>
-    private async Task<List<Guid>> DepartmentsToConfirmAsync(
-        List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed, PlanRows plan, CancellationToken ct)
+    private static string? KindOf(
+        List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed, IEnumerable<KpiDefinition> kpis, Guid yearPeriodId)
     {
-        var quarters = (await LoadPeriodsAsync(plan.YearPeriod, ct)).Where(p => p.Type == "QUARTER").Select(p => p.Period.Id).ToHashSet();
-        var lines = changed.Where(c => c.Line.DepartmentId is not null && quarters.Contains(c.Line.EvaluationPeriodId)).Select(c => c.Line).ToList();
-        var kpiIds = lines.Select(l => l.KpiDefinitionId).Distinct().ToList();
-        var sumKpis = await uow.KpiDefinitions.Query(false).AsNoTracking()
-            .Where(k => kpiIds.Contains(k.Id) && k.AggregationType == KpiAggregationType.Sum)
-            .Select(k => k.Id)
-            .ToListAsync(ct);
-        var deptYearIds = lines.Where(l => sumKpis.Contains(l.KpiDefinitionId))
-            .Select(l => plan.Find(l.KpiDefinitionId, l.DepartmentId, plan.YearPeriod.Id)?.Id)
-            .OfType<Guid>()
-            .Distinct()
-            .ToList();
-        var split = await uow.TargetAssignments.Query(false).AsNoTracking()
-            .Where(t => t.ParentAssignmentId != null && deptYearIds.Contains(t.ParentAssignmentId.Value)
-                && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active)
-            .Select(t => t.ParentAssignmentId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-        return plan.Rows.Where(r => split.Contains(r.Id)).Select(r => r.DepartmentId!.Value).Distinct().ToList();
+        if (changed.Count == 0)
+        {
+            return null;
+        }
+
+        var additive = kpis.Where(k => k.AggregationType.IsSplit()).Select(k => k.Id).ToHashSet();
+        var branch = changed.Where(c => c.Line.DepartmentId is null).Select(c => (c.Line.KpiDefinitionId, c.Line.EvaluationPeriodId)).ToHashSet();
+        if (branch.Any(b => b.EvaluationPeriodId == yearPeriodId || !additive.Contains(b.KpiDefinitionId)))
+        {
+            return TargetPlanVersionKinds.Branch;
+        }
+
+        return changed.Any(c => c.Line.DepartmentId is not null && !branch.Contains((c.Line.KpiDefinitionId, c.Line.EvaluationPeriodId)))
+            ? TargetPlanVersionKinds.Departments
+            : TargetPlanVersionKinds.Periods;
     }
 
     /// <summary>Departments whose targets were already split to employees (an ACTIVE ORG row under a department-year).</summary>

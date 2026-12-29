@@ -109,7 +109,7 @@
                 <div>
                   <strong>
                     {{b.kind === 'RECONFIRM'
-                        ? i18n.translate('targetEmp.reconfirmBannerTitle', { count: s.kpiCount })
+                        ? reconfirmTitle()
                         : i18n.translate('targetEmp.assignBannerTitle', { count: s.kpiCount })}}
                   </strong>
                   @if (b.kind !== 'CONFIRMED') {
@@ -117,24 +117,15 @@
                   }
                 </div>
                 @if (b.kind === 'PENDING') {
-                  <div class="head-actions">
-                    <button
-                      type="button"
-                      class="button button-secondary"
-                      (click)="goToView('quarter')"
-                    >
-                      {{localization.targetEmp.generalFeedback}}
-                    </button>
-                    <button
-                      type="button"
-                      id="my-targets-confirm"
-                      class="button button-primary"
-                      [disabled]="sending()"
-                      (click)="openConfirmDialog()"
-                    >
-                      {{i18n.translate('targetEmp.confirmN', { count: s.kpiCount })}}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    id="my-targets-confirm"
+                    class="button button-primary"
+                    [disabled]="sending()"
+                    (click)="openConfirmDialog()"
+                  >
+                    {{i18n.translate('targetEmp.confirmN', { count: s.kpiCount })}}
+                  </button>
                 } @else if (b.kind === 'RECONFIRM') {
                   <button
                     type="button"
@@ -197,11 +188,25 @@
                   {{i18n.translate('targetEmp.filterIncreased', { count: s.increasedCount })}}
                 </button>
               }
+              @if (s.secondaryCount > 0) {
+                <button
+                  type="button"
+                  class="chip-filter"
+                  [class.is-active]="listFilter() === 'SECONDARY'"
+                  (click)="listFilter.set('SECONDARY')"
+                >
+                  {{i18n.translate('targetEmp.filterSecondary', { count: s.secondaryCount })}}
+                </button>
+                <span class="kinds">
+                  <span>{{localization.targetEmp.primary}}</span>
+                  <span class="extra">{{localization.targetEmp.secondaryLegend}}</span>
+                </span>
+              }
             </div>
 
             <div class="table-card">
               <div class="table-wrap">
-                <table class="targets-table">
+                <table class="targets-table year-table">
                   <thead>
                     <tr>
                       <th scope="col">{{localization.targetEmp.colKpi}}</th>
@@ -217,7 +222,7 @@
                       <th scope="col" class="num-col">{{localization.targetEmp.colQ3}}</th>
                       <th scope="col" class="num-col">{{localization.targetEmp.colQ4}}</th>
                       <th scope="col" class="num-col">
-                        {{localization.targetEmp.colPreviousActual}}
+                        {{i18n.translate('targetEmp.colPreviousActual', { year: year.year - 1 })}}
                       </th>
                       @if (!locked()) {
                         <th scope="col"></th>
@@ -234,6 +239,9 @@
                           @if (isNew(kpi)) {
                             <span class="chip chip-info">{{localization.targetEmp.newKpiBadge}}</span>
                           }
+                          @if (kpi.secondary) {
+                            <span class="extra">{{localization.targetEmp.secondary}}</span>
+                          }
                         </th>
                         <td>{{kpi.unit}}</td>
                         <td class="num num-col">
@@ -243,14 +251,37 @@
                           } @else {
                             {{number(kpi.year, kpi.unit)}}
                           }
+                          @if (kpi.secondary; as extra) {
+                            <span class="extra">+{{number(extra.year, kpi.unit)}}</span>
+                          }
                         </td>
                         <td class="num num-col" [class.cell-warning]="isIncreased(kpi)">
                           {{percent(delta)}}
                         </td>
-                        <td class="num num-col">{{number(kpi.q1, kpi.unit)}}</td>
-                        <td class="num num-col">{{number(kpi.q2, kpi.unit)}}</td>
-                        <td class="num num-col">{{number(kpi.q3, kpi.unit)}}</td>
-                        <td class="num num-col">{{number(kpi.q4, kpi.unit)}}</td>
+                        <td class="num num-col">
+                          {{number(kpi.q1, kpi.unit)}}
+                          @if (kpi.secondary?.quarters?.[0]; as extra) {
+                            <span class="extra">+{{number(extra, kpi.unit)}}</span>
+                          }
+                        </td>
+                        <td class="num num-col">
+                          {{number(kpi.q2, kpi.unit)}}
+                          @if (kpi.secondary?.quarters?.[1]; as extra) {
+                            <span class="extra">+{{number(extra, kpi.unit)}}</span>
+                          }
+                        </td>
+                        <td class="num num-col">
+                          {{number(kpi.q3, kpi.unit)}}
+                          @if (kpi.secondary?.quarters?.[2]; as extra) {
+                            <span class="extra">+{{number(extra, kpi.unit)}}</span>
+                          }
+                        </td>
+                        <td class="num num-col">
+                          {{number(kpi.q4, kpi.unit)}}
+                          @if (kpi.secondary?.quarters?.[3]; as extra) {
+                            <span class="extra">+{{number(extra, kpi.unit)}}</span>
+                          }
+                        </td>
                         <td class="num num-col">{{number(kpi.previousYearActual, kpi.unit)}}</td>
                         @if (!locked()) {
                           <td>
@@ -259,9 +290,12 @@
                               class="button button-secondary button-small"
                               (click)="openFeedback(kpi)"
                             >
-                              {{hasFeedback(kpi)
-                                  ? localization.targetEmp.feedbackSentLabel
-                                  : localization.targetEmp.feedbackButton}}
+                              <app-action-icon name="chat" />
+                              {{kpi.feedbackAnswered
+                                  ? localization.targetEmp.feedbackAnsweredLabel
+                                  : kpi.hasFeedback
+                                    ? localization.targetEmp.feedbackSentLabel
+                                    : localization.targetEmp.feedbackButton}}
                             </button>
                           </td>
                         }
@@ -383,7 +417,14 @@
                           >
                             <th scope="row">{{kpi.kpiName}}</th>
                             <td>{{kpi.unit}}</td>
-                            <td class="num num-col">{{number(kpi.progress.target, kpi.unit)}}</td>
+                            <td class="num num-col">
+                              {{number(kpi.progress.target, kpi.unit)}}
+                              @if (secondaryOfQuarter(kpi.kpiId); as extra) {
+                                <span class="extra" [attr.title]="localization.targetEmp.secondary"
+                                  >+{{number(extra, kpi.unit)}}</span
+                                >
+                              }
+                            </td>
                             <td class="num num-col">
                               {{number(kpi.progress.achieved, kpi.unit)}}
                             </td>
@@ -551,108 +592,13 @@
 <!-- ===== E2: feedback drawer ===== -->
 @if (drawer(); as d) {
   @if (d.kind === 'FEEDBACK') {
-    <app-right-drawer
-      [open]="true"
-      [titleText]="i18n.translate('targetEmp.feedbackDrawerTitle', { kpi: d.kpi.kpiName })"
-      [subtitleText]="
-        i18n.translate('targetEmp.feedbackDrawerSubtitle', {
-          unit: d.kpi.unit,
-          manager: me()?.managerName ?? '',
-        })
-      "
+    <app-my-feedback-drawer
+      [kpi]="d.kpi"
+      [year]="year()"
+      [manager]="me()?.managerName ?? null"
       (closed)="closeDrawer()"
-    >
-      <div class="feedback-drawer-body">
-        <table class="targets-table">
-          <thead>
-            <tr>
-              <th scope="col"></th>
-              <th scope="col" class="num-col">{{localization.targetEmp.colYearPlain}}</th>
-              <th scope="col" class="num-col">{{localization.targetEmp.colQ1}}</th>
-              <th scope="col" class="num-col">{{localization.targetEmp.colQ2}}</th>
-              <th scope="col" class="num-col">{{localization.targetEmp.colQ3}}</th>
-              <th scope="col" class="num-col">{{localization.targetEmp.colQ4}}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">{{localization.targetEmp.rowAssigned}}</th>
-              <td class="num num-col">{{number(d.kpi.year, d.kpi.unit)}}</td>
-              <td class="num num-col">{{number(d.kpi.q1, d.kpi.unit)}}</td>
-              <td class="num num-col">{{number(d.kpi.q2, d.kpi.unit)}}</td>
-              <td class="num num-col">{{number(d.kpi.q3, d.kpi.unit)}}</td>
-              <td class="num num-col">{{number(d.kpi.q4, d.kpi.unit)}}</td>
-            </tr>
-            <tr>
-              <th scope="row">{{localization.targetEmp.rowPreviousActual}}</th>
-              <td class="num num-col">{{number(d.kpi.previousYearActual, d.kpi.unit)}}</td>
-              <td class="num num-col" colspan="4">—</td>
-            </tr>
-            <tr>
-              <th scope="row">{{localization.targetEmp.rowProposed}}</th>
-              <td class="num num-col">
-                <input class="input input-num" type="number" [(ngModel)]="feedbackProposedYear" />
-              </td>
-              <td class="num num-col">
-                <input class="input input-num" type="number" [(ngModel)]="feedbackProposedQ1" />
-              </td>
-              <td class="num num-col">
-                <input class="input input-num" type="number" [(ngModel)]="feedbackProposedQ2" />
-              </td>
-              <td class="num num-col">
-                <input class="input input-num" type="number" [(ngModel)]="feedbackProposedQ3" />
-              </td>
-              <td class="num num-col">
-                <input class="input input-num" type="number" [(ngModel)]="feedbackProposedQ4" />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="muted small">{{localization.targetEmp.proposedOptionalHint}}</p>
-
-        <label class="field-label" for="my-targets-feedback-reason">{{localization.targetEmp.reasonLabel}}</label>
-        <textarea
-          id="my-targets-feedback-reason"
-          class="input"
-          rows="4"
-          [maxlength]="maxReason"
-          [class.is-invalid]="feedbackError"
-          [(ngModel)]="feedbackReason"
-        ></textarea>
-        <span class="counter num">{{reasonLength}} / {{maxReason}}</span>
-        @if (feedbackError) {
-          <p class="form-error" role="alert">{{localization.targetEmp.reasonError}}</p>
-        }
-
-        <h3>{{localization.targetEmp.historyTitle}}</h3>
-        @if (sentFeedback()[d.kpi.kpiId]; as sent) {
-          <div class="feedback-history-item">
-            <span class="muted num">{{dateTime(sent.createdAt)}}</span>
-            <p>{{sent.reason}}</p>
-            @if (sent.reply) {
-              <p class="feedback-reply">
-                <strong>{{sent.repliedByName}}:</strong> {{sent.reply}}
-              </p>
-            }
-          </div>
-        } @else {
-          <p class="muted small">{{localization.targetEmp.historyEmpty}}</p>
-        }
-      </div>
-      <div drawerFooter class="drawer-footer">
-        <button type="button" class="button button-secondary" (click)="closeDrawer()">
-          {{localization.common.cancel}}
-        </button>
-        <button
-          type="button"
-          class="button button-primary"
-          [disabled]="sending()"
-          (click)="sendFeedback()"
-        >
-          {{localization.targetEmp.sendFeedback}}
-        </button>
-      </div>
-    </app-right-drawer>
+      (sent)="feedbackSent()"
+    />
   } @else {
     <!-- ===== E5: KPI detail drawer ===== -->
     <app-right-drawer
@@ -706,11 +652,28 @@
         } @else if (d.tab === 'CONTRIBUTIONS') {
           <p class="muted small">{{localization.targetEmp.contributionsUnavailable}}</p>
         } @else {
-          <p class="muted small">{{localization.targetEmp.targetHistoryUnavailable}}</p>
+          @if (changesFailed()) {
+            <p class="muted small" role="alert">{{localization.targetEmp.changesFailed}}</p>
+          } @else if (changes(); as list) {
+            <ul class="changes">
+              @for (c of list; track c.id) {
+                <li>
+                  <span class="muted">{{dateTime(c.occurredAt)}}</span>
+                  <span>{{changePeriod(c)}}</span>
+                  <span class="num">
+                    <span class="struck">{{number(c.oldValue, d.kpi.unit)}}</span>
+                    <span class="new-value">{{number(c.newValue, d.kpi.unit)}}</span>
+                  </span>
+                </li>
+              } @empty {
+                <li class="muted">{{localization.targetEmp.changesEmpty}}</li>
+              }
+            </ul>
+          }
         }
       </div>
       <div drawerFooter class="drawer-footer">
-        <button type="button" class="button button-secondary" (click)="closeDrawer()">
+        <button type="button" class="button button-secondary" (click)="feedbackOn(d.kpi.kpiId)">
           {{localization.targetEmp.feedbackThisKpi}}
         </button>
       </div>

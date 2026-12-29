@@ -411,6 +411,34 @@ JOIN evaluation_period y ON y.id = t.evaluation_period_id AND y.code = '2026'
 JOIN evaluation_period m ON m.period_type = 'MONTH' AND m.start_date BETWEEN y.start_date AND y.end_date
 ON CONFLICT DO NOTHING;
 
+-- CN-HL has no Works of its own, so its RMs read every month of 2026 straight from their targets: the branch can plan 2027
+-- against last year. A cumulative KPI lands on 75-120% of a third of its quarter (money in triệu), a rate on 94-103% of its
+-- level. Read from the stored targets, so a database seeded before this statement gets the readings too. Five KPIs are left
+-- out: they are counted from customers, CIF openings and ratings, never from a plain reading.
+INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, denominator, status)
+SELECT md5('seed-sales-actual:' || t.id || ':' || m.code)::uuid, t.id, m.end_date,
+       CASE WHEN k.aggregation_type = 'SUM' THEN round(q.target_value * f.total / 300 / f.step) * f.step
+            WHEN k.direction = 'LOWER_BETTER' THEN round(t.target_value * 100 / f.level, 4)
+            WHEN k.aggregation_type = 'RATIO' THEN round(LEAST(100, t.target_value * f.level / 100))
+            ELSE round(LEAST(CASE k.unit WHEN '%' THEN 100 END, t.target_value * f.level / 100), 4) END,
+       CASE WHEN k.aggregation_type = 'RATIO' THEN 100 END,
+       'VALID'::actual_progress_status
+FROM target_assignment t
+JOIN employee e ON e.id = t.employee_id
+JOIN kpi_definition k ON k.id = t.kpi_definition_id
+JOIN target_assignment unit ON unit.id = t.parent_assignment_id
+JOIN department d ON d.id = unit.department_id AND d.code IN ('CN-HL-TS', 'CN-HL-PGD-ST')
+JOIN target_assignment q ON q.parent_assignment_id = t.id AND q.split_dimension = 'PERIOD' AND q.status = 'ACTIVE'
+JOIN evaluation_period m ON m.parent_period_id = q.evaluation_period_id AND m.period_type = 'MONTH'
+CROSS JOIN LATERAL (SELECT 85 + abs(hashtext('hl-2026:' || k.code)::bigint) % 26
+                               + abs(hashtext(t.id::text || m.code)::bigint) % 21 - 10 AS total,
+                           94 + abs(hashtext(t.id::text || m.code)::bigint) % 10 AS level,
+                           CASE WHEN k.unit = 'VND' THEN 1000000 ELSE 1 END AS step) f
+WHERE t.id = md5('seed-sales-target:' || e.employee_code || ':' || k.code || ':2026')::uuid
+  AND k.code NOT IN ('KPI_NEW_CUST', 'KPI_EBANK_ACTIVE', 'KPI_AUTO_SAVING', 'KPI_CSAT', 'KPI_1STAR_RATE')
+  AND m.end_date < current_setting('bpms.business_date')::date
+ON CONFLICT DO NOTHING;
+
 -- Insert week/day leaves after the targets. The target trigger walks only the
 -- year-to-month hierarchy, so the leaf rows can be deferred within the seed transaction.
 

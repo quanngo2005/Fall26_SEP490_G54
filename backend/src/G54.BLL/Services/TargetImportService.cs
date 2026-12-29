@@ -31,17 +31,17 @@ public sealed class TargetImportService(
 {
     private const string AuditEntityName = "BranchYearTargetImport";
 
-    public byte[] BuildTemplate(int year) => BranchYearTargetTemplateWriter.Write(year);
-
-    public byte[] BuildTemplate(int year, YearPlanDto plan) => BranchYearTargetTemplateWriter.Write(year, plan, plan.BranchCode);
+    public byte[] BuildTemplate(KpiDictionaryDto dictionary) => BranchYearTargetTemplateWriter.Write(dictionary);
 
     public async Task<TargetImportPreviewDto> PreviewAsync(
         Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken)
     {
         var (sheet, rows, context) = await AnalyzeAsync(branchId, year, file, userId, cancellationToken);
 
-        var kpisNotInFile = BranchYearTargetImportDefinition.KpisNotInFile(rows, context)
-            .Select(k => new TargetImportKpiNotInFileDto(k.Code, k.Name))
+        var notInFile = BranchYearTargetImportDefinition.KpisNotInFile(rows, context);
+        var tree = await PlanTree.LoadAsync(uow, notInFile.Select(k => context.CurrentByKpiId[k.Id]).ToList(), false, cancellationToken);
+        var kpisNotInFile = notInFile
+            .Select(k => new TargetImportKpiNotInFileDto(k.Code, k.Name, HasTypedNumbers(k, context.CurrentByKpiId[k.Id], tree)))
             .ToList();
 
         var ratios = sheet.QuarterRatios ?? new Dictionary<string, decimal>();
@@ -51,30 +51,35 @@ public sealed class TargetImportService(
             Ratio(KpiTargetSheetReader.Q3Column), Ratio(KpiTargetSheetReader.Q4Column));
 
         var invalid = rows.Count(r => r.Action == "INVALID");
+        var notAssigned = rows.Count(r => r.IsNotAssigned);
         var summary = new TargetImportSummaryDto(
             rows.Count,
-            rows.Count - invalid,
+            rows.Count - invalid - notAssigned,
             invalid,
             rows.Count(r => r.Action == "CREATE"),
             rows.Count(r => r.Action == "UPDATE"),
-            rows.Count(r => r.Action == "UNCHANGED"));
+            rows.Count(r => r.Action == "UNCHANGED"),
+            notAssigned,
+            rows.Count(r => r.Overwrites));
 
         return new TargetImportPreviewDto(
             fileName, branchId, year, summary, quarterRatios, kpisNotInFile, rows.Select(ToRowDto).ToList());
     }
 
     public async Task<TargetImportCommitResultDto> CommitAsync(
-        Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken)
+        Guid branchId, int year, string fileName, Stream file, bool removeKpisNotInFile, Guid userId, CancellationToken cancellationToken)
     {
         var (sheet, rows, context) = await AnalyzeAsync(branchId, year, file, userId, cancellationToken);
 
         // D9: partial import - the valid rows are written, the invalid ones are reported as skipped.
-        var valid = rows.Where(r => r.Errors.Count == 0).ToList();
+        var given = rows.Where(r => !r.IsNotAssigned).ToList();
+        var valid = given.Where(r => r.Errors.Count == 0).ToList();
         if (valid.Count == 0)
         {
             throw new BusinessRuleException(ErrorCodes.TargetImportNoValidRows, null, 422);
         }
 
+        var kpisNotInFile = BranchYearTargetImportDefinition.KpisNotInFile(rows, context);
         var result = await uow.ExecuteInTransactionAsync(async ct =>
         {
             db.AuditLogs.Add(new AuditLog
@@ -88,17 +93,18 @@ public sealed class TargetImportService(
                     fileName,
                     rowCount = rows.Count,
                     quarterRatios = sheet.QuarterRatios,
+                    removedKpis = removeKpisNotInFile ? kpisNotInFile.Select(k => k.Code).ToList() : [],
                 }),
                 ActorId = userId,
                 OccurredAt = time.GetUtcNow(),
             });
 
-            return await committer.WriteAsync(valid, context, ct);
+            return await committer.WriteAsync(valid, kpisNotInFile, removeKpisNotInFile, context, ct);
         }, cancellationToken);
 
         var tree = await targetSetupService.GetTreeAsync(branchId, year, null, userId, cancellationToken);
         var committed = result.Created + result.Updated + result.Unchanged;
-        return new TargetImportCommitResultDto(branchId, year, tree, committed, rows.Count - valid.Count, result.NeedsReview);
+        return new TargetImportCommitResultDto(branchId, year, tree, committed, given.Count - valid.Count, result.NeedsReview);
     }
 
     private async Task<(KpiTargetSheetResult Sheet, List<BranchYearTargetRow> Rows, BranchYearTargetContext Context)> AnalyzeAsync(
@@ -128,6 +134,18 @@ public sealed class TargetImportService(
 
         return branch;
     }
+
+    /// <summary>
+    /// What people entered for a KPI: a typed branch number, quarter or month, or any department number. A row saved before sources
+    /// were kept counts as typed. The quarters of an average or ratio only repeat its year number, and so does the last one of
+    /// a balance until another number is typed there.
+    /// </summary>
+    private static bool HasTypedNumbers(KpiDefinition kpi, TargetAssignment branchYear, PlanTree tree) =>
+        branchYear.ValueSource is null or TargetValueSources.User
+        || tree.DeptYearsOf(branchYear.Id).Any(d => d.ValueSource != TargetValueSources.Empty)
+        || (kpi.AggregationType.IsSplit()
+            && tree.WithDescendants(tree.QuartersOf(branchYear.Id)).Any(p => p.ValueSource != TargetValueSources.Suggested
+                && !(p.ValueSource is null && kpi.AggregationType == KpiAggregationType.Balance)));
 
     private static string AuditEntityId(Guid branchId, int year) => $"{branchId}:{year}";
 

@@ -10,19 +10,19 @@ public sealed partial class EmployeePeriodService
     {
         private readonly Dictionary<(Guid Kpi, Guid Employee), TargetAssignment> empYears = [];
         private readonly Dictionary<(Guid Parent, Guid Period), TargetAssignment> byParentPeriod = [];
-        private readonly Dictionary<(Guid Kpi, Guid Owner, Guid Period), decimal> ownTargets = [];
+        private readonly Dictionary<(Guid Kpi, Guid Owner, Guid Period), TargetAssignment> ownRows = [];
         private readonly Dictionary<Guid, TargetAssignment> byId = [];
         private readonly ILookup<(Guid Kpi, Guid Employee), EmployeeDepartmentTimeline.ScopedActual> actuals;
         private readonly ILookup<Guid, EmployeeDepartmentTimeline.ScopedActual> departmentActuals;
-        private readonly bool useHistoricalActuals;
+        private readonly Dictionary<Guid, DepartmentStay> stays;
         private readonly Dictionary<Guid, HashSet<Guid>> eligible;
         private readonly IReadOnlyDictionary<Guid, ProgressCifs> cifs;
 
         public PeriodModel(
             Department department, int year, EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months,
-            List<TargetAssignment> deptYears, List<Employee> employees, List<TargetAssignment> rows,
+            List<TargetAssignment> deptYears, List<Employee> employees, Dictionary<Guid, DepartmentStay> stays, List<TargetAssignment> rows,
             Dictionary<Guid, HashSet<Guid>> eligible, List<EmployeeDepartmentTimeline.ScopedActual> actuals,
-            DateOnly today, bool useHistoricalActuals, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
+            DateOnly today, bool withUnattributed, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
         {
             this.cifs = cifs;
             Department = department;
@@ -34,8 +34,8 @@ public sealed partial class EmployeePeriodService
             Employees = employees;
             Today = today;
             this.eligible = eligible;
-            this.useHistoricalActuals = useHistoricalActuals;
-            var included = actuals.Where(a => !a.Unattributed).ToList();
+            this.stays = stays;
+            var included = actuals.Where(a => withUnattributed || !a.Unattributed).ToList();
             this.actuals = included.ToLookup(a => (a.KpiDefinitionId, a.EmployeeId));
             departmentActuals = included.ToLookup(a => a.KpiDefinitionId);
             foreach (var row in rows.Concat(deptYears))
@@ -62,6 +62,15 @@ public sealed partial class EmployeePeriodService
 
         public DateOnly Today { get; }
 
+        /// <summary>When the employee came to the department and leaves it.</summary>
+        public DepartmentStay StayOf(Guid employee) => stays.GetValueOrDefault(employee) ?? DepartmentStay.Whole;
+
+        /// <summary>Working in the department on the day: ACTIVE and not moved to another one by then.</summary>
+        public bool WorksOn(Employee employee, DateOnly day) => employee.Status == EmployeeStatus.Active && !(day >= StayOf(employee.Id).LeavesOn);
+
+        /// <summary>The first day of the plan year, or today once it has begun.</summary>
+        public DateOnly Now => Today > YearPeriod.StartDate ? Today : YearPeriod.StartDate;
+
         /// <summary>The year has been sent: some employee year row is ACTIVE.</summary>
         public bool Sent { get; }
 
@@ -70,7 +79,7 @@ public sealed partial class EmployeePeriodService
             byId[row.Id] = row;
             if (row.Status == TargetAssignmentStatus.Active && (row.EmployeeId ?? row.DepartmentId) is { } owner)
             {
-                ownTargets[(row.KpiDefinitionId, owner, row.EvaluationPeriodId)] = row.TargetValue;
+                ownRows[(row.KpiDefinitionId, owner, row.EvaluationPeriodId)] = row;
             }
 
             if (row.EmployeeId is { } employee && row.EvaluationPeriodId == YearPeriod.Id)
@@ -99,13 +108,57 @@ public sealed partial class EmployeePeriodService
 
         public TargetAssignment? EmpYear(Guid kpiId, Guid employee) => empYears.GetValueOrDefault((kpiId, employee));
 
+        /// <summary>The employee's year of this department's KPI; null when they have none, or one of another department.</summary>
+        public TargetAssignment? HeldUnder(TargetAssignment deptYear, Guid employee)
+        {
+            var year = EmpYear(deptYear.KpiDefinitionId, employee);
+            for (var row = year; row is not null; row = Parent(row))
+            {
+                if (row.Id == deptYear.Id)
+                {
+                    return year;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The sent row of an employee or team for a period, whichever row it hangs from.</summary>
+        public TargetAssignment? OwnRow(Guid kpiId, Guid owner, EvaluationPeriod period) => ownRows.GetValueOrDefault((kpiId, owner, period.Id));
+
+        /// <summary>The teams between the employee and the department.</summary>
+        public List<Guid> TeamsAbove(TargetAssignment deptYear, Guid employee)
+        {
+            var teams = new List<Guid>();
+            for (var row = EmpYear(deptYear.KpiDefinitionId, employee) is { } year ? Parent(year) : null;
+                row is not null && row.Id != deptYear.Id;
+                row = Parent(row))
+            {
+                teams.Add(row.DepartmentId!.Value);
+            }
+
+            return teams;
+        }
+
+        /// <summary>The year row of a team under the department's KPI, when the department split it by team.</summary>
+        public TargetAssignment? TeamYear(TargetAssignment deptYear, Guid departmentId) =>
+            byId.Values.FirstOrDefault(r => r.EmployeeId is null && r.DepartmentId == departmentId
+                && r.EvaluationPeriodId == YearPeriod.Id && r.ParentAssignmentId == deptYear.Id);
+
         public TargetAssignment? EmpQuarter(Guid kpiId, Guid employee, int quarter) =>
             EmpYear(kpiId, employee) is { } year ? Child(year, Quarters[quarter]) : null;
 
         public TargetAssignment? EmpMonth(Guid kpiId, Guid employee, int month) =>
             EmpQuarter(kpiId, employee, month / 3) is { } quarter ? Child(quarter, Months[month]) : null;
 
-        /// <summary>The employee's number for a period; a month without a row is its quarter split evenly (derived).</summary>
+        /// <summary>The employee's sent quarters and months that are still open, whichever row they hang from.</summary>
+        public IEnumerable<TargetAssignment> OpenRows(Guid kpiId, Guid employee) =>
+            Quarters.Concat(Months).Where(IsOpen).Select(p => ownRows.GetValueOrDefault((kpiId, employee, p.Id))).OfType<TargetAssignment>();
+
+        /// <summary>
+        /// The employee's number for a period; a month without a row is derived from its quarter: split evenly, or for a balance on
+        /// the straight line from the quarter before.
+        /// </summary>
         public decimal? Target(KpiDefinition kpi, Guid employee, PeriodScope scope, out bool derived)
         {
             derived = false;
@@ -127,16 +180,21 @@ public sealed partial class EmployeePeriodService
                     }
 
                     derived = true;
-                    return kpi.AggregationType == KpiAggregationType.Sum
-                        ? Split(quarter.TargetValue, [1m, 1m, 1m])[scope.Index % 3]
-                        : quarter.TargetValue;
+                    return kpi.AggregationType switch
+                    {
+                        KpiAggregationType.Sum => Split(quarter.TargetValue, [1m, 1m, 1m])[scope.Index % 3],
+                        KpiAggregationType.Balance => KpiSplit.MonthPath(
+                            (scope.Index < 3 ? null : EmpQuarter(kpi.Id, employee, (scope.Index / 3) - 1)?.TargetValue) ?? quarter.TargetValue,
+                            quarter.TargetValue)[scope.Index % 3],
+                        _ => quarter.TargetValue,
+                    };
             }
         }
 
         /// <summary>The owner's sent number for the period even when it hangs from no year row; a threshold falls back to the year.</summary>
         public decimal? OwnTarget(KpiDefinition kpi, Guid owner, PeriodScope scope) =>
-            ownTargets.TryGetValue((kpi.Id, owner, PeriodOf(scope).Id), out var own) ? own
-            : kpi.AggregationType != KpiAggregationType.Sum && ownTargets.TryGetValue((kpi.Id, owner, YearPeriod.Id), out var year) ? year
+            ownRows.TryGetValue((kpi.Id, owner, PeriodOf(scope).Id), out var own) ? own.TargetValue
+            : kpi.AggregationType != KpiAggregationType.Sum && ownRows.TryGetValue((kpi.Id, owner, YearPeriod.Id), out var year) ? year.TargetValue
             : null;
 
         /// <summary>VALID actuals dated in the range up to today. A null employee reads the department's raw rows.</summary>
@@ -202,7 +260,7 @@ public sealed partial class EmployeePeriodService
         public decimal? DepartmentTarget(TargetAssignment deptYear, PeriodScope scope) => scope.Kind switch
         {
             PeriodKind.Year => deptYear.TargetValue,
-            PeriodKind.Quarter => Child(deptYear, Quarters[scope.Index])?.TargetValue,
+            PeriodKind.Quarter => (Child(deptYear, Quarters[scope.Index]) ?? OwnRow(deptYear.KpiDefinitionId, Department.Id, Quarters[scope.Index]))?.TargetValue,
             _ => null,
         };
 

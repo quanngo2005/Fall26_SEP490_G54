@@ -19,6 +19,21 @@ public sealed class TargetPlanVersion : BaseEntity
 
     public string? Reason { get; set; }
 
+    /// <summary>One of <see cref="TargetPlanVersionReasons"/>; null until the version is sent, and for older versions.</summary>
+    public string? ReasonType { get; set; }
+
+    /// <summary>The issued document behind the change, all optional: its number, its date and a stored file.</summary>
+    public string? DocumentNumber { get; set; }
+
+    public DateOnly? DocumentDate { get; set; }
+
+    public string? DocumentFileName { get; set; }
+
+    /// <summary>Name of the file in the storage folder.</summary>
+    public string? DocumentFilePath { get; set; }
+
+    public long? DocumentFileSize { get; set; }
+
     /// <summary>One of <see cref="TargetPlanVersionStatuses"/>.</summary>
     public string Status { get; set; } = TargetPlanVersionStatuses.Draft;
 
@@ -38,8 +53,8 @@ public sealed class TargetPlanVersion : BaseEntity
 }
 
 /// <summary>
-/// A department whose employees hold targets and whose numbers a version changes: its manager re-splits the changed
-/// quarters and confirms; the version is applied when every one of them confirmed.
+/// A department whose numbers a version changes: its manager re-splits the changed quarters to the employees who hold
+/// them and confirms; the version is applied when every one of them confirmed.
 /// </summary>
 public sealed class TargetPlanVersionDepartment
 {
@@ -76,7 +91,36 @@ public sealed class TargetPlanVersionEmployeeLine
 
     public decimal TargetValue { get; set; }
 
+    /// <summary>The target in effect the manager split from; the department confirms again once it has moved.</summary>
+    public decimal? CurrentValue { get; set; }
+
     public TargetPlanVersion Version { get; set; } = null!;
+}
+
+/// <summary>What a version changes, worked out from its numbers: it decides which reasons can be given.</summary>
+public static class TargetPlanVersionKinds
+{
+    /// <summary>The number of the branch itself: the year of a KPI that adds up, any level of another one.</summary>
+    public const string Branch = "BRANCH";
+
+    /// <summary>Numbers move between departments, the branch keeps its own.</summary>
+    public const string Departments = "DEPARTMENTS";
+
+    /// <summary>Numbers move between periods, the year keeps its own.</summary>
+    public const string Periods = "PERIODS";
+}
+
+public static class TargetPlanVersionReasons
+{
+    public const string Document = "DOCUMENT";
+    public const string Staffing = "STAFFING";
+    public const string Market = "MARKET";
+    public const string Correction = "CORRECTION";
+    public const string Other = "OTHER";
+
+    /// <summary>The branch number only changes on an issued document or to correct a mistake.</summary>
+    public static IReadOnlyList<string> Of(string kind) =>
+        kind == TargetPlanVersionKinds.Branch ? [Document, Correction] : [Staffing, Market, Correction, Other];
 }
 
 public static class TargetPlanVersionDepartmentStatuses

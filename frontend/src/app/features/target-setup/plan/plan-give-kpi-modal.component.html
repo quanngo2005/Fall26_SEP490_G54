@@ -1,0 +1,119 @@
+@let text = localization.targetPlan.giveKpi;
+@let title = text.title.replace('{name}', store.departmentName(departmentId()));
+<div class="modal-backdrop" role="presentation" (click)="closed.emit()">
+  <div
+    class="modal-dialog dialog"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="closed.emit()"
+  >
+    <header class="modal-header">
+      <h2>{{title}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="text.cancel"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </header>
+
+    <div class="sides">
+      <section class="kpis">
+        <div class="filters">
+          <input
+            class="input"
+            type="search"
+            [placeholder]="text.search"
+            [attr.aria-label]="text.search"
+            [value]="search()"
+            (input)="search.set($any($event.target).value)"
+          />
+          <select
+            class="select"
+            [attr.aria-label]="text.allGroups"
+            (change)="group.set($any($event.target).value)"
+          >
+            <option value="">{{text.allGroups}}</option>
+            @for (name of groupNames(); track name) {
+              <option [value]="name">{{name}}</option>
+            }
+          </select>
+        </div>
+        <label class="row head">
+          <input type="checkbox" [checked]="allShown()" (change)="toggleShown()" />
+          <span>{{text.colKpi}}</span>
+          <span class="unit">{{text.colUnit}}</span>
+          <span class="num">{{text.colLastYear.replace('{year}', '' + store.prevYear())}}</span>
+          <span class="num">{{text.colBranch.replace('{year}', '' + store.year())}}</span>
+        </label>
+        <div class="list">
+          @for (g of groups(); track g.name) {
+            <h3>{{g.name}}</h3>
+            @for (k of g.kpis; track k.kpiId) {
+              @let st = state(k);
+              <label class="row" [class.off]="st !== 'open'">
+                <input
+                  type="checkbox"
+                  [checked]="st === 'given' || picked().has(k.kpiId)"
+                  [disabled]="st !== 'open'"
+                  (change)="toggleKpi(k.kpiId)"
+                />
+                <span class="kpi">
+                  <b>{{k.code}}</b> <small>{{st === 'open' ? k.name : text.state[st]}}</small>
+                </span>
+                <span class="unit">{{store.unitLabel(k.unit)}}</span>
+                <span class="num muted">{{lastYear(k)}}</span>
+                <span class="num">{{k.year.value === null ? '—' : store.format(k.year.value, k.unit)}}</span>
+              </label>
+            }
+          } @empty {
+            <p class="empty">{{kpis().length ? text.noMatch : text.noKpis}}</p>
+          }
+        </div>
+      </section>
+
+      <fieldset class="targets">
+        <legend>{{text.targets}}</legend>
+        <p>{{text.targetsHint}}</p>
+        <label class="row-target all">
+          <input type="checkbox" [checked]="allTargets()" (change)="toggleAllTargets()" />
+          {{text.allDepartments}}
+        </label>
+        @for (d of store.departments(); track d.id) {
+          <label class="row-target">
+            <input
+              type="checkbox"
+              [checked]="targets().has(d.id)"
+              [disabled]="d.id === departmentId()"
+              (change)="toggleTarget(d.id)"
+            />
+            {{d.name}}
+            @if (d.id === departmentId()) {
+              <em>{{text.current}}</em>
+            }
+          </label>
+        }
+      </fieldset>
+    </div>
+
+    <div class="modal-footer foot">
+      <span class="count">{{text.selected.replace('{n}', '' + picked().size).replace('{total}', '' + kpis().length)}}</span>
+      <button type="button" class="button button-secondary" (click)="closed.emit()">
+        {{text.cancel}}
+      </button>
+      <button
+        type="button"
+        class="button button-primary"
+        [disabled]="!canSubmit()"
+        (click)="submit()"
+      >
+        {{submitLabel()}}
+      </button>
+    </div>
+  </div>
+</div>

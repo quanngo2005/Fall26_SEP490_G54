@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL;
@@ -191,7 +193,7 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         return versions.GroupBy(v => v.Year).ToDictionary(
             g => g.Key,
             g => (IReadOnlyList<TargetPlanVersionDto>)g.Select(v => new TargetPlanVersionDto(
-                v.Id, v.Number, v.Name, v.Status, v.Reason, v.AppliedAt, NameOf(names, v.AppliedBy))).ToList());
+                v.Id, v.Number, v.Name, v.Status, v.ReasonType, v.Reason, v.AppliedAt, NameOf(names, v.AppliedBy))).ToList());
     }
 
     public async Task AddPublishedAsync(
@@ -295,5 +297,7 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         return payload;
     }
 
-    private static string DefaultName() => $"Bản nháp {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm}";
+    /// <summary>A saved version without a name is named after the moment, in Vietnam time as the lists show it.</summary>
+    internal static string DefaultName() =>
+        $"Bản nháp {DateTimeOffset.UtcNow.ToOffset(TimeProviderExtensions.BusinessUtcOffset).ToString("HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture)}";
 }

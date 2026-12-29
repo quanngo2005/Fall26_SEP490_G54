@@ -36,6 +36,7 @@ public sealed class HandoverServiceTests : IDisposable
             _db,
             new SetSharePermission(canSetShare),
             Notifier,
+            new RecordingWorkTargets(),
             Options.Create(options),
             NullLogger<HandoverService>.Instance,
             new FixedTime());

@@ -10,7 +10,7 @@ internal sealed record KpiMonthPlan(DateOnly Start, DateOnly End, decimal Target
     public static ILookup<(Guid Owner, Guid KpiId), KpiMonthPlan> Build(IReadOnlyCollection<TargetAssignment> rows)
     {
         var superseded = rows.Where(t => t.Status == TargetAssignmentStatus.Superseded).ToDictionary(t => t.Id);
-        return rows.Where(t => t.Status == TargetAssignmentStatus.Active && t.EvaluationPeriod.PeriodType == PeriodType.Month)
+        return EmployeeTargetRows.Together(rows.Where(t => t.Status == TargetAssignmentStatus.Active && t.EvaluationPeriod.PeriodType == PeriodType.Month))
             .OrderBy(t => t.EvaluationPeriod.StartDate)
             .ToLookup(t => (t.EmployeeId ?? t.DepartmentId!.Value, t.KpiDefinitionId),
                 t => new KpiMonthPlan(t.EvaluationPeriod.StartDate, t.EvaluationPeriod.EndDate, t.TargetValue, TargetVersionChain.Of(t, superseded)));
@@ -20,7 +20,7 @@ internal sealed record KpiMonthPlan(DateOnly Start, DateOnly End, decimal Target
     public static IQueryable<TargetAssignment> Query(IQueryable<TargetAssignment> targets, DateOnly start, DateOnly end)
     {
         var from = start.AddMonths(-1);
-        return targets.AsNoTracking().Include(t => t.EvaluationPeriod)
+        return targets.AsNoTracking().Include(t => t.EvaluationPeriod).Include(t => t.KpiDefinition)
             .Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month
                 && t.EvaluationPeriod.StartDate >= from && t.EvaluationPeriod.EndDate <= end
                 && (t.Status == TargetAssignmentStatus.Active || t.Status == TargetAssignmentStatus.Superseded));

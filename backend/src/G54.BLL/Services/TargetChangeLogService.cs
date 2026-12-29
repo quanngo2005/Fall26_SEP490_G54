@@ -44,6 +44,20 @@ public sealed class TargetChangeLogService(AppDbContext db, TimeProvider time) :
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task LogAllAsync(Guid actorId, IReadOnlyList<TargetChangeLog> entries, CancellationToken cancellationToken = default)
+    {
+        var now = time.GetUtcNow();
+        foreach (var entry in entries)
+        {
+            entry.Id = Guid.NewGuid();
+            entry.ActorId = actorId;
+            entry.OccurredAt = now;
+        }
+
+        db.TargetChangeLogs.AddRange(entries);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<TargetChangeLog>> GetByEmployeeYearAsync(
         Guid employeeId, int year, CancellationToken cancellationToken = default)
     {

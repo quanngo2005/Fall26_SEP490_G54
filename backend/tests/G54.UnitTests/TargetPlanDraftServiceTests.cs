@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.TargetAllocation;
@@ -113,7 +114,9 @@ public sealed class TargetPlanDraftServiceTests
 
         var created = await service.CreateAsync(new CreateTargetPlanDraftRequest(branchId, 2027, null, null), UserId, CancellationToken.None);
 
-        Assert.StartsWith("Bản nháp ", created.Name);
+        // named after the moment in Vietnam time
+        var named = DateTime.ParseExact(created.Name["Bản nháp ".Length..], "HH:mm dd/MM/yyyy", CultureInfo.InvariantCulture);
+        Assert.InRange(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime - named, TimeSpan.Zero, TimeSpan.FromMinutes(2));
         Assert.Equal("{}", created.Payload);
         Assert.Equal(2027, created.Year);
     }

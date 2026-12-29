@@ -323,13 +323,18 @@ export class HandoverListComponent extends LocalizedComponent {
           ? this.handovers.reassign(item.id, recipient)
           : this.handovers.rejectAsManager(item.id);
     call$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
+      next: ({ targets }) => {
         this.acting.set(false);
+        const t = this.localization.work.handoverList;
+        const kpis = (text: string, codes: string[] = []) =>
+          codes.length ? [text.replace('{kpis}', codes.join(', '))] : [];
         this.changed.emit({
           kind: 'success',
-          text: this.i18n.translate(`work.handoverList.${action}Success`, {
-            code: item.handoverCode,
-          }),
+          text: [
+            this.i18n.translate(`work.handoverList.${action}Success`, { code: item.handoverCode }),
+            ...kpis(t.targetsRequested, targets?.requested),
+            ...kpis(t.targetsApplied, targets?.applied),
+          ].join(' '),
         });
         this.closeDrawer();
         this.loadTrigger$.next();

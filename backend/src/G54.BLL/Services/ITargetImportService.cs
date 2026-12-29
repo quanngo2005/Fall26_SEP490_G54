@@ -9,13 +9,15 @@ namespace G54.BLL.Services;
 /// </summary>
 public interface ITargetImportService
 {
-    byte[] BuildTemplate(int year);
-
-    /// <summary>The template pre-filled with a year plan: its KPIs, the "Trạng thái KPI" column and the department sheet.</summary>
-    byte[] BuildTemplate(int year, YearPlanDto plan);
+    /// <summary>The workbook the branch fills in: an input sheet with every active KPI and the KPI dictionary it looks up.</summary>
+    byte[] BuildTemplate(KpiDictionaryDto dictionary);
 
     Task<TargetImportPreviewDto> PreviewAsync(Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken);
 
-    /// <summary>Writes the valid rows (D9: invalid rows are skipped). Throws 422 <c>TARGET_IMPORT_NO_VALID_ROWS</c> when none are valid.</summary>
-    Task<TargetImportCommitResultDto> CommitAsync(Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Writes the valid rows (D9: invalid rows are skipped). Throws 422 <c>TARGET_IMPORT_NO_VALID_ROWS</c> when none are valid.
+    /// With <paramref name="removeKpisNotInFile"/> the KPIs the preview lists as not in the file leave the plan.
+    /// </summary>
+    Task<TargetImportCommitResultDto> CommitAsync(
+        Guid branchId, int year, string fileName, Stream file, bool removeKpisNotInFile, Guid userId, CancellationToken cancellationToken);
 }

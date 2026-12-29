@@ -32,10 +32,9 @@ public interface IMyTargetsService
     Task<MyTargetsProgressDto> GetProgressAsync(
         Guid userId, int year, string? period, CancellationToken cancellationToken = default);
 
-    /// <summary>DM listing of employee feedback for a department/year (W9 panel, W11 drawer), optionally narrowed
-    /// to one employee. Scoped to the DM's own department (403 FORBIDDEN otherwise).</summary>
-    Task<IReadOnlyList<TargetFeedbackDto>> GetFeedbackAsync(
-        Guid userId, int year, Guid departmentId, Guid? employeeId, CancellationToken cancellationToken = default);
+    /// <summary>What the employees of a department (its teams included) answered to their targets, every year, latest first.
+    /// Scoped to the DM's own department (403 FORBIDDEN otherwise).</summary>
+    Task<IReadOnlyList<TargetFeedbackDto>> GetFeedbackAsync(Guid userId, Guid departmentId, CancellationToken cancellationToken = default);
 
     /// <summary>Change-log history for one employee/year, optionally narrowed to one KPI (W11 drawer). Allowed for
     /// the employee themselves, or their DM (target:manage at Department scope); 403 FORBIDDEN otherwise.</summary>

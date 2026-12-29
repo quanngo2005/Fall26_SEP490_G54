@@ -1,0 +1,69 @@
+<header>
+  <app-action-icon name="kpi" />
+  <h2>{{text.primary}}</h2>
+  <span class="hint">{{text.kpiCount.replace('{n}', '' + rows().length)}}</span>
+</header>
+<div class="scroll">
+  <table [class.compact]="compact()">
+    <thead>
+      <tr>
+        <th scope="col" class="name">{{text.kpi}}</th>
+        <th scope="col">{{text.target}}</th>
+        <th scope="col">{{text.actual}}</th>
+        @if (paced()) {
+          <th scope="colgroup" colspan="2">{{text.speed}}</th>
+          <th scope="col">{{text.needed}}</th>
+        }
+        @if (!over()) {
+          <th scope="col">{{text.forecast}}</th>
+        }
+        @if (!compact()) {
+          <th scope="col">{{text.gap}}</th>
+        }
+        <th scope="col">{{text.percent}}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (line of lines(); track line.kpi.kpiId) {
+        @let kpi = line.kpi;
+        @let f = line.forecast;
+        <tr
+          [class.on]="selected() === kpi.kpiId"
+          [attr.data-level]="f.level"
+          (click)="selected.set(kpi.kpiId)"
+        >
+          <th scope="row" class="name">
+            <button type="button" [attr.aria-pressed]="selected() === kpi.kpiId">
+              {{kpi.name}}
+            </button>
+            <small>{{unitOf(kpi)}}</small>
+          </th>
+          <td class="target">{{num(f.target, kpi.unit)}}</td>
+          <td>{{num(f.actual, kpi.unit)}}</td>
+          @if (paced()) {
+            <td class="speed">{{line.adds ? num(f.speed, kpi.unit) : ''}}</td>
+            <td
+              class="trend"
+              [class.good]="line.trend?.good"
+              [class.bad]="line.trend?.good === false"
+            >
+              {{line.trend?.text}}
+            </td>
+            <td class="level" [class.good]="f.needed === 0">
+              {{f.needed === null ? '' : f.needed === 0 ? text.covered : num(f.needed, kpi.unit)}}
+            </td>
+          }
+          @if (!over()) {
+            <td class="strong">{{num(f.value, kpi.unit)}}</td>
+          }
+          @if (!compact()) {
+            <td class="level">{{signed(f.gap, kpi.unit)}}</td>
+          }
+          <td>
+            <span class="pill">{{percent(f.percent)}}</span>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

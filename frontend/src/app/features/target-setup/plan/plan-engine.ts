@@ -3,7 +3,7 @@
  * history the API returns (`PlanHistory`, the two previous years), so the screen can preview and apply suggestions
  * without a round trip. Every split adds up to its total exactly (largest remainder, the odd amount on the largest part).
  */
-import { PlanDirection, PlanHistory } from '../../../core/target-plan.models';
+import { PlanAggregation, PlanDirection, PlanHistory } from '../../../core/target-plan.models';
 
 export type BranchMethod = 'PCT_ACTUAL' | 'PCT_TARGET' | 'TREND' | 'AVG2' | 'MANUAL';
 export type DeptMethod =
@@ -40,6 +40,8 @@ export const MONTH_METHODS: readonly MonthMethod[] = [
 
 const sum = (values: readonly (number | null | undefined)[]): number =>
   values.reduce<number>((s, v) => s + (v ?? 0), 0);
+/** Below this two numbers are the same. */
+const EPSILON = 1e-6;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const roundTo = (v: number, step: number): number => Math.round(v / step) * step;
 
@@ -76,7 +78,69 @@ export function distribute(total: number, weights: readonly number[], step: numb
 export const historyOf = (history: readonly PlanHistory[], year: number): PlanHistory | undefined =>
   history.find((h) => h.year === year);
 
+// ---------------------------------------------------------------- how a KPI is split
+
+interface Aggregated {
+  readonly aggregationType: PlanAggregation;
+}
+
+/** A balance (outstanding loans): its year is the last quarter, its quarter the last month. */
+export const isBalance = (kpi: Aggregated): boolean => kpi.aggregationType === 'BALANCE';
+
+/**
+ * Departments and employees share the number out and every period has its own: a cumulative KPI or a balance. Any other
+ * KPI has one level for everybody.
+ */
+export const isSplit = (kpi: Aggregated): boolean =>
+  kpi.aggregationType === 'SUM' || isBalance(kpi);
+
+/** The number of a period made by its parts in order; null for a balance whose last part is empty. */
+export const wholeOf = (kpi: Aggregated, parts: readonly (number | null)[]): number | null =>
+  isBalance(kpi) ? (parts.at(-1) ?? null) : sum(parts);
+
+/**
+ * The periods of a balance: each empty one lies on the straight line between the numbers around it (`opening` is the
+ * balance before the first period; without it the line starts flat). The last period must have a number.
+ */
+export function straightLine(
+  opening: number | null,
+  points: readonly (number | null)[],
+  step: number,
+): number[] {
+  const line = [opening, ...points];
+  let from = opening === null ? -1 : 0;
+  return points.map((value, i) => {
+    const at = i + 1;
+    if (value !== null) {
+      from = at;
+      return value;
+    }
+    const to = line.findIndex((v, j) => j > at && v !== null);
+    const end = line[to]!;
+    if (from < 0) {
+      return end;
+    }
+    const start = line[from]!;
+    return roundTo(start + ((end - start) * (at - from)) / (to - from), end < step ? 1 : step);
+  });
+}
+
 // ---------------------------------------------------------------- branch year
+
+/**
+ * Suggested number of a level KPI (average, ratio): last year's target, or last year's actual where that is better. A
+ * level does not grow by x%: 98% + 10% means nothing. Kept at 2 decimals, rounded to the better side.
+ */
+function suggestLevel(prev: PlanHistory | undefined, direction: PlanDirection): number | null {
+  const values = [prev?.target, prev?.actual].filter((v): v is number => v != null);
+  if (!values.length) {
+    return null;
+  }
+  const lower = direction === 'LOWER_BETTER';
+  const best = direction === 'ON_TARGET' ? values[0] : (lower ? Math.min : Math.max)(...values);
+  const cents = Math.round(best * 1e6) / 1e4;
+  return (lower ? Math.floor(cents) : Math.ceil(cents)) / 100;
+}
 
 /** Suggested branch number for the year after `prevYear`; null when the method has no data (or MANUAL). */
 export function suggestBranch(
@@ -86,7 +150,11 @@ export function suggestBranch(
   pct: number,
   direction: PlanDirection,
   step: number,
+  aggregation: PlanAggregation = 'SUM',
 ): number | null {
+  if (method !== 'MANUAL' && (aggregation === 'AVG' || aggregation === 'RATIO')) {
+    return suggestLevel(historyOf(history, prevYear), direction);
+  }
   const sign = direction === 'LOWER_BETTER' ? -1 : 1;
   const prev = historyOf(history, prevYear);
   const before = historyOf(history, prevYear - 1);
@@ -226,10 +294,6 @@ export function splitDepartments(
   return distribute(total, weights, step);
 }
 
-/** D4: an average / ratio KPI follows each department's own last-year target, else the branch number. */
-export const suggestAverage = (total: number, dept: DeptBasis, prevYear: number): number =>
-  historyOf(dept.history, prevYear)?.target ?? total;
-
 // ---------------------------------------------------------------- quarters
 
 /** Splits a SUM year number over the 4 quarters by last year's quarter shape (or two years, or evenly). */
@@ -260,6 +324,56 @@ export function splitQuarters(
   }
   // no history at all: the current engine's progressive 1:2:3:4 shape
   return distribute(year, weights ?? quarters(prevYear) ?? [1, 2, 3, 4], step);
+}
+
+/**
+ * Rows of 4 quarters rounded one by one can miss a column total by a step or two. Moves those steps between the open
+ * quarters of a row, where it strays least from the even share, until every column equals `totals`; the rows keep
+ * their sums. Rows that do not add up to `totals` yet are returned as they are.
+ */
+export function matchQuarters(
+  rows: readonly (readonly number[])[],
+  open: readonly (readonly boolean[])[],
+  totals: readonly number[],
+  step: number,
+): number[][] {
+  const next = rows.map((r) => [...r]);
+  const all = sum(totals);
+  const gaps = totals.map((t, i) => sum(next.map((r) => r[i])) - t);
+  if (!(all > 0) || Math.abs(sum(gaps)) > EPSILON) {
+    return next;
+  }
+  const ideal = next.map((r) => totals.map((t) => (sum(r) * t) / all));
+  for (;;) {
+    let best: { row: number; from: number; to: number; cost: number } | null = null;
+    for (const [row, r] of next.entries()) {
+      for (const [from, over] of gaps.entries()) {
+        for (const [to, under] of gaps.entries()) {
+          if (
+            over > EPSILON &&
+            under < -EPSILON &&
+            open[row][from] &&
+            open[row][to] &&
+            r[from] > 0
+          ) {
+            const cost = ideal[row][from] - r[from] + r[to] - ideal[row][to];
+            if (!best || cost < best.cost) {
+              best = { row, from, to, cost };
+            }
+          }
+        }
+      }
+    }
+    if (!best) {
+      return next;
+    }
+    const { row, from, to } = best;
+    const moved = Math.min(step, gaps[from], -gaps[to], next[row][from]);
+    next[row][from] -= moved;
+    next[row][to] += moved;
+    gaps[from] -= moved;
+    gaps[to] += moved;
+  }
 }
 
 // ---------------------------------------------------------------- months
@@ -298,3 +412,19 @@ export function splitMonths(
 /** Year the plan menu opens: next year from October (the BM sets it up in Q4), else the current year. */
 export const defaultPlanYear = (today: Date): number =>
   today.getMonth() >= 9 ? today.getFullYear() + 1 : today.getFullYear();
+
+/** Whole-number parts (%) of the periods in their year, adding up to 100 (largest remainder); nulls without a total. */
+export function shares(values: (number | null)[]): (number | null)[] {
+  const total = values.reduce<number>((s, v) => s + (v ?? 0), 0);
+  if (!(total > 0)) {
+    return values.map(() => null);
+  }
+  const exact = values.map((v) => (100 * (v ?? 0)) / total);
+  const parts = exact.map(Math.floor);
+  const order = exact.map((v, i) => ({ i, r: v - Math.floor(v) })).sort((a, b) => b.r - a.r);
+  const missing = 100 - parts.reduce((s, v) => s + v, 0);
+  for (let k = 0; k < missing; k++) {
+    parts[order[k].i]++;
+  }
+  return parts;
+}

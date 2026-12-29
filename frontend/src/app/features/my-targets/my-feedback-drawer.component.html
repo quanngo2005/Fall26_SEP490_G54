@@ -1,0 +1,125 @@
+<app-right-drawer
+  [open]="true"
+  [titleText]="i18n.translate('targetEmp.feedbackDrawerTitle', { kpi: kpi().kpiName })"
+  [subtitleText]="
+    i18n.translate('targetEmp.feedbackDrawerSubtitle', { unit: unit(), manager: manager() ?? '' })
+  "
+  (closed)="closed.emit()"
+>
+  <div class="scroll">
+    <table [attr.aria-label]="t.rowProposed">
+      <thead>
+        <tr>
+          <th scope="col"></th>
+          @for (box of boxes; track box) {
+            <th scope="col">{{periodName(box)}}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">{{t.rowAssigned}}</th>
+          @for (value of assigned(); track $index) {
+            <td>
+              <b>{{number(value)}}</b>
+            </td>
+          }
+        </tr>
+        @if (secondary(); as extra) {
+          <tr class="extra">
+            <th scope="row">{{t.secondary}}</th>
+            @for (value of extra; track $index) {
+              <td>{{added(value)}}</td>
+            }
+          </tr>
+        }
+        <tr class="last">
+          <th scope="row">{{t.rowPreviousActual.replace('{year}', '' + (year() - 1))}}</th>
+          @for (value of lastYear(); track $index) {
+            <td>{{number(value)}}</td>
+          }
+        </tr>
+        <tr>
+          <th scope="row">
+            <b>{{t.rowProposed}}</b>
+          </th>
+          @for (box of boxes; track box) {
+            <td class="box">
+              <input
+                inputmode="decimal"
+                [attr.aria-label]="t.proposedLabel.replace('{period}', periodName(box))"
+                [placeholder]="made()[box] ?? ''"
+                [value]="typed()[box]"
+                (input)="type(box, $any($event.target).value)"
+              />
+            </td>
+          }
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">{{t.proposedOptionalHint}}</p>
+
+  <label for="my-targets-feedback-reason">{{t.reasonLabel}}</label>
+  <textarea
+    id="my-targets-feedback-reason"
+    rows="3"
+    [attr.maxlength]="maxReason"
+    [placeholder]="t.reasonPlaceholder"
+    [value]="reason()"
+    (input)="reason.set($any($event.target).value); error.set('')"
+  ></textarea>
+  <small class="count">{{reason().length}}/{{maxReason}}</small>
+  @if (error()) {
+    <p class="form-error" role="alert">{{error()}}</p>
+  }
+
+  <h3>{{t.historyTitle}}</h3>
+  @if (historyFailed()) {
+    <p class="hint" role="alert">{{t.historyFailed}}</p>
+  } @else {
+    @for (f of history(); track f.id) {
+      <article>
+        <p>
+          <b>{{t.me}}</b> <small>{{at(f.createdAt)}}</small>
+        </p>
+        @if (proposals(f); as list) {
+          @if (list.length) {
+            <p class="proposed">
+              {{t.proposedLine}}
+              @for (p of list; track p.name) {
+                <span
+                  >{{p.name}} <s>{{p.from}}</s> → <b>{{p.to}}</b></span
+                >
+              }
+            </p>
+          }
+        }
+        <div>{{f.reason}}</div>
+      </article>
+      @if (f.reply !== null) {
+        <article class="reply">
+          <p>
+            <b>{{f.repliedByName ?? t.managerFallback}}</b> <small>{{at(f.repliedAt!)}}</small>
+          </p>
+          <div>{{f.reply}}</div>
+        </article>
+      }
+    } @empty {
+      @if (history()) {
+        <p class="hint">{{t.historyEmpty}}</p>
+      }
+    }
+  }
+
+  <div drawerFooter class="drawer-footer">
+    <button type="button" class="tb" (click)="closed.emit()">
+      <app-action-icon name="close" />
+      {{localization.common.close}}
+    </button>
+    <button type="button" class="button button-primary" [disabled]="sending()" (click)="send()">
+      <app-action-icon name="send" />
+      {{t.sendFeedback}}
+    </button>
+  </div>
+</app-right-drawer>

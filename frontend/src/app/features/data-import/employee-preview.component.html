@@ -1,0 +1,164 @@
+@let t = localization.dataImport;
+@let m = t.employeeMove;
+
+<section class="file">
+  <span class="tile"><app-action-icon name="file" /></span>
+  <p>
+    <b>{{preview().fileName}}</b>
+    <small>{{t.employeeRows.replace('{n}', '' + preview().summary.totalRows)}}</small>
+  </p>
+  <ul>
+    @for (c of counts(); track c.label) {
+      <li class="box" [attr.data-tone]="c.tone">
+        <app-action-icon [name]="c.icon" />{{c.label}} {{c.count}}
+      </li>
+    }
+  </ul>
+</section>
+
+@if (failed().length) {
+  <section class="block" data-block="failed">
+    <h2><app-action-icon name="alert" />{{t.errors}}</h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" class="narrow">{{t.colRow}}</th>
+            <th scope="col">{{t.employeeCode}}</th>
+            <th scope="col" class="wide">{{t.colMessage}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of failed(); track row.rowNumber) {
+            <tr>
+              <td>{{row.rowNumber}}</td>
+              <td>{{cell(row, 'code')}}</td>
+              <td class="error">
+                @for (error of row.errors; track $index) {
+                  <div>{{error.column}}: {{reason(error)}}</div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+@if (moving().length) {
+  <section class="block" data-block="moving">
+    <h2>
+      <app-action-icon name="department" />{{m.title}}
+      <small>{{m.count
+          .replace('{n}', '' + moving().length)
+          .replace('{date}', (moving()[0].transfer!.effectiveFrom | appDate) ?? '')}}</small>
+    </h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{t.employeeName}}</th>
+            <th scope="col">{{m.from}}</th>
+            <th scope="col">{{m.to}}</th>
+            <th scope="col">{{m.on}}</th>
+            <th scope="col">{{m.targets}}</th>
+            <th scope="col">{{m.manager}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of moving(); track row.rowNumber) {
+            @let move = row.transfer!;
+            <tr>
+              <td>
+                <span class="person">
+                  <b>{{cell(row, 'name')}}</b>
+                  <small>{{cell(row, 'code')}}</small>
+                </span>
+              </td>
+              <td>{{move.fromDepartment}}</td>
+              <td>
+                <b>{{move.toDepartment}}</b>
+              </td>
+              <td>{{move.effectiveFrom | appDate}}</td>
+              <td>
+                <span class="box" [attr.data-tone]="move.kpiCount ? 'move' : 'new'">
+                  <app-action-icon [name]="move.kpiCount ? 'kpi' : 'check'" />
+                  {{move.kpiCount ? m.kpis.replace('{n}', '' + move.kpiCount) : m.none}}
+                </span>
+              </td>
+              <td>{{move.kpiCount ? (move.managerName ?? '—') : '—'}}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+@if (others().length) {
+  <section class="block" data-block="others">
+    <h2>
+      <app-action-icon name="person" />{{moving().length ? t.employeeOthers : t.employeeName}}
+      <small>{{t.employeeRows.replace('{n}', '' + others().length)}}</small>
+    </h2>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{t.employeeName}}</th>
+            <th scope="col">{{t.employeeDepartment}}</th>
+            <th scope="col">{{t.employeePosition}}</th>
+            <th scope="col">{{t.employeeStatus}}</th>
+            <th scope="col">{{t.employeeAction}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of shown(); track row.rowNumber) {
+            <tr>
+              <td>
+                <span class="person">
+                  <b>{{cell(row, 'name')}}</b>
+                  <small>{{cell(row, 'code')}}</small>
+                </span>
+              </td>
+              <td>{{cell(row, 'department')}}</td>
+              <td>{{position(row)}}</td>
+              <td>{{status(row)}}</td>
+              <td>
+                <span class="box" [attr.data-tone]="row.action === 'CREATE' ? 'new' : 'update'">
+                  <app-action-icon [name]="row.action === 'CREATE' ? 'person' : 'edit'" />
+                  {{row.action === 'CREATE' ? t.employeeCreated : t.employeeUpdated}}
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (others().length > shown().length) {
+      <button type="button" class="more" (click)="all.set(true)">
+        <app-action-icon name="view" />
+        {{t.employeeMore.replace('{n}', '' + (others().length - shown().length))}}
+      </button>
+    }
+  </section>
+}
+
+@if (failure(); as text) {
+  <p class="refused" role="alert">{{text}}</p>
+}
+<footer>
+  <button type="button" class="button button-secondary" [disabled]="busy()" (click)="again.emit()">
+    <app-action-icon name="file" />{{t.employeeChangeFile}}
+  </button>
+  <button
+    type="button"
+    class="button button-primary"
+    [disabled]="!preview().summary.valid || busy()"
+    (click)="commit.emit()"
+  >
+    <app-action-icon name="check" />
+    {{t.employeeCommit.replace('{n}', '' + preview().summary.valid)}}
+  </button>
+</footer>

@@ -76,6 +76,7 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy => poli
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:4200"])
     .AllowAnyHeader()
     .AllowAnyMethod()
+    .WithExposedHeaders(BusinessClockRegistration.BusinessDateHeader)
     .AllowCredentials()));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
@@ -229,6 +230,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.XFrameOptions = "DENY";
     await next();
 });
+app.UseBusinessDateHeader();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

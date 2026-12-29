@@ -1,7 +1,7 @@
 .chart {
   margin: 0;
   padding: 12px 14px 6px;
-  border: 1px solid #e0e3e5;
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #fff;
 }
@@ -19,7 +19,7 @@ figcaption {
     font-size: 13px;
   }
   small {
-    color: #6b7178;
+    color: #64748b;
     font-size: 11px;
   }
 }
@@ -29,7 +29,7 @@ figcaption {
   align-items: center;
   gap: 4px 12px;
   font-size: 11px;
-  color: #42474d;
+  color: #475569;
   span {
     display: inline-flex;
     align-items: center;
@@ -41,7 +41,7 @@ figcaption {
     border-radius: 2px;
   }
   small {
-    color: #6b7178;
+    color: #64748b;
   }
 }
 svg {
@@ -51,10 +51,10 @@ svg {
   font-family: Inter, system-ui, sans-serif;
 }
 .current {
-  fill: #e3eefa;
+  fill: #eff6ff;
 }
 .axis {
-  stroke: #c3c7ce;
+  stroke: #cbd5e1;
 }
 .target,
 i.target {
@@ -68,19 +68,19 @@ i.future {
 }
 .actual,
 i.actual {
-  fill: #1f6fc4;
-  background: #1f6fc4;
+  fill: #2563eb;
+  background: #2563eb;
 }
 .value {
-  fill: #6b7178;
+  fill: #64748b;
   font-size: 13px;
 }
 .actual-value {
-  fill: #1f6fc4;
+  fill: #2563eb;
   font-weight: 700;
 }
 .tick {
-  fill: #6b7178;
+  fill: #64748b;
   font-size: 13px;
   &.on {
     fill: #191c1e;
@@ -90,15 +90,15 @@ i.actual {
 .pct {
   font-size: 13px;
   font-weight: 700;
-  fill: #6b7178;
+  fill: #64748b;
   &[data-tone='ok'] {
-    fill: #0b7a2a;
+    fill: #047857;
   }
   &[data-tone='warn'] {
-    fill: #8a5a00;
+    fill: #b45309;
   }
   &[data-tone='err'] {
-    fill: #b3261e;
+    fill: #b91c1c;
   }
 }
 .today {

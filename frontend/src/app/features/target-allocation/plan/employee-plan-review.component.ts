@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { EmployeePlanStore } from './employee-plan.store';
 
@@ -20,17 +21,18 @@ type Step = 'year' | 'quarter';
 @Component({
   selector: 'app-employee-plan-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ActionIconComponent],
   templateUrl: './employee-plan-review.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
-    '../../target-setup/plan/target-plan-page.component.part2.scss',
+    '../../target-setup/plan/target-plan-page.component.part3.scss',
     './employee-plan-review.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeePlanReviewComponent extends LocalizedComponent {
   protected readonly store = inject(EmployeePlanStore);
 
-  readonly back = output<void>();
   readonly goStep = output<Step>();
   /** "Open to fix": the step and the KPI code to search for. */
   readonly goKpi = output<{ step: Step; code: string }>();
@@ -59,6 +61,7 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
         kpi: k,
         gap,
         none: this.store.assigned(k).length === 0,
+        easier: this.store.easier(k).length,
         step: (yearOk ? 'quarter' : 'year') as Step,
         canBalance: !!gap && (this.store.balanceChanges(k, 'KEEP_OWN')?.length ?? 0) > 0,
       });
@@ -75,9 +78,7 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
       const set = kpis.filter((k) =>
         this.store.assigned(k).some((c) => c.employeeId === e.id),
       ).length;
-      const changed = kpis.some(
-        (k) => this.store.dirty().has(k.kpiId) && this.store.cell(k, e.id) !== undefined,
-      );
+      const changed = kpis.some((k) => this.store.isChanged(k, e.id));
       return { ...e, kpis: kpis.length, set, changed };
     });
   });
@@ -106,6 +107,10 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
   }
 
   protected publish(): void {
+    // the second click of a double click comes before the button is disabled
+    if (this.busy()) {
+      return;
+    }
     this.busy.set(true);
     this.store.publish().subscribe({
       next: () => this.done(this.localization.employeePlan.review.published),
@@ -117,6 +122,9 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
     const reason = this.reason().trim();
     if (!reason) {
       this.reasonError.set(true);
+      return;
+    }
+    if (this.busy()) {
       return;
     }
     this.busy.set(true);

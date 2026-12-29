@@ -21,7 +21,8 @@ public sealed class EmployeeService(
     ILogger<EmployeeService> logger,
     IPermissionService permissions,
     IPasswordEncoder passwordEncoder,
-    TimeProvider? time = null) : IEmployeeService
+    TimeProvider? time = null,
+    INotifier? notifier = null) : IEmployeeService
 {
     private static readonly Action<ILogger, string, Guid, Exception?> LogEmployeeAudit =
         LoggerMessage.Define<string, Guid>(LogLevel.Information, new EventId(1, "EmployeeAudit"), "Employee audit: Action={Action}, EntityId={EntityId}");
@@ -314,12 +315,14 @@ public sealed class EmployeeService(
         await using var transaction = dto.DepartmentId.HasValue
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
+        DepartmentMove? move = null;
         try
         {
-            if (dto.DepartmentId is { } destination)
+            if (dto.DepartmentId is { } destination
+                && await ScheduleDepartmentTransferAsync(db, employee, destination, status, _time.GetBusinessToday(),
+                    allowCurrentDepartment: false, cancellationToken) is { } on)
             {
-                await ScheduleDepartmentTransferAsync(db, employee, destination, status, _time.GetBusinessToday(),
-                    allowCurrentDepartment: false, cancellationToken);
+                move = new DepartmentMove(id, code, dto.FullName.Trim(), employee.DepartmentId, destination, on);
             }
 
             if (employee.JobPositionId != dto.JobPositionId)
@@ -349,6 +352,11 @@ public sealed class EmployeeService(
             throw PendingTransferConflict();
         }
 
+        if (move is not null && notifier is not null)
+        {
+            await DepartmentHandover.TellManagersAsync(db, notifier, [move], cancellationToken);
+        }
+
         LogEmployeeAudit(logger, "UPDATE_EMPLOYEE", id, null);
         return await GetRequiredEmployeeAsync(id, cancellationToken);
     }
@@ -361,7 +369,11 @@ public sealed class EmployeeService(
             EffectiveFrom = employee.HireDate ?? today,
         });
 
-    internal static async Task ScheduleDepartmentTransferAsync(AppDbContext context, Employee employee, Guid destination,
+    /// <summary>A transfer takes effect on the first day of the next month.</summary>
+    internal static DateOnly NextTransferDate(DateOnly today) => new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+
+    /// <returns>The day a new transfer takes effect; null when nothing was scheduled (same department, or scheduled before).</returns>
+    internal static async Task<DateOnly?> ScheduleDepartmentTransferAsync(AppDbContext context, Employee employee, Guid destination,
         EmployeeStatus newStatus, DateOnly today, bool allowCurrentDepartment, CancellationToken ct)
     {
         var history = context.EmployeeDepartmentHistories.Where(h => h.EmployeeId == employee.Id);
@@ -372,7 +384,7 @@ public sealed class EmployeeService(
         {
             if (allowCurrentDepartment)
             {
-                return;
+                return null;
             }
 
             throw new ConflictException("Phòng ban đích trùng với phòng ban hiện tại của nhân viên.");
@@ -394,13 +406,13 @@ public sealed class EmployeeService(
         {
             if (open.DepartmentId == destination)
             {
-                return;
+                return null;
             }
 
             throw PendingTransferConflict();
         }
 
-        var effectiveFrom = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        var effectiveFrom = NextTransferDate(today);
         // Close first so PostgreSQL's immediate exclusion constraint accepts the adjacent interval.
         await history.Where(h => h.Id == open.Id).ExecuteUpdateAsync(set => set.SetProperty(h => h.EffectiveTo, effectiveFrom), ct);
         context.EmployeeDepartmentHistories.Add(new EmployeeDepartmentHistory
@@ -409,6 +421,7 @@ public sealed class EmployeeService(
             DepartmentId = destination,
             EffectiveFrom = effectiveFrom,
         });
+        return effectiveFrom;
     }
 
     /// <summary>

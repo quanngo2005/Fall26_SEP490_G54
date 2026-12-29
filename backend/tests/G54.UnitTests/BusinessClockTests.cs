@@ -6,6 +6,8 @@ using G54.BLL.Common.Extensions;
 using G54.BLL.Services;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting.Internal;
@@ -34,6 +36,21 @@ public sealed class BusinessClockTests
         Assert.Equal(DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture), clock.GetBusinessToday());
         Assert.Equal(TimeSpan.Zero, actual.Offset);
         Assert.InRange(actual, before, after);
+    }
+
+    [Theory]
+    [InlineData(true, "2027-01-18")]
+    [InlineData(false, null)]
+    public async Task BusinessDateHeader_IsSentOnlyForAPinnedDay(bool pinned, string? expected)
+    {
+        var app = new ApplicationBuilder(Services(pinned ? FixedSettings("2027-01-18") : []).BuildServiceProvider());
+        app.UseBusinessDateHeader();
+        app.Run(_ => Task.CompletedTask);
+        var context = new DefaultHttpContext();
+
+        await app.Build()(context);
+
+        Assert.Equal(expected, (string?)context.Response.Headers["X-Business-Date"]);
     }
 
     [Fact]

@@ -33,6 +33,10 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TargetPlanVersionEmployeeLine> TargetPlanVersionEmployeeLines { get; set; }
 
+    public virtual DbSet<TargetChangeRequest> TargetChangeRequests { get; set; }
+
+    public virtual DbSet<TargetChangeRequestLine> TargetChangeRequestLines { get; set; }
+
     public virtual DbSet<EmployeePlanDraft> EmployeePlanDrafts { get; set; }
 
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
@@ -1791,6 +1795,9 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint(
                     "ck_target_plan_version_status",
                     "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
+                table.HasCheckConstraint(
+                    "ck_target_plan_version_reason_type",
+                    "reason_type IN ('DOCUMENT', 'STAFFING', 'MARKET', 'CORRECTION', 'OTHER')");
             });
 
             entity.Property(e => e.Id).HasColumnName("id");
@@ -1799,6 +1806,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Number).HasColumnName("number");
             entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
             entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
+            entity.Property(e => e.ReasonType).HasMaxLength(20).HasColumnName("reason_type");
+            entity.Property(e => e.DocumentNumber).HasMaxLength(50).HasColumnName("document_number");
+            entity.Property(e => e.DocumentDate).HasColumnName("document_date");
+            entity.Property(e => e.DocumentFileName).HasMaxLength(255).HasColumnName("document_file_name");
+            entity.Property(e => e.DocumentFilePath).HasMaxLength(255).HasColumnName("document_file_path");
+            entity.Property(e => e.DocumentFileSize).HasColumnName("document_file_size");
             entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
             entity.Property(e => e.AppliedAt).HasColumnName("applied_at");
             entity.Property(e => e.AppliedBy).HasColumnName("applied_by");
@@ -1814,6 +1827,87 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.BranchId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_target_plan_version_branch");
+        });
+
+        modelBuilder.Entity<TargetChangeRequest>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_change_request_pkey");
+
+            entity.ToTable("target_change_request", table =>
+            {
+                table.HasCheckConstraint("ck_target_change_request_kind", "kind IN ('MONTH', 'RATIO', 'SECONDARY')");
+                table.HasCheckConstraint(
+                    "ck_target_change_request_status",
+                    "status IN ('PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN')");
+                table.HasCheckConstraint(
+                    "ck_target_change_request_rejected_note", "status <> 'REJECTED' OR decision_note IS NOT NULL");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Kind).HasMaxLength(20).IsRequired().HasColumnName("kind");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
+            entity.Property(e => e.ReasonType).HasMaxLength(20).IsRequired().HasColumnName("reason_type");
+            entity.Property(e => e.Reason).HasMaxLength(500).IsRequired().HasColumnName("reason");
+            // two answers at once: the second finds the status changed
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().IsConcurrencyToken().HasColumnName("status");
+            entity.Property(e => e.DecidedBy).HasColumnName("decided_by");
+            entity.Property(e => e.DecidedAt).HasColumnName("decided_at");
+            entity.Property(e => e.DecisionNote).HasMaxLength(500).HasColumnName("decision_note");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.DepartmentId, e.KpiDefinitionId, e.EvaluationPeriodId }, "uq_target_change_request_pending")
+                .IsUnique()
+                .HasFilter("status = 'PENDING'");
+            entity.HasIndex(e => new { e.BranchId, e.CreatedAt }, "ix_target_change_request_branch");
+
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_request_branch");
+            entity.HasOne(d => d.Department).WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_request_department");
+            entity.HasOne(d => d.KpiDefinition).WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_request_kpi");
+            entity.HasOne(d => d.EvaluationPeriod).WithMany()
+                .HasForeignKey(d => d.EvaluationPeriodId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_request_period");
+        });
+
+        modelBuilder.Entity<TargetChangeRequestLine>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_change_request_line_pkey");
+
+            entity.ToTable("target_change_request_line");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.RequestId).HasColumnName("request_id");
+            entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
+            entity.Property(e => e.OldValue).HasPrecision(18, 4).HasColumnName("old_value");
+            entity.Property(e => e.NewValue).HasPrecision(18, 4).HasColumnName("new_value");
+
+            entity.HasIndex(e => new { e.RequestId, e.EmployeeId }, "uq_target_change_request_line").IsUnique();
+
+            entity.HasOne(d => d.Request).WithMany(p => p.Lines)
+                .HasForeignKey(d => d.RequestId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_change_request_line_request");
+            entity.HasOne(d => d.Employee).WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_request_line_employee");
         });
 
         modelBuilder.Entity<TargetPlanVersionLine>(entity =>
@@ -1892,6 +1986,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
             entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
             entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+            entity.Property(e => e.CurrentValue).HasPrecision(18, 4).HasColumnName("current_value");
 
             entity.HasIndex(
                     e => new { e.VersionId, e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId },
@@ -1980,16 +2075,19 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_employee")
+            // one target per KPI and period under each department: who changes departments keeps the old one
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind, e.ParentAssignmentId }, "uq_target_assignment_active_employee")
                 .IsUnique()
+                .AreNullsDistinct(false)
                 .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
             entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_department")
                 .IsUnique()
                 .HasFilter("(department_id IS NOT NULL)");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind, e.ParentAssignmentId }, "uq_target_assignment_version_employee")
                 .IsUnique()
+                .AreNullsDistinct(false)
                 .HasFilter("(employee_id IS NOT NULL)");
 
             entity.Property(e => e.Id)

@@ -5,12 +5,17 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   PlanCellInput,
+  PlanCompletion,
+  PlanDepartmentKpi,
+  PlanEmployee,
   PlanMonthInput,
   PlanQuarterInput,
+  ApplyVersionInput,
   PlanVersionDetail,
   TargetPlanDraft,
   TargetPlanDraftItem,
   VersionCellInput,
+  VersionKpiInput,
   VersionImpact,
   YearPlan,
   YearPlanSummary,
@@ -31,10 +36,39 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  get(branchId: string, year: number): Observable<YearPlan> {
-    const params = new HttpParams().set('branchId', branchId).set('year', year);
+  /** The plan; `withKpis` are read as if they had just been put into it, for a version that adds them. */
+  get(branchId: string, year: number, withKpis: readonly string[] = []): Observable<YearPlan> {
+    let params = new HttpParams().set('branchId', branchId).set('year', year);
+    for (const id of withKpis) {
+      params = params.append('withKpis', id);
+    }
     return this.http
       .get<ApiResponse<YearPlan>>(`${this.url}/year-plan`, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** The employees behind a published year: targets, monthly results and secondary targets (`year-plan/employees`). */
+  employees(branchId: string, year: number): Observable<PlanEmployee[]> {
+    const params = new HttpParams().set('branchId', branchId).set('year', year);
+    return this.http
+      .get<ApiResponse<{ year: number; rows: PlanEmployee[] }>>(`${this.url}/year-plan/employees`, {
+        params,
+      })
+      .pipe(map((response) => this.unwrap(response).rows));
+  }
+
+  /** How far a branch or a department has met its published year, or one quarter of it (`plan-completion`). */
+  completion(
+    departmentId: string,
+    year: number,
+    quarter: number | null = null,
+  ): Observable<PlanCompletion> {
+    let params = new HttpParams().set('departmentId', departmentId).set('year', year);
+    if (quarter !== null) {
+      params = params.set('quarter', quarter);
+    }
+    return this.http
+      .get<ApiResponse<PlanCompletion>>(`${this.url}/plan-completion`, { params })
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -107,6 +141,23 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** `PUT year-plan/departments`: gives KPIs to departments (no number yet) or takes them back. */
+  updateDepartments(
+    branchId: string,
+    year: number,
+    add: PlanDepartmentKpi[],
+    remove: PlanDepartmentKpi[],
+  ): Observable<YearPlan> {
+    return this.http
+      .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/departments`, {
+        branchId,
+        year,
+        add,
+        remove,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   saveCells(branchId: string, year: number, cells: PlanCellInput[]): Observable<YearPlan> {
     return this.http
       .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/cells`, { branchId, year, cells })
@@ -150,6 +201,20 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** Gives KPIs, or departments of a KPI, that the plan in effect does not have, or takes them out of the draft again. */
+  saveVersionKpis(
+    id: string,
+    add: VersionKpiInput[],
+    remove: VersionKpiInput[],
+  ): Observable<PlanVersionDetail> {
+    return this.http
+      .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/kpis`, {
+        add,
+        remove,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   deleteVersion(id: string): Observable<void> {
     return this.http.delete(`${this.url}/year-plan/versions/${id}`).pipe(map(() => undefined));
   }
@@ -160,15 +225,33 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  applyVersion(id: string, reason: string): Observable<PlanVersionDetail> {
+  /** Sends a draft to the managers of the departments it changes. */
+  applyVersion(id: string, input: ApplyVersionInput): Observable<PlanVersionDetail> {
     return this.http
-      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/apply`, {
-        reason,
-      })
+      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/apply`, input)
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** `GET /import/template?year&branchId`: the workbook pre-filled with the plan's KPIs and department sheet. */
+  /** The file of the issued document of a draft, in place of the one it had. */
+  saveVersionDocument(id: string, file: File): Observable<PlanVersionDetail> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http
+      .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/document`, form)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  deleteVersionDocument(id: string): Observable<PlanVersionDetail> {
+    return this.http
+      .delete<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/document`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  versionDocument(id: string): Observable<Blob> {
+    return this.http.get(`${this.url}/year-plan/versions/${id}/document`, { responseType: 'blob' });
+  }
+
+  /** `GET /import/template?branchId&year`: the workbook to fill in with the numbers of the head office. */
   downloadTemplate(branchId: string, year: number): Observable<Blob> {
     return this.http.get(`${this.url}/import/template`, {
       params: new HttpParams().set('year', year).set('branchId', branchId),

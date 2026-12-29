@@ -93,6 +93,11 @@ Example error response:
 Error-code examples are illustrative; use the actual constants in
 `G54.BLL.Common.Constants.ErrorCodes` and the feature contract.
 
+
+While the business clock is pinned to a day (`BusinessClock:Mode=Fixed`, demos only), every answer carries
+`X-Business-Date: yyyy-MM-dd`; the web app counts from that day (`BusinessDateService`). Without the header, today is
+the day of the computer.
+
 ## Frontend-first implementation
 
 - Create a typed Angular HttpClient service from the contract immediately.

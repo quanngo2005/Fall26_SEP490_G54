@@ -1,0 +1,115 @@
+@let kpi = row().kpi;
+@let f = row().forecast;
+<header>
+  <h2>{{kpi.name}}</h2>
+  <span class="hint">
+    {{unitOf(kpi)}}{{kpi.direction === 'LOWER_BETTER' ? ' · ' + text.lowerIsBetter : ''}}
+  </span>
+</header>
+<app-progress-figures [row]="row()" [scope]="scope()" />
+@if (chart(); as c) {
+  <div class="title">
+    <h3>{{text.monthly}}</h3>
+    <ul class="legend">
+      <li class="is-target"><i></i>{{text.target}}</li>
+      <li class="is-actual"><i></i>{{text.actual}}</li>
+      @if (c.forecast) {
+        <li class="is-forecast"><i></i>{{text.forecast}}</li>
+      }
+    </ul>
+  </div>
+  <div class="scroll">
+    <div [class.year]="scope() === 0">
+      <div class="plot" role="img" [attr.aria-label]="text.chartAria.replace('{kpi}', kpi.name)">
+        @for (g of c.grid; track g.value) {
+          <span class="grid" [style.top.%]="g.y"
+            ><small>{{num(g.value, kpi.unit)}}</small></span
+          >
+        }
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="progress-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-opacity="0.36" />
+              <stop offset="1" stop-opacity="0.04" />
+            </linearGradient>
+          </defs>
+          <path class="area" [attr.d]="c.actualArea" />
+          <path class="area ahead" [attr.d]="c.forecastArea" />
+          <path class="is-target" [attr.d]="c.target" />
+          <path class="is-forecast" [attr.d]="c.forecast" />
+          <path class="is-actual" [attr.d]="c.actual" />
+        </svg>
+        @if (c.today !== null) {
+          <span class="today" [style.left.%]="c.today"
+            ><b>{{text.actual}}</b></span
+          >
+        }
+        @for (dot of c.dots; track dot.x) {
+          <i
+            class="dot"
+            [class.is-forecast]="dot.ahead"
+            [style.left.%]="dot.x"
+            [style.top.%]="dot.y"
+          ></i>
+        }
+        @for (tag of c.tags; track tag.kind) {
+          <b
+            class="tag"
+            [class.is-target]="tag.kind === 'target'"
+            [class.is-forecast]="tag.kind === 'forecast' && c.forecast"
+            [style.left.%]="c.end"
+            [style.top.%]="tag.y"
+            >{{tag.kind === 'target' ? text.target : c.forecast ? text.forecast : text.actual}}</b
+          >
+        }
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <td></td>
+            @for (m of months(); track m.month) {
+              <th scope="col">{{text.month.replace('{n}', '' + m.month)}}</th>
+            }
+            <th scope="col" class="whole">{{scopeLabel(scope())}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="target">
+            <th scope="row">{{text.target}}</th>
+            @for (m of months(); track m.month) {
+              <td>{{num(m.plan, kpi.unit)}}</td>
+            }
+            <td class="whole">{{num(f.target, kpi.unit)}}</td>
+          </tr>
+          <tr class="actual strong">
+            <th scope="row">
+              {{c.forecast ? text.actual + ' / ' + text.forecast : text.actual}}
+            </th>
+            @for (m of months(); track m.month) {
+              <td [class.later]="m.state !== 'done'">{{num(m.expected, kpi.unit)}}</td>
+            }
+            <td class="whole" [class.later]="c.forecast">{{num(f.value, kpi.unit)}}</td>
+          </tr>
+          <tr>
+            <th scope="row">{{text.gap}}</th>
+            @for (m of months(); track m.month) {
+              <td>{{signed(m.gap, kpi.unit)}}</td>
+            }
+            <td class="whole">{{signed(f.gap, kpi.unit)}}</td>
+          </tr>
+          <tr>
+            <th scope="row">{{text.percent}}</th>
+            @for (m of months(); track m.month) {
+              <td [attr.data-level]="m.level">
+                <span class="level">{{percent(m.percent)}}</span>
+              </td>
+            }
+            <td class="whole" [attr.data-level]="f.level">
+              <span class="level">{{percent(f.percent)}}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+}

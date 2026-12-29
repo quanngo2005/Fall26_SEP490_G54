@@ -176,7 +176,7 @@ describe('DataImportComponent', () => {
     );
     TestBed.inject(I18nService).setLanguage('vi');
     fixture.detectChanges();
-    button(fixture, 'Nhập dòng hợp lệ')!.click();
+    button(fixture, 'Nhập 1 nhân viên')!.click();
     http.expectOne(`${url}/commit`).flush(
       envelope({
         created: 1,

@@ -1,337 +1,198 @@
-@if (view() === 'kpi') {
-  <div class="colhead kpi-cols" aria-hidden="true">
-    <span></span>
-    <span>{{localization.targetPlan.col.kpi}}</span>
-    <span>{{localization.targetPlan.col.unit}}</span>
-    <span class="nr">{{localization.targetPlan.col.target.replace('{year}', '' + prevYear())}}</span>
-    <span class="nr">{{localization.targetPlan.col.actual.replace('{year}', '' + prevYear())}}</span>
-    <span class="nr">{{localization.targetPlan.col.achieved}}</span>
-    <span class="nr hi"
-      >{{localization.targetPlan.col.branchPlan.replace('{year}', '' + year())}} ✎</span
-    >
-    <span class="nr">{{localization.targetPlan.col.vsActual.replace('{year}', '' + prevYear())}}</span>
-    <span>{{localization.targetPlan.col.departments}}</span>
-    <span class="nr">{{localization.targetPlan.col.gap}}</span>
-    <span>{{localization.targetPlan.col.status}}</span>
-    <span></span>
-  </div>
-  @for (group of kpiGroups(); track group.name) {
-    <h3 class="group">{{group.name}}</h3>
-    @for (kpi of group.kpis; track kpi.kpiId) {
-      @let cells = store.deptCells(kpi);
-      @let open = openKpis().has(kpi.kpiId) && cells.length > 0;
-      @let status = kpiStatus(kpi);
-      @let gap = store.deptGap(kpi);
-      <article class="card" [class.is-open]="open">
-        <div
-          class="card-line kpi-cols"
-          [class.expandable]="cells.length > 0"
-          [attr.role]="cells.length ? 'button' : null"
-          [attr.tabindex]="cells.length ? 0 : null"
-          [attr.aria-expanded]="cells.length ? open : null"
-          (click)="cells.length && toggleKpi(kpi.kpiId)"
-          (keydown.enter)="cells.length && toggleKpi(kpi.kpiId)"
-        >
-          <span class="caret" aria-hidden="true">{{cells.length ? (open ? '▼' : '▶') : ''}}</span>
-          <span class="name"
-            ><b>{{kpi.code}}</b
-            ><small [attr.title]="kpi.name">{{kpi.name}}</small></span
-          >
-          <span class="muted">{{store.unitLabel(kpi.unit)}}</span>
-          <span class="nr muted">{{shown(prev(kpi)?.target, kpi)}}</span>
-          <span class="nr muted">{{shown(prev(kpi)?.actual, kpi)}}</span>
-          <span class="nr muted">{{percent(prev(kpi)?.actual, prev(kpi)?.target)}}</span>
-          <span class="nr">
-            <input
-              class="branch-input"
-              [class]="'tone-' + inputTone(kpi)"
-              inputmode="decimal"
-              [value]="store.format(kpi.year.value, kpi.unit)"
-              [placeholder]="localization.targetPlan.enter"
-              [readOnly]="!store.branchEditable(kpi)"
-              [attr.aria-label]="localization.targetPlan.branchInputAria.replace('{kpi}', kpi.name)"
-              [attr.title]="localization.targetPlan.formulaHint"
-              (click)="$event.stopPropagation()"
-              (keydown.enter)="$any($event.target).blur()"
-              (change)="saveBranch(kpi, $any($event.target))"
-            />
-          </span>
-          <span class="nr">
-            @if (change(kpi.year.value, prev(kpi)?.actual, kpi); as c) {
-              <span class="delta" [class.up]="c.good" [class.down]="!c.good">{{c.text}}</span>
-            } @else {
-              <span class="muted">—</span>
-            }
-          </span>
-          <span class="progress">
-            @if (cells.length) {
-              <span class="bar"
-                ><i
-                  [style.width.%]="(100 * store.assignedDepts(kpi).length) / cells.length"
-                  [class.done]="store.yearDone(kpi)"
-                ></i
-              ></span>
-              <small>{{localization.targetPlan.deptAssigned
-                  .replace('{done}', '' + store.assignedDepts(kpi).length)
-                  .replace('{total}', '' + cells.length)}}</small>
-            } @else {
-              <small class="muted">{{localization.targetPlan.branchWide}}</small>
-            }
-          </span>
-          <span class="nr" [class.bad]="gap !== null && gap !== 0">{{gap === null
-              ? ''
-              : gap === 0
-                ? '0'
-                : (gap > 0 ? '+' : '−') + store.format(gap > 0 ? gap : -gap, kpi.unit)}}</span>
-          <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
-          <span>
-            @if (store.canShape()) {
-              <button
-                type="button"
-                class="icon-btn"
-                [attr.aria-label]="localization.targetPlan.removeKpi.replace('{kpi}', kpi.code)"
-                [attr.title]="localization.targetPlan.removeKpi.replace('{kpi}', kpi.code)"
-                (click)="$event.stopPropagation(); removeKpi(kpi)"
-              >
-                ✕
-              </button>
-            }
-          </span>
-        </div>
-        @if (open) {
-          @let grid = kpiGrid(kpi.kpiId);
-          <div class="card-body">
-            <div class="body-grid">
-              <app-plan-grid
-                [columns]="grid.columns"
-                [rows]="grid.rows()"
-                [cell]="grid.cell"
-                [parse]="grid.parse"
-                [address]="grid.address"
-                [version]="store.version()"
-                [fxHint]="localization.targetPlan.formulaHint"
-                [fxHelp]="localization.targetPlan.formulaHelp"
-                (commit)="grid.commit($event)"
-                (notify)="notify.emit($event)"
-                [pickedRow]="pickedId(kpi.kpiId)"
-                [canRemoveRow]="store.canShape()"
-                (selectRow)="pick(kpi.kpiId, $event)"
-                (clickRow)="togglePick(kpi.kpiId, $event)"
-                (removeRow)="store.removeDepartmentFromKpi(kpi.kpiId, $event.id)"
-              />
-              <app-plan-bars
-                [groups]="barGroups(kpi)"
-                [legend]="[
-                  localization.targetPlan.col.target.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.actual.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.plan.replace('{year}', '' + year()),
-                ]"
-                [label]="localization.targetPlan.chart.departments.replace('{kpi}', kpi.code)"
-                [format]="formatter(kpi)"
-              />
-            </div>
-            @if (store.canShape()) {
-              <div class="card-actions">
-                <app-plan-row-picker
-                  [buttonLabel]="localization.targetPlan.rowPicker.addDept"
-                  [searchPlaceholder]="localization.targetPlan.rowPicker.searchDept"
-                  [allCategoriesLabel]="localization.targetPlan.rowPicker.allDeptCats"
-                  [emptyLabel]="localization.targetPlan.rowPicker.empty"
-                  [options]="addableDeptOptions(kpi)"
-                  (pick)="addDept(kpi, $event)"
-                />
+@let t = localization.targetPlan;
+<app-adjust-sheet
+  icon="kpi"
+  [heading]="localization.targetPlan.progress.primary"
+  [note]="summary()"
+  [legend]="grid.wide() ? legend() : []"
+>
+  <app-plan-grid
+    #grid
+    [columns]="columns()"
+    [rows]="rows()"
+    [cell]="cell"
+    [parse]="parse"
+    [formatTotal]="formatTotal"
+    [version]="store.version()"
+    [pickedRow]="picked()"
+    (commit)="commit($event)"
+    (notify)="notify.emit($event)"
+    (selectRow)="picked.set($event.id)"
+    (clickRow)="pick($event)"
+    (toggleRow)="toggle($event.id)"
+    (removeRow)="remove($event)"
+  >
+    <ng-template #slot let-row>
+      @switch (row.slot) {
+        @case ('branch') {
+          <header class="section">
+            <h2>{{t.branch}}</h2>
+            <p>{{branchSummary()}}</p>
+            <span class="actions">
+              @if (store.unassignedKpis().length; as left) {
                 <button
                   type="button"
-                  class="button button-secondary"
-                  [disabled]="!pickedDeptInKpi(kpi)"
-                  (click)="removePickedDept(kpi)"
+                  class="act warn"
+                  [attr.aria-pressed]="onlyUnassigned()"
+                  (click)="toggleUnassigned()"
                 >
-                  {{localization.targetPlan.rowPicker.removeDept}}
+                  <app-action-icon name="alert" />
+                  {{onlyUnassigned()
+                      ? t.branchPanel.showAll
+                      : t.branchPanel.unassigned.replace('{n}', '' + left)}}
                 </button>
-                <button type="button" class="button button-secondary" (click)="splitKpi(kpi)">
-                  {{localization.targetPlan.splitKpi}}
-                </button>
-                @let target = kpiClear(kpi);
+              }
+              @if (store.canShape()) {
+                @let target = scopeClear(branchKey);
                 <button
                   type="button"
-                  class="button button-secondary"
+                  class="act"
                   [disabled]="!target.cells.length"
+                  [attr.aria-label]="target.label"
+                  [attr.title]="target.label"
                   (click)="clear(target)"
                 >
-                  {{target.label}}
+                  <app-action-icon name="delete" />
                 </button>
-                <button type="button" class="button button-secondary" (click)="removeKpi(kpi)">
-                  {{localization.targetPlan.rowPicker.removeKpi}}
+              }
+              @if (store.isDraft()) {
+                <button type="button" class="act" (click)="addBranchKpi.emit()">
+                  <app-action-icon name="add" />
+                  {{t.rowPicker.addKpi}}
                 </button>
-                <small class="muted">{{localization.targetPlan.pickHint}}</small>
-              </div>
+              }
+            </span>
+          </header>
+        }
+        @case ('more') {
+          <button
+            type="button"
+            class="more"
+            [attr.aria-expanded]="allBranchKpis()"
+            (click)="allBranchKpis.set(!allBranchKpis())"
+          >
+            <app-action-icon [name]="allBranchKpis() ? 'collapse' : 'view'" />
+            {{allBranchKpis()
+                ? t.branchPanel.collapse
+                : t.branchPanel.expand.replace('{n}', '' + branchKpis().length)}}
+          </button>
+        }
+        @case ('departments') {
+          <header class="section">
+            <h2>{{t.departmentPanel.title}}</h2>
+            <p>{{departmentSummary()}}</p>
+          </header>
+        }
+        @case ('department') {
+          @let id = refOf(row);
+          @let total = kpisOfScope(id).length;
+          @let missing = missingIn(id);
+          @let growth = growthOf(id);
+          <div class="scope" [class.is-open]="open().has(id)">
+            <button
+              type="button"
+              class="scope-name"
+              [attr.aria-expanded]="open().has(id)"
+              (click)="toggle(id)"
+            >
+              <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
+              {{store.departmentName(id)}}
+            </button>
+            <span class="scope-count">{{total ? t.branchPanel.kpis.replace('{n}', '' + total) : t.status.noKpi}}</span>
+            @if (total) {
+              <span class="progress">
+                <span class="bar"
+                  ><i
+                    [style.width.%]="(100 * (total - missing)) / total"
+                    [class.done]="!missing"
+                  ></i
+                ></span>
+                {{total - missing}}/{{total}}
+              </span>
+              @if (growth !== null && !missing) {
+                <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
+              }
+            }
+            @if (store.isDraft()) {
+              @let target = scopeClear(id);
+              <span class="actions">
+                @if (store.canShape() && total && missing) {
+                  <button type="button" class="act" (click)="fillDepartment(id)">
+                    <app-action-icon name="suggest" />
+                    {{t.fillDepartment}}
+                  </button>
+                } @else if (store.canShape() && !total && store.lastYearKpis(id).length) {
+                  <button type="button" class="act" (click)="takeLastYear(id)">
+                    <app-action-icon name="history" />
+                    {{t.takeLastYear.replace('{year}', '' + prevYear())}}
+                  </button>
+                }
+                @if (store.canShape() && open().has(id) && target.cells.length) {
+                  <button
+                    type="button"
+                    class="act"
+                    [attr.aria-label]="target.label"
+                    [attr.title]="target.label"
+                    (click)="clear(target)"
+                  >
+                    <app-action-icon name="delete" />
+                  </button>
+                }
+                <button type="button" class="act" (click)="giving.set(id)">
+                  <app-action-icon name="add" />
+                  {{t.rowPicker.addKpi}}
+                </button>
+              </span>
             }
           </div>
         }
-      </article>
-    }
-  } @empty {
-    <p class="empty">{{localization.targetPlan.noMatch}}</p>
-  }
-} @else {
-  <div class="colhead scope-cols" aria-hidden="true">
-    <span></span>
-    <span>{{localization.targetPlan.col.scope}}</span>
-    <span>{{localization.targetPlan.col.kpisEntered}}</span>
-    <span class="nr">{{localization.targetPlan.col.medianGrowth.replace('{year}', '' + prevYear())}}</span>
-    <span>{{localization.targetPlan.col.status}}</span>
-    <span></span>
-  </div>
-  @for (scope of scopes(); track scope.id) {
-    @let missing = missingInScope(scope.id);
-    @let open = openScopes().has(scope.id);
-    @let median = scopeMedian(scope.id);
-    <article class="card" [class.is-open]="open">
-      <div
-        class="card-line scope-cols expandable"
-        role="button"
-        tabindex="0"
-        [attr.aria-expanded]="open"
-        (click)="toggleScope(scope.id)"
-        (keydown.enter)="toggleScope(scope.id)"
-      >
-        <span class="caret" aria-hidden="true">{{open ? '▼' : '▶'}}</span>
-        <span class="name"
-          ><b class="plain">{{scope.name}}</b></span
-        >
-        <span class="progress">
-          <span class="bar"
-            ><i
-              [style.width.%]="(100 * assignedInScope(scope.id)) / scope.kpis.length"
-              [class.done]="!missing"
-            ></i
-          ></span>
-          <small>{{localization.targetPlan.kpiCount
-              .replace('{done}', '' + assignedInScope(scope.id))
-              .replace('{total}', '' + scope.kpis.length)}}</small>
-          @if (missing) {
-            <span class="rdot" [attr.title]="localization.targetPlan.missingKpisTitle">{{missing}}</span>
-          }
-        </span>
-        <span class="nr">
-          @if (median !== null) {
-            <span class="delta" [class.up]="median >= 0" [class.down]="median < 0"
-              >{{(median >= 0 ? '▲ +' : '▼ ') + median.toFixed(1).replace('.', ',')}}%</span
-            >
-          } @else {
-            <span class="muted">—</span>
-          }
-        </span>
-        <span class="status">
-          <i [class]="'st ' + (missing ? 'st-warn' : 'st-ok')"></i>
-          {{missing
-              ? localization.targetPlan.status.kpisLeft.replace('{n}', '' + missing)
-              : localization.targetPlan.status.complete}}
-        </span>
-        <span>
-          @if (store.canShape()) {
-            <button
-              type="button"
-              class="icon-btn"
-              [attr.aria-label]="'Xoá tất cả KPI của ' + scope.name"
-              [attr.title]="'Xoá tất cả KPI của ' + scope.name"
-              (click)="$event.stopPropagation(); store.removeAllKpisForDepartment(scope.id)"
-            >
-              ✕
-            </button>
-          }
-        </span>
-      </div>
-      @if (open) {
-        @let grid = scopeGrid(scope.id);
-        @let stats = scopeStats(scope.id);
-        <div class="card-body">
-          <div class="body-grid">
-            <app-plan-grid
-              [columns]="grid.columns"
-              [rows]="grid.rows()"
-              [cell]="grid.cell"
-              [parse]="grid.parse"
-              [address]="grid.address"
-              [version]="store.version()"
-              [fxHint]="localization.targetPlan.formulaHint"
-              [fxHelp]="localization.targetPlan.formulaHelp"
-              (commit)="grid.commit($event)"
-              (notify)="notify.emit($event)"
-              [pickedRow]="pickedId(scope.id)"
-              [canRemoveRow]="store.canShape()"
-              (selectRow)="pick(scope.id, $event)"
-              (clickRow)="togglePick(scope.id, $event)"
-              (removeRow)="
-                scope.id === '__branch'
-                  ? store.updateKpis([], [$event.id])
-                  : store.removeDepartmentFromKpi($event.id, scope.id)
-              "
-            />
-            <div class="scope-side">
-              <app-plan-bars
-                [groups]="scopeBars(scope.id)"
-                scale="group"
-                [heading]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
-                [legend]="[
-                  localization.targetPlan.col.target.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.actual.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.plan.replace('{year}', '' + year()),
-                ]"
-                [label]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
-              />
-              <div class="scope-tiles">
-                <div>
-                  <small>{{localization.targetPlan.summary.entered}}</small
-                  ><b>{{stats.entered}}</b>
-                </div>
-                <div>
-                  <small>{{localization.targetPlan.summary.medianGrowth}}</small
-                  ><b>{{stats.median}}</b>
-                </div>
-                <div>
-                  <small>{{localization.targetPlan.summary.kpisDown.replace('{year}', '' + prevYear())}}</small
-                  ><b>{{stats.down}}</b>
-                </div>
-              </div>
-            </div>
-          </div>
-          @if (store.canShape()) {
-            @let target = scopeClear(scope.id, scope.name);
-            <div class="card-actions">
-              @if (scope.id !== '__branch') {
-                <app-plan-row-picker
-                  [buttonLabel]="localization.targetPlan.rowPicker.addKpi"
-                  [searchPlaceholder]="localization.targetPlan.rowPicker.searchKpi"
-                  [allCategoriesLabel]="localization.targetPlan.rowPicker.allKpiCats"
-                  [emptyLabel]="localization.targetPlan.rowPicker.empty"
-                  [options]="addableKpiOptions(scope.id)"
-                  (pick)="addKpiToScope(scope.id, $event)"
-                />
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  [disabled]="!pickedKpiInScope(scope.id)"
-                  (click)="removePickedKpiFromScope(scope.id)"
-                >
-                  {{localization.targetPlan.rowPicker.removeKpi}}
-                </button>
-              }
+        @case ('actions') {
+          @let kpi = kpiById(refOf(row));
+          @let target = kpiClear(kpi);
+          <div class="row-actions">
+            @if (store.canShape()) {
+              <button type="button" class="act" (click)="splitKpi(kpi)">
+                <app-action-icon name="suggest" /> {{t.splitKpi}}
+              </button>
               <button
                 type="button"
-                class="button button-secondary"
+                class="act"
                 [disabled]="!target.cells.length"
                 (click)="clear(target)"
               >
+                <app-action-icon name="delete" />
                 {{target.label}}
               </button>
-              <small class="muted">{{localization.targetPlan.pickHint}}</small>
-            </div>
-          }
-        </div>
+            }
+            <app-plan-row-picker
+              [buttonLabel]="t.rowPicker.addDept"
+              [searchPlaceholder]="t.rowPicker.searchDept"
+              [allCategoriesLabel]="t.rowPicker.allDeptCats"
+              [emptyLabel]="t.rowPicker.empty"
+              [options]="addableDepartments(kpi)"
+              (pick)="addDepartments(kpi, $event)"
+            />
+            @if (store.isAdded(kpi, null)) {
+              <button type="button" class="act" (click)="store.updateKpis([], [kpi.kpiId])">
+                <app-action-icon name="delete" /> {{t.version.added.drop}}
+              </button>
+            }
+          </div>
+        }
+        @case ('add') {
+          <div class="row-actions">
+            <button type="button" class="act" (click)="addBranchKpi.emit()">
+              <app-action-icon name="add" />
+              {{t.rowPicker.addKpi}}
+            </button>
+          </div>
+        }
+        @default {
+          <p class="empty">{{store.kpis().length || refOf(row) ? t.noMatch : t.branchNoKpi}}</p>
+        }
       }
-    </article>
-  } @empty {
-    <p class="empty">{{localization.targetPlan.noMatch}}</p>
-  }
+    </ng-template>
+  </app-plan-grid>
+</app-adjust-sheet>
+@if (giving(); as departmentId) {
+  <app-plan-give-kpi-modal [departmentId]="departmentId" (closed)="giving.set(null)" />
 }

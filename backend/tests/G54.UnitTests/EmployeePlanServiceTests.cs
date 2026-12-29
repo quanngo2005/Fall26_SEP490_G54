@@ -143,6 +143,175 @@ public sealed class EmployeePlanServiceTests
         Assert.All(sum.Employees, e => Assert.Null(e.Year.Value));
     }
 
+    /// <summary>Someone who moved to other work keeps a sent number: listed, not responsible any more. A draft is not.</summary>
+    [Theory]
+    [InlineData(TargetAssignmentStatus.Active, true)]
+    [InlineData(TargetAssignmentStatus.Draft, false)]
+    public async Task Get_ListsWhoeverStillHoldsASentNumber(TargetAssignmentStatus status, bool listed)
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(
+            Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 300m, null), new EmployeePlanCellInput(f.SumKpi, f.EmpB, 100m, null)), UserId, Ct);
+        await f.Db.TargetAssignments.Where(t => t.EmployeeId != null).ForEachAsync(t => t.Status = status);
+        var other = await f.Db.JobPositions.SingleAsync(j => j.Code == "EP-OTHER");
+        (await f.Db.Employees.SingleAsync(e => e.Id == f.EmpB)).JobPositionId = other.Id;
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var sum = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.SumKpi);
+
+        Assert.True(sum.Employees.Single(e => e.EmployeeId == f.EmpA).Responsible);
+        Assert.Equal(listed ? false : null, sum.Employees.SingleOrDefault(e => e.EmployeeId == f.EmpB)?.Responsible);
+    }
+
+    /// <summary>A department that gave its targets through teams has a sent plan, with the employees of the teams.</summary>
+    [Fact]
+    public async Task Get_EmployeesUnderATeam_BelongToTheDepartmentsPlan()
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(
+            Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 300m, null), new EmployeePlanCellInput(f.SumKpi, f.EmpB, 100m, null)), UserId, Ct);
+        await f.Service.SaveQuartersAsync(new SaveEmployeePlanQuartersRequest(f.DeptId, 2027,
+            [new EmployeePlanQuarterInput(f.SumKpi, f.EmpA, [null, 100m, 100m, 100m], null)]), UserId, Ct);
+        var deptYear = await f.Db.TargetAssignments.SingleAsync(t => t.Id == f.SumDeptYear);
+        var unit = new Department { Id = Guid.NewGuid(), Code = "EP-T", Name = "Team", LevelType = DepartmentLevelType.Team, ParentDepartmentId = f.DeptId };
+        var team = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = f.SumDeptYear,
+            DepartmentId = unit.Id,
+            KpiDefinitionId = f.SumKpi,
+            EvaluationPeriodId = deptYear.EvaluationPeriodId,
+            SplitDimension = TargetSplitDimension.Org,
+            TargetValue = 400m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+        };
+        f.Db.AddRange(unit, team);
+        await f.Db.TargetAssignments.Where(t => t.EmployeeId != null).ForEachAsync(t =>
+        {
+            t.Status = TargetAssignmentStatus.Active;
+            t.ParentAssignmentId = t.SplitDimension == TargetSplitDimension.Org ? team.Id : t.ParentAssignmentId;
+        });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var plan = await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct);
+
+        Assert.Equal("SENT", plan.Status);
+        var employees = plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees;
+        Assert.Equal([300m, 100m], employees.OrderByDescending(e => e.Year.Value).Select(e => e.Year.Value));
+        Assert.Equal([null, 100m, 100m, 100m], employees.Single(e => e.EmployeeId == f.EmpA).Quarters.Select(q => q.Value));
+        await Assert.ThrowsAsync<ConflictException>(() => f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 200m, null)), UserId, Ct));
+    }
+
+    /// <summary>The employees of a balance add up to the department, and the last quarter is the year.</summary>
+    [Fact]
+    public async Task Save_ABalance_AddsUpOverEmployees_AndEndsOnTheLastQuarter()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.SumKpi)).AggregationType = KpiAggregationType.Balance;
+        await f.Db.TargetAssignments.Where(t => t.KpiDefinitionId == f.SumKpi && t.SplitDimension == TargetSplitDimension.Period && t.EvaluationPeriod.Code == "2027-Q4")
+            .ForEachAsync(t => t.TargetValue = 400m);
+        await f.Db.EvaluationPeriods.Where(p => p.PeriodType == PeriodType.Quarter).ForEachAsync(p => p.Status = PeriodStatus.Open);
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        EmployeePlanKpiDto Kpi(EmployeePlanDto plan) => plan.Kpis.Single(k => k.KpiId == f.SumKpi);
+        decimal?[] Quarters(EmployeePlanDto plan, Guid employee) => [.. Kpi(plan).Employees.Single(e => e.EmployeeId == employee).Quarters.Select(q => q.Value)];
+
+        var plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 250m, null)), UserId, Ct);
+        Assert.Equal([100m, 100m, 100m, 400m], Kpi(plan).Department.Quarters);
+        Assert.Equal([null, null, null, 250m], Quarters(plan, f.EmpA));
+        Assert.False(EmployeePlanService.YearDone(Kpi(plan)));
+
+        plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpB, 150m, null)), UserId, Ct);
+        Assert.True(EmployeePlanService.YearDone(Kpi(plan)));
+        Assert.False(EmployeePlanService.QuarterDone(Kpi(plan)));
+
+        plan = await f.Service.SaveQuartersAsync(new SaveEmployeePlanQuartersRequest(f.DeptId, 2027,
+            [new EmployeePlanQuarterInput(f.SumKpi, f.EmpA, [60m, 60m, 60m, 250m], null), new EmployeePlanQuarterInput(f.SumKpi, f.EmpB, [40m, 40m, 40m, 160m], null)]), UserId, Ct);
+        Assert.False(EmployeePlanService.QuarterDone(Kpi(plan)));
+
+        // the typed 160 stays when the year changes to something else, and follows once it is the year again
+        plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpB, 160m, null)), UserId, Ct);
+        Assert.True(Kpi(plan).Employees.Single(e => e.EmployeeId == f.EmpB).Quarters[3].Value == 160m);
+        plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpB, 150m, null)), UserId, Ct);
+        Assert.Equal([40m, 40m, 40m, 150m], Quarters(plan, f.EmpB));
+        Assert.True(EmployeePlanService.QuarterDone(Kpi(plan)));
+
+        // a stretch ends on its year too, with the same share of the primary number before
+        SaveEmployeePlanSecondaryRequest Secondary(decimal year, IReadOnlyList<decimal>? quarters) =>
+            new(f.DeptId, 2027, [new EmployeePlanSecondaryInput(f.SumKpi, f.EmpB, year, quarters)]);
+        plan = await f.Service.SaveSecondaryAsync(Secondary(15m, null), UserId, Ct);
+        Assert.Equal([4m, 4m, 4m, 15m], Kpi(plan).Employees.Single(e => e.EmployeeId == f.EmpB).Secondary!.Quarters);
+        await f.Service.SaveSecondaryAsync(Secondary(15m, [0m, 5m, 10m, 15m]), UserId, Ct);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveSecondaryAsync(Secondary(15m, [0m, 0m, 5m, 10m]), UserId, Ct));
+    }
+
+    /// <summary>The result of a balance is the one confirmed on the last day of the quarter, and of the year.</summary>
+    [Fact]
+    public async Task Get_ABalance_ShowsTheConfirmedBalancesOfLastYear()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.SumKpi)).AggregationType = KpiAggregationType.Balance;
+        KpiBalanceSnapshot Balance(Guid employee, DateOnly date, decimal value) => new()
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = employee,
+            KpiDefinitionId = f.SumKpi,
+            BusinessDate = date,
+            BalanceValue = value,
+            Revision = 1,
+            SourceReference = "test",
+        };
+        f.Db.KpiBalanceSnapshots.AddRange(
+            Balance(f.EmpA, new DateOnly(2026, 9, 30), 70m), Balance(f.EmpA, new DateOnly(2026, 11, 30), 1m), Balance(f.EmpA, new DateOnly(2026, 12, 31), 90m),
+            Balance(f.EmpB, new DateOnly(2026, 12, 31), 30m));
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var kpi = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.SumKpi);
+
+        var own = kpi.Employees.Single(e => e.EmployeeId == f.EmpA).History.Single(h => h.Year == 2026);
+        Assert.Equal([null, null, 70m, 90m], own.ActualQuarters);
+        Assert.Equal((90m, 120m), (own.Actual, kpi.History.Single(h => h.Year == 2026).Actual));
+    }
+
+    /// <summary>A level may be stored under the department's row of the same quarter: the sent plan still reads it as split.</summary>
+    [Fact]
+    public async Task Get_LevelsStoredByQuarter_AreTheQuartersOfTheEmployee()
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(
+            Cells(f, new EmployeePlanCellInput(f.AvgKpi, f.EmpA, 420m, null), new EmployeePlanCellInput(f.AvgKpi, f.EmpB, 400m, null)), UserId, Ct);
+        var rows = await f.Db.TargetAssignments.Where(t => t.KpiDefinitionId == f.AvgKpi).ToListAsync();
+        foreach (var row in rows.Where(t => t.EmployeeId != null))
+        {
+            row.Status = TargetAssignmentStatus.Active;
+            if (row.SplitDimension == TargetSplitDimension.Period)
+            {
+                row.SplitDimension = TargetSplitDimension.Org;
+                row.ParentAssignmentId = rows.Single(t => t.DepartmentId == f.DeptId && t.EvaluationPeriodId == row.EvaluationPeriodId).Id;
+            }
+        }
+
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var kpi = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.AvgKpi);
+
+        Assert.All(kpi.Employees, e => Assert.All(e.Quarters, q => Assert.Equal(e.EmployeeId == f.EmpA ? 420m : 400m, q.Value)));
+        Assert.True(EmployeePlanService.QuarterDone(kpi));
+
+        // changed from Q2 on: still split
+        await f.Db.TargetAssignments.Where(t => t.EmployeeId == f.EmpA && t.EvaluationPeriod.Code != "2027-Q1").ForEachAsync(t => t.TargetValue = 410m);
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+        kpi = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.AvgKpi);
+        Assert.Equal([420m, 410m, 410m, 410m], kpi.Employees.Single(e => e.EmployeeId == f.EmpA).Quarters.Select(q => q.Value));
+        Assert.True(EmployeePlanService.QuarterDone(kpi));
+    }
+
     [Fact]
     public async Task Get_UnknownOrBranchDepartment_IsNotFound()
     {

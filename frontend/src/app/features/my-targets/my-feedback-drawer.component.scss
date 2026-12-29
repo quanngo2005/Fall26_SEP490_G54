@@ -1,0 +1,151 @@
+.scroll {
+  overflow-x: auto;
+  border: 1px solid #dfe5ec;
+  border-radius: 7px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  height: 30px;
+  padding: 0 8px;
+  border-top: 1px solid #edf0f4;
+  text-align: right;
+  white-space: nowrap;
+}
+th {
+  color: #475569;
+  font-weight: 400;
+}
+thead th {
+  border-top: 0;
+  background: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+tr > :first-child {
+  padding-left: 14px;
+  text-align: left;
+}
+b {
+  color: #0f172a;
+  font-weight: 700;
+}
+.last td {
+  color: #475569;
+}
+.extra :is(th, td) {
+  color: #6d28d9;
+  font-weight: 700;
+}
+.box {
+  padding: 2px;
+}
+.box input {
+  width: 100%;
+  min-width: 56px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: #f1f6ff;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 700;
+  text-align: right;
+  &:focus {
+    background: #fff;
+    box-shadow: inset 0 0 0 2px #2563eb;
+    outline: none;
+  }
+}
+.hint {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+label {
+  display: block;
+  margin: 16px 0 6px;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+}
+textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+  &:focus {
+    border-color: #2563eb;
+    outline: 1px solid #2563eb;
+  }
+}
+.count {
+  display: block;
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  text-align: right;
+}
+.form-error {
+  margin: 4px 0 0;
+  color: #b91c1c;
+  font-size: 12.5px;
+}
+h3 {
+  margin: 16px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  color: #0f172a;
+  font-size: 15px;
+}
+article {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid #dfe5ec;
+  border-radius: 7px;
+  color: #0f172a;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  p {
+    margin: 0 0 4px;
+  }
+  small {
+    margin-left: 6px;
+    color: #64748b;
+    font-size: 12px;
+  }
+}
+.proposed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: #475569;
+  s {
+    color: #64748b;
+    text-decoration: none;
+  }
+}
+.reply {
+  margin-left: 28px;
+  border-color: #c7dafc;
+  background: #f6f9ff;
+}
+.drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -56,6 +56,7 @@ describe('HandoverListComponent', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
+    TestBed.inject(I18nService).setLanguage('vi');
     fixture = TestBed.createComponent(HandoverListComponent);
     http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
@@ -197,6 +198,24 @@ describe('HandoverListComponent', () => {
 
       expect(notices).toEqual([{ kind: 'success', text: 'Đã duyệt bàn giao HO-000001.' }]);
       expect(fixture.nativeElement.querySelector('.handover-drawer')).toBeNull();
+      reload();
+    });
+
+    it('says which targets went with the work, and which wait for the branch manager', () => {
+      const notices: { kind: string; text: string }[] = [];
+      fixture.componentInstance.changed.subscribe((n) => notices.push(n));
+      openPending();
+
+      footerButtons()[2].click();
+      const targets = { applied: ['KPI_CASA', 'KPI_QR'], requested: ['KPI_CASA'] };
+      http
+        .expectOne(`${url()}/h-1/manager/approve`)
+        .flush({ success: true, data: { id: 'h-1', status: 'ACCEPTED', targets } });
+
+      expect(notices.map((n) => n.text)).toEqual([
+        'Đã duyệt bàn giao HO-000001. Chỉ tiêu tháng này chờ giám đốc chi nhánh duyệt: KPI_CASA. ' +
+          'Đã chuyển chỉ tiêu: KPI_CASA, KPI_QR.',
+      ]);
       reload();
     });
 

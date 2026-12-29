@@ -71,7 +71,7 @@ import { PlanCatalogKpi } from '../../../core/target-plan.models';
               [disabled]="!filtered().length"
               (click)="addAllFiltered()"
             >
-              Thêm tất cả ({{filtered().length}})
+              {{localization.targetPlan.rowPicker.addAll.replace('{n}', '' + filtered().length)}}
             </button>
             <button
               type="button"
@@ -88,7 +88,7 @@ import { PlanCatalogKpi } from '../../../core/target-plan.models';
   </div>
 </div>
   `,
-  styleUrl: './plan-add-kpi-modal.component.scss',
+  styleUrls: ['./plan-add-kpi-modal.component.scss', '../plan-buttons.scss'],
 })
 export class PlanAddKpiModalComponent extends LocalizedComponent {
   readonly year = input.required<number>();

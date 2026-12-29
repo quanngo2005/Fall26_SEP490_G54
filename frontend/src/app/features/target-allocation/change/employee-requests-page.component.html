@@ -1,0 +1,125 @@
+@let t = localization.employeePlan;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+          <button type="button" class="crumb" (click)="go([])">{{t.list.title}}</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" class="crumb" (click)="go([year])">{{year}}</button>
+          <span aria-hidden="true">/</span>
+          <h1 aria-current="page">{{words.sent}}</h1>
+          <span>{{department()}}</span>
+        </nav>
+        <div class="heading-row">
+          <app-secondary-tabs current="sent" [year]="year" [count]="requests()?.length ?? null" />
+        </div>
+      </div>
+
+      @if (message(); as m) {
+        <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+      }
+      @if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{words.requestsFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.targetPlan.retry}}
+          </button>
+        </div>
+      } @else if (requests() === null) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{words.loading}}</p>
+        </div>
+      } @else {
+        <div class="tools">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="M15.5 15.5 21 21" />
+            </svg>
+            <input
+              type="search"
+              [placeholder]="words.list.search"
+              [attr.aria-label]="words.list.search"
+              [value]="query()"
+              (input)="query.set($any($event.target).value)"
+            />
+          </label>
+          <div class="segments" role="radiogroup" [attr.aria-label]="words.statusAria">
+            @for (s of statuses(); track s.id) {
+              <button
+                type="button"
+                role="radio"
+                [class.on]="status() === s.id"
+                [attr.aria-checked]="status() === s.id"
+                [attr.data-status]="s.id"
+                (click)="status.set(s.id)"
+              >
+                @if (s.id !== 'ALL') {
+                  <app-action-icon [name]="statusIcons[s.id]" />
+                }
+                {{s.id === 'ALL' ? words.all : words.status[s.id]}}
+                <span class="n">{{s.n}}</span>
+              </button>
+            }
+          </div>
+          <app-ui-select
+            [prefix]="words.kind"
+            [ariaLabel]="words.kind"
+            [options]="kinds()"
+            [value]="kind()"
+            (valueChange)="kind.set($event)"
+          />
+        </div>
+        <div class="card">
+          <table [attr.aria-label]="words.sent">
+            <thead>
+              <tr>
+                <th scope="col">{{words.list.request}}</th>
+                <th scope="col">KPI</th>
+                <th scope="col">{{words.list.period}}</th>
+                <th scope="col">{{words.list.change}}</th>
+                <th scope="col">{{words.list.at}}</th>
+                <th scope="col">{{words.list.status}}</th>
+                <th scope="col">{{words.list.note}}</th>
+                <th scope="col" [attr.aria-label]="words.withdraw"></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of rows(); track r.id) {
+                <tr>
+                  <td>
+                    <span class="kind"
+                      ><app-request-icon [kind]="r.kind" /><b>{{kindText(r)}}</b></span
+                    >
+                  </td>
+                  <td>{{r.kpiName}}</td>
+                  <td class="nowrap">{{periodText(r.period, r.year)}}</td>
+                  <td>{{changeText(r)}}</td>
+                  <td class="nowrap">{{dateTime(r.requestedAt)}}</td>
+                  <td><app-request-status [status]="r.status" /></td>
+                  <td>{{r.decisionNote ?? '—'}}</td>
+                  <td class="end">
+                    @if (r.status === 'PENDING') {
+                      <button type="button" class="tb" [disabled]="busy()" (click)="withdraw(r)">
+                        <app-action-icon name="undo" />
+                        {{words.withdraw}}
+                      </button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="8" class="none">{{words.list.empty}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </main>
+  </div>
+</div>

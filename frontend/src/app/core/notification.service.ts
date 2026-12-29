@@ -1,12 +1,14 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import type { HubConnection } from '@microsoft/signalr';
-import { firstValueFrom, map, Observable } from 'rxjs';
+import { filter, firstValueFrom, map, Observable, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import { AuthService } from './auth.service';
 import {
   NotificationItem,
+  NotificationLink,
+  notificationLink,
   NotificationQuery,
   NotificationRecipientOption,
   SendNotificationRequest,
@@ -40,6 +42,14 @@ export class NotificationService {
   readonly toasts = signal<NotificationItem[]>([]);
   /** Bumps on every live notification so open lists know to refresh. */
   readonly arrivals = signal(0);
+  private readonly live = new Subject<NotificationItem>();
+  /** A live notification about targets: the target pages reload what they show. */
+  readonly targetChanges = this.live.pipe(filter((item) => item.relatedType === 'TARGET'));
+
+  /** The screen a notification opens for the signed-in user. */
+  link(item: NotificationItem): NotificationLink | null {
+    return notificationLink(item, this.auth.currentUser()?.roles);
+  }
 
   list(query: NotificationQuery): Observable<PagedResult<NotificationItem>> {
     let params = new HttpParams();
@@ -128,6 +138,7 @@ export class NotificationService {
     this.recent.update((items) => [item, ...items].slice(0, RECENT_LIMIT));
     if (!item.isRead) this.unreadCount.update((count) => count + 1);
     this.arrivals.update((value) => value + 1);
+    this.live.next(item);
     if (item.severity === 'IMPORTANT') {
       this.toasts.update((items) => [item, ...items].slice(0, TOAST_LIMIT));
       setTimeout(() => this.dismissToast(item.id), TOAST_MS);

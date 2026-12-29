@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Import.Reading;
 using G54.DAL.Entities;
@@ -37,6 +38,13 @@ public static class BranchYearTargetCatalogRule
             return;
         }
 
+        if (data.UnitRaw == KpiTargetSheetReader.FormulaNotCalculatedMarker)
+        {
+            row.AddError(KpiTargetSheetReader.UnitColumn, ErrorCodes.TargetImportFormulaNotCalculated,
+                ErrorCodes.GetDefaultMessage(ErrorCodes.TargetImportFormulaNotCalculated));
+            return;
+        }
+
         if (!TryConvertUnit(data.UnitRaw, kpi.Unit, out var factor))
         {
             row.AddError(KpiTargetSheetReader.UnitColumn, ErrorCodes.TargetImportUnitMismatch,
@@ -65,17 +73,17 @@ public static class BranchYearTargetCatalogRule
             if (invalid)
             {
                 row.AddError(KpiTargetSheetReader.YearColumn, ErrorCodes.TargetImportInvalidValue,
-                    ErrorCodes.GetDefaultMessage(ErrorCodes.TargetImportInvalidValue));
+                    kpi.Direction == KpiDirection.LowerBetter ? "Chỉ tiêu không được âm." : "Chỉ tiêu phải lớn hơn 0.");
             }
         }
 
-        if (string.Equals(kpi.Unit.Trim(), "%", StringComparison.OrdinalIgnoreCase))
+        if (TargetValueRules.MaxOf(kpi.Unit) is { } max)
         {
             foreach (var (column, value) in RatioFields(data))
             {
-                if (value is decimal v && (v < 0 || v > 1))
+                if (value is decimal v && (v < 0 || v > max))
                 {
-                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"'{column}' phải trong khoảng 0-1 (đơn vị %).");
+                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"{v:0.##} nằm ngoài khoảng 0-{max:0}{(TargetValueRules.IsPercent(kpi.Unit) ? "%" : "")}.");
                 }
             }
         }

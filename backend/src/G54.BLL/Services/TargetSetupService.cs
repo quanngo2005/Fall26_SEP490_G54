@@ -28,15 +28,8 @@ public sealed partial class TargetSetupService(
 
     private const string AuditEntityName = "BranchYearTargetImport";
 
-    /// <summary>Only SUM KPIs are split additively over quarters; every other KPI keeps its year value in each quarter.</summary>
+    /// <summary>Only the quarters of a SUM KPI add up to the year; see <see cref="KpiSplit"/> for what is shared out at all.</summary>
     private static bool IsPeriodAdditive(KpiAggregationType aggregation) => aggregation == KpiAggregationType.Sum;
-
-    /// <summary>
-    /// The per-KPI allocation endpoints (<c>PUT {branchYearId}/kpis/{kpiId}/allocation</c> and its mid-term adjustment)
-    /// still split SUM KPIs only. The year plan gives AVG / RATIO KPIs a number per department too
-    /// (<see cref="HasDepartmentNumbers"/>, D4).
-    /// </summary>
-    private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
     // KPI-CALC Phase 4D: AVG and RATIO come from the shared calculator (rounded to 4); other KPIs keep their sum.
     private static decimal SetupActual(KpiDefinition kpi, IEnumerable<(decimal Value, decimal? Denominator)> rows)
@@ -56,14 +49,14 @@ public sealed partial class TargetSetupService(
     /// lower-is-better KPI (risk events, complaints) 0 is a real target and stays.
     /// </summary>
     private static bool IsUnassigned(TargetAssignment row, KpiDefinition kpi) =>
-        row.TargetValue == 0 && kpi.AggregationType == KpiAggregationType.Sum && kpi.Direction == KpiDirection.HigherBetter;
+        row.TargetValue == 0 && kpi.AggregationType.IsSplit() && kpi.Direction == KpiDirection.HigherBetter;
 
-    /// <summary>All 4 quarters are present and match the year: their sum for SUM KPIs, each value otherwise.</summary>
+    /// <summary>All 4 quarters (in order) are present and match the year: their total when the KPI is split, each value otherwise.</summary>
     private static bool QuartersMatch(KpiAggregationType aggregation, decimal yearValue, List<decimal> quarters) =>
-        quarters.Count == 4 && (IsPeriodAdditive(aggregation) ? quarters.Sum() == yearValue : quarters.All(q => q == yearValue));
+        quarters.Count == 4 && (aggregation.IsSplit() ? aggregation.Total(quarters) == yearValue : quarters.All(q => q == yearValue));
 
     /// <summary>
-    /// Non-SUM KPIs have nothing to split: each branch quarter is the year value. Resets existing branch-quarter rows that
+    /// A KPI with one level has nothing to split: each branch quarter is the year value. Resets existing branch-quarter rows that
     /// hold another value (e.g. split under the old rule) and adds the missing DRAFT rows, which are returned; the caller saves.
     /// </summary>
     private async Task<List<TargetAssignment>> EnsureFixedQuartersAsync(
@@ -72,7 +65,7 @@ public sealed partial class TargetSetupService(
         IReadOnlyList<EvaluationPeriod> quarterPeriods,
         CancellationToken cancellationToken)
     {
-        var fixedRows = branchYearRows.Where(r => !IsPeriodAdditive(r.KpiDefinition.AggregationType)).ToList();
+        var fixedRows = branchYearRows.Where(r => !r.KpiDefinition.AggregationType.IsSplit()).ToList();
         var fixedIds = fixedRows.Select(r => r.Id).ToList();
         var existingRows = await uow.TargetAssignments.Query(false)
             .Where(t => t.SplitDimension == TargetSplitDimension.Period
@@ -321,13 +314,13 @@ public sealed partial class TargetSetupService(
         foreach (var branchYearRow in branchYearRows)
         {
             var kpi = branchYearRow.KpiDefinition;
-            var isRatio = !IsPeriodAdditive(kpi.AggregationType);
+            var isRatio = !kpi.AggregationType.IsSplit();
 
             decimal? q1 = null, q2 = null, q3 = null, q4 = null;
 
             if (isRatio)
             {
-                // Non-SUM KPIs keep the year value in every quarter
+                // An average / ratio KPI keeps the year value in every quarter
                 q1 = q2 = q3 = q4 = branchYearRow.TargetValue;
             }
             else
@@ -344,7 +337,7 @@ public sealed partial class TargetSetupService(
             }
 
             // Calculate sum and matching
-            decimal sum = isRatio ? branchYearRow.TargetValue : (q1 ?? 0) + (q2 ?? 0) + (q3 ?? 0) + (q4 ?? 0);
+            decimal sum = isRatio ? branchYearRow.TargetValue : kpi.AggregationType.Total([q1 ?? 0, q2 ?? 0, q3 ?? 0, q4 ?? 0]);
             decimal diff = branchYearRow.TargetValue - sum;
             bool matched = diff == 0m;
 
@@ -607,7 +600,7 @@ public sealed partial class TargetSetupService(
         foreach (var branchYearRow in branchYearRows)
         {
             // Ratio/no-aggregation KPIs are one branch-wide value and are never allocated to departments.
-            if (!IsAllocatedToDepartments(branchYearRow.KpiDefinition.AggregationType))
+            if (!branchYearRow.KpiDefinition.AggregationType.IsSplit())
             {
                 continue;
             }
@@ -647,7 +640,7 @@ public sealed partial class TargetSetupService(
         var branchQuarterValues = new List<decimal>();
         foreach (var quarter in quarterPeriods)
         {
-            if (!IsPeriodAdditive(aggregation))
+            if (!aggregation.IsSplit())
             {
                 branchQuarterValues.Add(branchYearKpiRow.TargetValue);
             }
@@ -699,9 +692,9 @@ public sealed partial class TargetSetupService(
         var branchQ2 = quartersByNumber.TryGetValue(2, out var q2Period) && branchQuarterByPeriod.TryGetValue(q2Period.Id, out var q2Val) ? q2Val : 0m;
         var branchQ3 = quartersByNumber.TryGetValue(3, out var q3Period) && branchQuarterByPeriod.TryGetValue(q3Period.Id, out var q3Val) ? q3Val : 0m;
         var branchQ4 = quartersByNumber.TryGetValue(4, out var q4Period) && branchQuarterByPeriod.TryGetValue(q4Period.Id, out var q4Val) ? q4Val : 0m;
-        if (!IsPeriodAdditive(kpi.AggregationType))
+        if (!kpi.AggregationType.IsSplit())
         {
-            // Non-SUM KPIs keep the year value in every quarter, whatever is stored
+            // An average / ratio KPI keeps the year value in every quarter, whatever is stored
             branchQ1 = branchQ2 = branchQ3 = branchQ4 = branchYearKpiRow.TargetValue;
         }
 
@@ -1000,8 +993,8 @@ public sealed partial class TargetSetupService(
         var allocatedKpis = nonRatioKpis;
 
         // 7. Get quarter periods
-        var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(
-            PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken);
+        var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(
+            PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken)).OrderBy(p => p.StartDate).ToList();
 
         var branchYearIds = branchYearRows.Select(r => r.Id).ToHashSet();
 
@@ -1035,9 +1028,9 @@ public sealed partial class TargetSetupService(
                 }
             }
 
-            // SUM KPIs: all 4 quarters exist and add up to the year. Other KPIs have nothing to split.
+            // a split KPI: all 4 quarters exist and give the year. Other KPIs have nothing to split.
             bool isDone = !IsEmptyValue(kpiRow)
-                && (!IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
+                && (!kpiRow.KpiDefinition.AggregationType.IsSplit()
                     || QuartersMatch(kpiRow.KpiDefinition.AggregationType, kpiRow.TargetValue, quarterValues));
             quarterDoneByKpi[kpiRow.KpiDefinitionId] = isDone;
             if (isDone)
@@ -1113,7 +1106,7 @@ public sealed partial class TargetSetupService(
             var eligibleDepts = eligibleDeptsByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, new List<Guid>());
 
             // An average / ratio KPI no department works on stays one branch number: nothing to allocate (D4)
-            if (eligibleDepts.Count == 0 && !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType))
+            if (eligibleDepts.Count == 0 && !kpiRow.KpiDefinition.AggregationType.IsSplit())
             {
                 allocationDoneByKpi[kpiRow.KpiDefinitionId] = true;
                 allocationDone++;
@@ -1135,7 +1128,9 @@ public sealed partial class TargetSetupService(
             bool allocationComplete = true;
 
             // Check the departments that are assigned the KPI: no number (or 0 on a SUM KPI) means not assigned
-            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && kpiRow.TargetValue != 0)
+            // (0 is a real number on a lower-is-better KPI). A department given the KPI without a number is still open.
+            if (kpiDeptYearRows.Any(IsEmptyValue)
+                || (!kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && !IsUnassigned(kpiRow, kpiRow.KpiDefinition)))
             {
                 allocationComplete = false;
             }
@@ -1166,9 +1161,9 @@ public sealed partial class TargetSetupService(
                 }
             }
 
-            // Check that all dept-years sum to branch-year value (SUM only: an average / ratio KPI has one number per
-            // department with no total to match, D4)
-            var additiveKpi = IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType);
+            // Check that all dept-years sum to branch-year value (an average / ratio KPI has one number per department with
+            // no total to match, D4)
+            var additiveKpi = kpiRow.KpiDefinition.AggregationType.IsSplit();
             if (allocationComplete && additiveKpi)
             {
                 decimal allDeptSum = kpiDeptYearRows.Sum(r => r.TargetValue);
@@ -1180,9 +1175,8 @@ public sealed partial class TargetSetupService(
             {
                 foreach (var quarterPeriod in quarterPeriods)
                 {
-                    var branchQuarterValue = !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
-                        ? kpiRow.TargetValue
-                        : quartersByParentAndPeriod.TryGetValue((kpiRow.Id, quarterPeriod.Id), out var branchQuarter) && branchQuarter != null
+                    var branchQuarterValue =
+                        quartersByParentAndPeriod.TryGetValue((kpiRow.Id, quarterPeriod.Id), out var branchQuarter) && branchQuarter != null
                             ? branchQuarter.TargetValue
                             : 0m;
                     var deptQuarterTotal = kpiDeptYearRows.Sum(r =>
@@ -1267,6 +1261,21 @@ public sealed partial class TargetSetupService(
         );
     }
 
+    /// <summary>The change log entry of a published year number. They are saved together: one save each took most of the publish.</summary>
+    private static TargetChangeLog PublishedLog(TargetAssignment row, int tier, string unit, Guid? departmentId, int year) => new()
+    {
+        Action = TargetChangeLogAction.Publish,
+        Tier = tier,
+        KpiDefinitionId = row.KpiDefinitionId,
+        Unit = unit,
+        Period = "YEAR",
+        NewValue = row.TargetValue,
+        Basis = "MANUAL",
+        EmployeeId = row.EmployeeId,
+        DepartmentId = departmentId,
+        Year = year,
+    };
+
     public async Task<PublishResultDto> PublishAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken)
     {
         // 1. Load and validate branch-year
@@ -1311,6 +1320,8 @@ public sealed partial class TargetSetupService(
                 statusCode: 422);
         }
 
+        List<Guid> coveredDeptIds = [];
+
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
@@ -1344,6 +1355,7 @@ public sealed partial class TargetSetupService(
                     && branchYearIds.Contains(t.ParentAssignmentId.Value))
                 .ToListAsync(ct);
 
+            coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
             var deptYearIds = orgChildren.Select(r => r.Id).ToHashSet();
 
             // Get all PERIOD grandchildren (dept-quarter rows)
@@ -1445,53 +1457,43 @@ public sealed partial class TargetSetupService(
             // D10/D20: a PUBLISH change-log entry per KPI (tier 1) and per department-year row (tier 2), plus a
             // notification to each covered department's manager.
             var kpiUnitById = branchYearRowsTracked.ToDictionary(r => r.KpiDefinitionId, r => r.KpiDefinition.Unit);
-            foreach (var row in branchYearRowsTracked)
-            {
-                await changeLog.LogAsync(
-                    userId, TargetChangeLogAction.Publish, tier: 1, kpiId: row.KpiDefinitionId,
-                    unit: row.KpiDefinition.Unit, period: "YEAR", oldValue: null, newValue: row.TargetValue,
-                    basis: "MANUAL", departmentId: branchId, year: year, cancellationToken: ct);
-            }
-
-            foreach (var row in orgChildren)
-            {
-                await changeLog.LogAsync(
-                    userId, TargetChangeLogAction.Publish, tier: 2, kpiId: row.KpiDefinitionId,
-                    unit: kpiUnitById.GetValueOrDefault(row.KpiDefinitionId, "?"), period: "YEAR",
-                    oldValue: null, newValue: row.TargetValue, basis: "MANUAL",
-                    departmentId: row.DepartmentId, year: year, cancellationToken: ct);
-            }
-
-            var coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
-            var deptNotifyDrafts = new List<NotificationDraft>();
-            foreach (var deptId in coveredDeptIds)
-            {
-                try
-                {
-                    var detail = await departmentService.GetDepartmentAsync(userId, deptId, ct);
-                    if (detail.Manager is not null)
-                    {
-                        deptNotifyDrafts.Add(new NotificationDraft(
-                            detail.Manager.Id,
-                            NotificationType.TargetRevised,
-                            "Chỉ tiêu phòng ban đã được phát hành",
-                            $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
-                            NotificationSeverity.Important,
-                            NotificationRelatedType.Target,
-                            null));
-                    }
-                }
-                catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
-                {
-                    // Department resolution is best-effort for this notification; never block the publish on it.
-                }
-            }
-
-            if (deptNotifyDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(deptNotifyDrafts, ct);
-            }
+            await changeLog.LogAllAsync(
+                userId,
+                branchYearRowsTracked.Select(r => (Tier: 1, Row: r)).Concat(orgChildren.Select(r => (Tier: 2, Row: r)))
+                    .Select(x => PublishedLog(x.Row, x.Tier, kpiUnitById.GetValueOrDefault(x.Row.KpiDefinitionId, "?"), x.Row.DepartmentId, year))
+                    .ToList(),
+                ct);
         }, cancellationToken);
+
+        // told after the commit, so a screen that reloads on the notification reads the published numbers
+        var deptNotifyDrafts = new List<NotificationDraft>();
+        foreach (var deptId in coveredDeptIds)
+        {
+            try
+            {
+                var detail = await departmentService.GetDepartmentAsync(userId, deptId, cancellationToken);
+                if (detail.Manager is not null)
+                {
+                    deptNotifyDrafts.Add(new NotificationDraft(
+                        detail.Manager.Id,
+                        NotificationType.TargetRevised,
+                        "Chỉ tiêu phòng ban đã được phát hành",
+                        $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
+                        NotificationSeverity.Important,
+                        NotificationRelatedType.Target,
+                        deptId));
+                }
+            }
+            catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+            {
+                // Department resolution is best-effort for this notification; never block the publish on it.
+            }
+        }
+
+        if (deptNotifyDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(deptNotifyDrafts, cancellationToken);
+        }
 
         // 6. Load updated counts and return result
         var now2 = DateTimeOffset.UtcNow;
@@ -1627,8 +1629,8 @@ public sealed partial class TargetSetupService(
     /// Positions without KPI links fall back to work-type links.
     /// </summary>
     private Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
-        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken) =>
-        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, asOf, cancellationToken);
+        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, EvaluationPeriod year, CancellationToken cancellationToken) =>
+        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, year, clock.GetBusinessToday(), cancellationToken);
 
     public async Task<EmployeeAllocationDto> GetEmployeeAllocationAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {
@@ -1675,7 +1677,7 @@ public sealed partial class TargetSetupService(
         var deptQ2 = quartersByNumber.TryGetValue(2, out var q2Period) && deptQuarterByPeriod.TryGetValue(q2Period.Id, out var q2Val) ? q2Val : 0m;
         var deptQ3 = quartersByNumber.TryGetValue(3, out var q3Period) && deptQuarterByPeriod.TryGetValue(q3Period.Id, out var q3Val) ? q3Val : 0m;
         var deptQ4 = quartersByNumber.TryGetValue(4, out var q4Period) && deptQuarterByPeriod.TryGetValue(q4Period.Id, out var q4Val) ? q4Val : 0m;
-        if (!IsPeriodAdditive(aggregation))
+        if (!aggregation.IsSplit())
         {
             deptQ1 = deptQ2 = deptQ3 = deptQ4 = deptYearRow.TargetValue;
         }
@@ -1683,7 +1685,7 @@ public sealed partial class TargetSetupService(
         var department = await uow.Departments.Query(false).AsNoTracking().FirstAsync(d => d.Id == departmentId, cancellationToken);
 
         // Eligible employees (hold a responsible position for this KPI) and locked (ineligible) employees.
-        var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
+        var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod, cancellationToken);
         var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
 
         var lockedEmployees = ineligibleEmployees
@@ -1691,15 +1693,8 @@ public sealed partial class TargetSetupService(
             .ToList();
 
         // Existing employee-year rows for this KPI under this department-year row.
-        var employeeYearRows = await uow.TargetAssignments.Query(false)
-            .AsNoTracking()
-            .Where(t => t.ParentAssignmentId == deptYearRow.Id
-                && t.SplitDimension == TargetSplitDimension.Org
-                && t.EmployeeId != null
-                && t.KpiDefinitionId == kpiId
-                && t.Status != TargetAssignmentStatus.Superseded
-                && eligibleEmployeeIds.Contains(t.EmployeeId!.Value))
-            .ToListAsync(cancellationToken);
+        var employeeYearRows = (await LoadEmployeeYearsAsync(deptYearRow.Id, cancellationToken)).Employees
+            .Where(t => eligibleEmployeeIds.Contains(t.EmployeeId!.Value)).ToList();
 
         var employeeYearByEmployeeId = employeeYearRows.ToDictionary(r => r.EmployeeId!.Value, r => r);
 
@@ -1878,6 +1873,25 @@ public sealed partial class TargetSetupService(
             LockedEmployees: lockedEmployees);
     }
 
+    /// <summary>The employee-year rows under a department-year, directly or through its teams, and the rows of those teams.</summary>
+    private async Task<(List<TargetAssignment> Employees, List<TargetAssignment> Teams)> LoadEmployeeYearsAsync(Guid deptYearId, CancellationToken ct)
+    {
+        var employees = new List<TargetAssignment>();
+        var teams = new List<TargetAssignment>();
+        for (var parents = new List<Guid> { deptYearId }; parents.Count > 0;)
+        {
+            var level = await uow.TargetAssignments.Query(false)
+                .Where(t => t.ParentAssignmentId != null && parents.Contains(t.ParentAssignmentId.Value)
+                    && t.SplitDimension == TargetSplitDimension.Org && t.Status != TargetAssignmentStatus.Superseded)
+                .ToListAsync(ct);
+            employees.AddRange(level.Where(t => t.EmployeeId != null));
+            teams.AddRange(level.Where(t => t.EmployeeId == null));
+            parents = level.Where(t => t.EmployeeId == null).Select(t => t.Id).ToList();
+        }
+
+        return (employees, teams);
+    }
+
     public async Task<PublishEmployeesResultDto> PublishEmployeesAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {
         var (deptYear, departmentId, year, yearPeriodId, yearPeriod) = await LoadAndValidateDeptYearAsync(deptYearId, userId, cancellationToken);
@@ -1906,15 +1920,10 @@ public sealed partial class TargetSetupService(
 
         foreach (var row in deptYearRows)
         {
-            var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, row.KpiDefinitionId, yearPeriod.StartDate, cancellationToken);
+            var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, row.KpiDefinitionId, yearPeriod, cancellationToken);
             var eligibleIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
 
-            var employeeYearRows = await uow.TargetAssignments.Query(false)
-                .Where(t => t.ParentAssignmentId == row.Id
-                    && t.SplitDimension == TargetSplitDimension.Org
-                    && t.EmployeeId != null
-                    && t.KpiDefinitionId == row.KpiDefinitionId)
-                .ToListAsync(cancellationToken);
+            var (employeeYearRows, _) = await LoadEmployeeYearsAsync(row.Id, cancellationToken);
 
             if (eligibleIds.Count == 0)
             {
@@ -1924,8 +1933,10 @@ public sealed partial class TargetSetupService(
 
             // An employee without a number (or with 0 on an additive KPI) is not assigned this KPI: no target row is
             // published for them. Only the assigned employees must add up to the department number.
-            var additive = row.KpiDefinition.AggregationType == KpiAggregationType.Sum;
-            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)).ToList();
+            var additive = row.KpiDefinition.AggregationType.IsSplit();
+            // A draft left by someone who is no longer responsible (gone before the year was sent) is dropped the same way.
+            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)
+                || (r.Status == TargetAssignmentStatus.Draft && !eligibleIds.Contains(r.EmployeeId!.Value))).ToList();
             employeeYearRows = employeeYearRows.Except(zeroRows).ToList();
             var sum = employeeYearRows.Sum(r => r.TargetValue);
 
@@ -1934,6 +1945,13 @@ public sealed partial class TargetSetupService(
                 blockers.Add(additive && sum > row.TargetValue
                     ? $"{row.KpiDefinition.Name}: tổng chỉ tiêu chính vượt số phòng ({sum}/{row.TargetValue}); phần giao vượt hãy chuyển sang chỉ tiêu phụ."
                     : $"{row.KpiDefinition.Name}: chưa giao đủ chỉ tiêu nhân viên (tổng {sum}/{row.TargetValue}).");
+                continue;
+            }
+
+            if (!additive && employeeYearRows.Any(r => r.Status == TargetAssignmentStatus.Draft
+                && TargetValueRules.IsEasier(row.KpiDefinition.Direction, r.TargetValue, row.TargetValue)))
+            {
+                blockers.Add($"{row.KpiDefinition.Name}: có nhân viên được giao dễ hơn chỉ tiêu phòng ({row.TargetValue:0.####}). Gửi theo mức của phòng, sau đó xin Giám đốc chi nhánh duyệt ở Điều chỉnh chỉ tiêu.");
                 continue;
             }
 
@@ -1949,9 +1967,10 @@ public sealed partial class TargetSetupService(
                 .GroupBy(r => r.ParentAssignmentId!.Value)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
-            var anyMismatch = employeeYearRows.Any(empYear =>
+            // what was sent already may differ by quarter (a level changed later, a balance)
+            var anyMismatch = employeeYearRows.Where(r => r.Status == TargetAssignmentStatus.Draft).Any(empYear =>
             {
-                var quarters = quarterByEmployeeYear.TryGetValue(empYear.Id, out var q) ? q.Select(x => x.TargetValue).ToList() : [];
+                var quarters = quarterByEmployeeYear.TryGetValue(empYear.Id, out var q) ? q.OrderBy(x => x.EffectiveFrom).Select(x => x.TargetValue).ToList() : [];
                 return quarters.Count != 4 || !QuartersMatch(aggregation, empYear.TargetValue, quarters);
             });
 
@@ -1990,9 +2009,10 @@ public sealed partial class TargetSetupService(
         foreach (var secondary in secondaryYears)
         {
             var quarters = secondaryQuarters.Where(q => q.ParentAssignmentId == secondary.Id).ToList();
-            if (quarters.Count > 0 && quarters.Sum(q => q.TargetValue) != secondary.TargetValue)
+            if (quarters.Count > 0
+                && secondary.KpiDefinition.AggregationType.Total(quarters.OrderBy(q => q.EffectiveFrom).Select(q => q.TargetValue)) != secondary.TargetValue)
             {
-                blockers.Add($"{secondary.KpiDefinition.Code}: các quý của chỉ tiêu phụ chưa cộng đúng số năm.");
+                blockers.Add($"{secondary.KpiDefinition.Code}: các quý của chỉ tiêu phụ chưa khớp số năm.");
             }
         }
 
@@ -2069,31 +2089,29 @@ public sealed partial class TargetSetupService(
 
             await uow.SaveChangesAsync(ct);
 
-            foreach (var row in allEmployeeYearRows)
-            {
-                await changeLog.LogAsync(
-                    userId, TargetChangeLogAction.Publish, tier: 3, kpiId: row.KpiDefinitionId,
-                    unit: row.KpiDefinition.Unit, period: "YEAR", oldValue: null, newValue: row.TargetValue,
-                    basis: "MANUAL", employeeId: row.EmployeeId, departmentId: departmentId, year: year,
-                    cancellationToken: ct);
-            }
-
-            // D20: persist a notification for every employee newly covered by this publish.
-            var publishDrafts = coveredEmployeeIds
-                .Select(employeeId => new NotificationDraft(
-                    employeeId,
-                    NotificationType.TargetRevised,
-                    "Chỉ tiêu năm đã được phát hành",
-                    $"Chỉ tiêu KPI năm {year} của bạn đã được phát hành. Vui lòng xác nhận.",
-                    NotificationSeverity.Important,
-                    NotificationRelatedType.Target,
-                    null))
-                .ToList();
-            if (publishDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(publishDrafts, ct);
-            }
+            await changeLog.LogAllAsync(
+                userId, allEmployeeYearRows.Select(r => PublishedLog(r, 3, r.KpiDefinition.Unit, departmentId, year)).ToList(), ct);
         }, cancellationToken);
+
+        // D20: persist a notification for every employee newly covered by this publish.
+        var publishDrafts = allEmployeeYearRows.Select(r => r.EmployeeId!.Value).Distinct()
+            .Select(employeeId => new NotificationDraft(
+                employeeId,
+                NotificationType.TargetRevised,
+                "Chỉ tiêu năm đã được phát hành",
+                $"Chỉ tiêu KPI năm {year} của bạn đã được phát hành. Vui lòng xác nhận.",
+                NotificationSeverity.Important,
+                NotificationRelatedType.Target,
+                null))
+            .ToList();
+        if (publishDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(publishDrafts, cancellationToken);
+        }
+
+        await NotifyBranchAsync(
+            departmentId, NotificationSeverity.Important, "đã giao chỉ tiêu cho nhân viên",
+            $"Chỉ tiêu năm {year} của phòng đã được chia đủ và gửi cho nhân viên xác nhận.", cancellationToken);
 
         return new PublishEmployeesResultDto(
             PublishedAt: DateTimeOffset.UtcNow,
@@ -2101,6 +2119,32 @@ public sealed partial class TargetSetupService(
             Year: year,
             EmployeeYearCount: allEmployeeYearRows.Count,
             EmployeeQuarterCount: allEmployeeQuarterRows.Count);
+    }
+
+    /// <summary>Tells the branch managers what a department did with its employees' targets ("&lt;department&gt; &lt;what&gt;").</summary>
+    private async Task NotifyBranchAsync(
+        Guid departmentId, NotificationSeverity severity, string what, string body, CancellationToken cancellationToken)
+    {
+        var department = await uow.Departments.Query(false).AsNoTracking()
+            .Where(d => d.Id == departmentId)
+            .Select(d => new { d.Name, d.ParentDepartmentId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (department?.ParentDepartmentId is not { } branchId)
+        {
+            return;
+        }
+
+        var managers = await NotificationRecipients.ManagersOfBranchAsync(uow.Employees.Query(false), branchId, cancellationToken);
+        await notifier.TryPublishAsync(
+            managers.Select(id => new NotificationDraft(
+                id,
+                NotificationType.TargetRevised,
+                $"{department.Name} {what}",
+                body,
+                severity,
+                NotificationRelatedType.Target,
+                branchId)).ToList(),
+            cancellationToken);
     }
 
     // =========================================================================
@@ -2136,7 +2180,7 @@ public sealed partial class TargetSetupService(
         var kpiId = deptYear.KpiDefinitionId;
         var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken);
 
-        var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
+        var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod, cancellationToken);
         var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
         var employeeNameById = eligibleEmployees.ToDictionary(e => e.Id, e => e.FullName);
 
@@ -2144,12 +2188,15 @@ public sealed partial class TargetSetupService(
         // adjustment that reopened this department's tier 3 as mismatched (D13) — both count as "already
         // published for this KPI" for the purposes of this endpoint; only a never-published KPI (no row at all,
         // or only SUPERSEDED history) is rejected below.
-        var existingEmployeeYearRows = await uow.TargetAssignments.Query(false)
-            .Where(t => t.ParentAssignmentId == deptYear.Id && t.SplitDimension == TargetSplitDimension.Org
-                && t.EmployeeId != null && t.KpiDefinitionId == kpiId && t.Status != TargetAssignmentStatus.Superseded)
-            .ToListAsync(cancellationToken);
+        var (existingEmployeeYearRows, teams) = await LoadEmployeeYearsAsync(deptYear.Id, cancellationToken);
 
-        if (existingEmployeeYearRows.Count == 0)
+        // a KPI nobody had when the year was sent is given for the first time here; before that, it goes with the draft
+        var firstTime = existingEmployeeYearRows.Count == 0;
+        if (firstTime && !await uow.TargetAssignments.Query(false).AnyAsync(
+            t => t.EmployeeId != null && t.EvaluationPeriodId == yearPeriodId && t.SplitDimension == TargetSplitDimension.Org
+                && t.Status == TargetAssignmentStatus.Active
+                && (t.ParentAssignment!.DepartmentId == departmentId || t.ParentAssignment.Department!.ParentDepartmentId == departmentId),
+            cancellationToken))
         {
             throw new ConflictException(
                 "Chỉ tiêu nhân viên cho KPI này chưa được phát hành; chưa cần điều chỉnh giữa kỳ, hãy dùng lưu thông thường.",
@@ -2164,7 +2211,7 @@ public sealed partial class TargetSetupService(
             throw new ValidationException("Duplicate EmployeeId in request.");
         }
 
-        if (!requestEmployeeIds.ToHashSet().SetEquals(employeeYearByEmployeeId.Keys))
+        if (!firstTime && !requestEmployeeIds.ToHashSet().SetEquals(employeeYearByEmployeeId.Keys))
         {
             throw new ValidationException(
                 "Yêu cầu điều chỉnh phải gồm đầy đủ các nhân viên đang được giao chỉ tiêu cho KPI này (không thêm/bớt).");
@@ -2177,13 +2224,7 @@ public sealed partial class TargetSetupService(
                 throw new ValidationException("All allocation values must be >= 0.");
             }
 
-            if (!eligibleEmployeeIds.Contains(empReq.EmployeeId))
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.TargetEmployeeNotEligible,
-                    $"Employee {empReq.EmployeeId} does not hold a responsible position for this KPI.",
-                    422);
-            }
+            TargetValueRules.EnsureValid(deptYear.KpiDefinition, empReq.Year);
         }
 
         decimal requestedYearTotal = 0m;
@@ -2196,11 +2237,13 @@ public sealed partial class TargetSetupService(
                 var empName = employeeNameById.GetValueOrDefault(empReq.EmployeeId, empReq.EmployeeId.ToString());
                 quarterMismatches.Add(IsPeriodAdditive(aggregation)
                     ? $"Nhân viên {empName}: tổng 4 quý = {empReq.Q1 + empReq.Q2 + empReq.Q3 + empReq.Q4}, chỉ tiêu năm = {empReq.Year}."
+                    : aggregation.IsSplit()
+                    ? $"Nhân viên {empName}: quý 4 = {empReq.Q4}, chỉ tiêu năm = {empReq.Year}."
                     : $"Nhân viên {empName}: mỗi quý phải bằng chỉ tiêu năm = {empReq.Year}.");
             }
         }
 
-        if (requestedYearTotal != deptYear.TargetValue)
+        if (aggregation.IsSplit() && requestedYearTotal != deptYear.TargetValue)
         {
             throw new BusinessRuleException(
                 ErrorCodes.TargetEmployeeAllocationSumMismatch, null, 422,
@@ -2210,6 +2253,15 @@ public sealed partial class TargetSetupService(
         if (quarterMismatches.Count > 0)
         {
             throw new BusinessRuleException(ErrorCodes.TargetEmployeeQuarterSumMismatch, null, 422, quarterMismatches);
+        }
+
+        // each person against the department: an easier level than now needs the branch manager
+        if (!aggregation.IsSplit() && request.Employees.Any(e =>
+            TargetValueRules.IsEasier(deptYear.KpiDefinition.Direction, e.Year, deptYear.TargetValue)
+            && (firstTime || TargetValueRules.IsEasier(deptYear.KpiDefinition.Direction, e.Year, employeeYearByEmployeeId[e.EmployeeId].TargetValue))))
+        {
+            throw new ConflictException(
+                $"{deptYear.KpiDefinition.Name}: dễ hơn chỉ tiêu phòng phải được Giám đốc chi nhánh duyệt, hãy gửi ở Điều chỉnh chỉ tiêu.", ErrorCodes.TargetInvalidState);
         }
 
         var today = clock.GetBusinessToday();
@@ -2222,82 +2274,153 @@ public sealed partial class TargetSetupService(
         var employeeQuarterByEmployeeAndPeriod = existingEmployeeQuarterRows
             .GroupBy(r => (r.ParentAssignmentId!.Value, r.EvaluationPeriodId))
             .ToDictionary(g => g.Key, g => g.First());
-
-        foreach (var empReq in request.Employees)
+        var levelMonths = new List<TargetAssignment>();
+        if (!IsPeriodAdditive(aggregation))
         {
-            var empYearRow = employeeYearByEmployeeId[empReq.EmployeeId];
-            var quarterValues = new[] { empReq.Q1, empReq.Q2, empReq.Q3, empReq.Q4 };
+            // a level may hang from the row of the same period above it (PlanTree.LevelRowsAsync), down to the employee
+            var units = teams.Select(t => t.DepartmentId!.Value).Append(departmentId).Distinct().ToList();
+            var levels = await uow.TargetAssignments.Query(false)
+                .Include(t => t.EvaluationPeriod)
+                .Where(t => t.KpiDefinitionId == kpiId && t.EmployeeId != null && requestEmployeeIds.Contains(t.EmployeeId.Value)
+                    && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active
+                    && (t.EvaluationPeriod.PeriodType == PeriodType.Quarter || t.EvaluationPeriod.PeriodType == PeriodType.Month)
+                    && t.EvaluationPeriod.StartDate >= yearPeriod.StartDate && t.EvaluationPeriod.EndDate <= yearPeriod.EndDate
+                    && t.ParentAssignment!.DepartmentId != null && units.Contains(t.ParentAssignment.DepartmentId.Value))
+                .ToListAsync(cancellationToken);
+            foreach (var level in levels.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Quarter))
+            {
+                employeeQuarterByEmployeeAndPeriod.TryAdd((employeeYearByEmployeeId[level.EmployeeId!.Value].Id, level.EvaluationPeriodId), level);
+            }
+
+            levelMonths = levels.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month).OrderBy(t => t.EvaluationPeriod.StartDate).ToList();
+        }
+
+        TargetAssignment? StoredQuarter(Guid employeeId, int i) =>
+            firstTime ? null : employeeQuarterByEmployeeAndPeriod.GetValueOrDefault((employeeYearByEmployeeId[employeeId].Id, quarterPeriods[i].Id));
+
+        var changedRequests = request.Employees
+            .Where(e => firstTime || employeeYearByEmployeeId[e.EmployeeId].TargetValue != e.Year
+                || QuarterValues(e).Where((v, i) => (StoredQuarter(e.EmployeeId, i)?.TargetValue ?? 0m) != v).Any())
+            .ToList();
+
+        // someone who left or changed departments keeps their numbers; only the others can get new ones
+        if (changedRequests.Find(e => !eligibleEmployeeIds.Contains(e.EmployeeId)) is { } gone)
+        {
+            var code = await uow.Employees.Query(false).AsNoTracking()
+                .Where(e => e.Id == gone.EmployeeId).Select(e => e.EmployeeCode).FirstOrDefaultAsync(cancellationToken);
+            throw new BusinessRuleException(
+                ErrorCodes.TargetEmployeeNotEligible,
+                $"Nhân viên {code} không còn phụ trách KPI này: giữ nguyên số của họ, phần còn lại chuyển ở Chuyển chỉ tiêu.",
+                422);
+        }
+
+        foreach (var empReq in changedRequests)
+        {
+            var quarterValues = QuarterValues(empReq);
             for (var i = 0; i < 4; i++)
             {
                 var quarter = quarterPeriods[i];
-                var isLocked = quarter.Status != PeriodStatus.Open || quarter.EndDate < today;
-                if (isLocked)
+                var isLocked = quarter.Status != PeriodStatus.Open || (quarter.EndDate < today && !firstTime);
+                if (isLocked && (StoredQuarter(empReq.EmployeeId, i)?.TargetValue ?? 0m) != quarterValues[i])
                 {
-                    var stored = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var ex) ? ex.TargetValue : 0m;
-                    if (stored != quarterValues[i])
-                    {
-                        throw new ConflictException($"Quý {i + 1} đã khóa, không thể điều chỉnh.", ErrorCodes.PeriodLocked);
-                    }
+                    throw new ConflictException($"Quý {i + 1} đã khóa, không thể điều chỉnh.", ErrorCodes.PeriodLocked);
+                }
+            }
+        }
+
+        // numbers only moving between employees in the running quarter need the branch manager
+        var running = quarterPeriods.ToList().FindIndex(q => q.StartDate <= today && q.EndDate >= today);
+        if (running >= 0 && aggregation.IsSplit())
+        {
+            var moved = request.Employees.Select(e => QuarterValues(e)[running] - (StoredQuarter(e.EmployeeId, running)?.TargetValue ?? 0m)).ToList();
+            if (moved.Any(v => v != 0) && moved.Sum() == 0)
+            {
+                throw new ConflictException(
+                    $"{deptYear.KpiDefinition.Name}: đổi giữa nhân viên trong quý {running + 1} đang chạy làm ở Điều chỉnh chỉ tiêu.",
+                    ErrorCodes.TargetInvalidState);
+            }
+        }
+
+        var monthsByQuarter = await LoadMonthsAsync(existingEmployeeQuarterRows.Select(r => r.Id).ToList(), cancellationToken);
+        List<TargetAssignment> MonthsOf(TargetAssignment quarter) => monthsByQuarter[quarter.Id].ToList() is { Count: > 0 } own
+            ? own
+            : levelMonths.Where(m => m.EmployeeId == quarter.EmployeeId && m.EvaluationPeriod.ParentPeriodId == quarter.EvaluationPeriodId).ToList();
+        var teamPeriods = await LoadTeamPeriodsAsync(aggregation.IsSplit() ? teams : [], cancellationToken);
+        var newMonths = new Dictionary<Guid, decimal[]>();
+        foreach (var empReq in changedRequests)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                if (StoredQuarter(empReq.EmployeeId, i) is { } stored && MonthsOf(stored) is { Count: > 0 } months)
+                {
+                    newMonths[stored.Id] = MonthsAfter(deptYear.KpiDefinition, i + 1, months, QuarterValues(empReq)[i] - stored.TargetValue, today);
                 }
             }
         }
 
         var changedByEmployee = await ResolveChangedByEmployeeAsync(userId, cancellationToken);
-        var reconfirmEmployeeIds = new List<Guid>();
+        var reconfirmEmployeeIds = changedRequests.Select(e => e.EmployeeId).ToList();
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTimeOffset.UtcNow;
-            foreach (var empReq in request.Employees)
+
+            // the next version of a row (or its first one) under a new parent; the old one is superseded
+            async Task<TargetAssignment> ReplaceAsync(TargetAssignment? old, Guid employeeId, Guid parentId, Guid periodId, TargetSplitDimension split, decimal value)
             {
-                var empYearRow = employeeYearByEmployeeId[empReq.EmployeeId];
-                var quarterValues = new[] { empReq.Q1, empReq.Q2, empReq.Q3, empReq.Q4 };
-                var oldYear = empYearRow.TargetValue;
-
-                var quarterChanged = false;
-                for (var i = 0; i < 4; i++)
+                if (old is not null)
                 {
-                    var quarter = quarterPeriods[i];
-                    var stored = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var ex) ? ex.TargetValue : 0m;
-                    if (stored != quarterValues[i])
-                    {
-                        quarterChanged = true;
-                        break;
-                    }
+                    old.Status = TargetAssignmentStatus.Superseded;
+                    old.EffectiveTo = today < old.EffectiveFrom ? old.EffectiveFrom : today;
+                    old.UpdatedAt = now;
                 }
 
-                if (oldYear == empReq.Year && !quarterChanged)
-                {
-                    continue;
-                }
-
-                reconfirmEmployeeIds.Add(empReq.EmployeeId);
-
-                empYearRow.Status = TargetAssignmentStatus.Superseded;
-                empYearRow.EffectiveTo = today < empYearRow.EffectiveFrom ? empYearRow.EffectiveFrom : today;
-                empYearRow.UpdatedAt = now;
-
-                var newEmpYearRow = new TargetAssignment
+                var row = new TargetAssignment
                 {
                     Id = Guid.NewGuid(),
-                    ParentAssignmentId = deptYear.Id,
-                    EmployeeId = empReq.EmployeeId,
+                    ParentAssignmentId = parentId,
+                    EmployeeId = employeeId,
                     KpiDefinitionId = kpiId,
-                    EvaluationPeriodId = yearPeriodId,
-                    TargetValue = empReq.Year,
-                    SplitDimension = TargetSplitDimension.Org,
+                    EvaluationPeriodId = periodId,
+                    TargetValue = value,
+                    SplitDimension = split,
                     Status = TargetAssignmentStatus.Active,
-                    Version = empYearRow.Version + 1,
+                    Version = (old?.Version ?? 0) + 1,
                     AssignedAt = now,
                     ApprovedAt = now,
                     ChangeReason = request.ChangeReason,
                     CreatedAt = now,
                     UpdatedAt = now,
-                    EffectiveFrom = today < empYearRow.EffectiveFrom ? empYearRow.EffectiveFrom : today,
-                    PreviousVersionId = empYearRow.Id,
+                    EffectiveFrom = old is not null && today < old.EffectiveFrom ? old.EffectiveFrom : today,
+                    PreviousVersionId = old?.Id,
                     ChangedByEmployeeId = changedByEmployee?.Id
                 };
-                await uow.TargetAssignments.AddAsync(newEmpYearRow, ct);
+                await uow.TargetAssignments.AddAsync(row, ct);
+                return row;
+            }
+
+            // the teams between an employee and the department take the same difference, so their children still add up to them
+            void AddToTeams(TargetAssignment? empYear, Guid periodId, decimal delta)
+            {
+                for (var team = teams.Find(t => t.Id == empYear?.ParentAssignmentId); team is not null; team = teams.Find(t => t.Id == team.ParentAssignmentId))
+                {
+                    if (delta != 0 && teamPeriods.TryGetValue((team.Id, periodId), out var row))
+                    {
+                        row.TargetValue += delta;
+                        row.ChangeReason = request.ChangeReason;
+                        row.UpdatedAt = now;
+                    }
+                }
+            }
+
+            foreach (var empReq in changedRequests)
+            {
+                var empYearRow = employeeYearByEmployeeId.GetValueOrDefault(empReq.EmployeeId);
+                var quarterValues = QuarterValues(empReq);
+                var oldYear = empYearRow?.TargetValue;
+                var newEmpYearRow = await ReplaceAsync(
+                    empYearRow, empReq.EmployeeId, empYearRow?.ParentAssignmentId ?? deptYear.Id, yearPeriodId, TargetSplitDimension.Org, empReq.Year);
+                AddToTeams(empYearRow, yearPeriodId, empReq.Year - (oldYear ?? 0m));
 
                 if (oldYear != empReq.Year)
                 {
@@ -2310,38 +2433,19 @@ public sealed partial class TargetSetupService(
 
                 for (var i = 0; i < 4; i++)
                 {
-                    var quarter = quarterPeriods[i];
-                    var existingQuarter = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var exq) ? exq : null;
+                    var existingQuarter = StoredQuarter(empReq.EmployeeId, i);
                     var oldQuarterValue = existingQuarter?.TargetValue ?? 0m;
-
-                    if (existingQuarter is not null)
+                    var newQuarter = await ReplaceAsync(
+                        existingQuarter, empReq.EmployeeId, newEmpYearRow.Id, quarterPeriods[i].Id, TargetSplitDimension.Period, quarterValues[i]);
+                    AddToTeams(empYearRow, quarterPeriods[i].Id, quarterValues[i] - oldQuarterValue);
+                    if (existingQuarter is not null && newMonths.TryGetValue(existingQuarter.Id, out var monthValues))
                     {
-                        existingQuarter.Status = TargetAssignmentStatus.Superseded;
-                        existingQuarter.EffectiveTo = today < existingQuarter.EffectiveFrom ? existingQuarter.EffectiveFrom : today;
-                        existingQuarter.UpdatedAt = now;
+                        foreach (var (month, value) in MonthsOf(existingQuarter).Zip(monthValues))
+                        {
+                            AddToTeams(empYearRow, month.EvaluationPeriodId, value - month.TargetValue);
+                            await ReplaceAsync(month, empReq.EmployeeId, newQuarter.Id, month.EvaluationPeriodId, TargetSplitDimension.Period, value);
+                        }
                     }
-
-                    var newQuarter = new TargetAssignment
-                    {
-                        Id = Guid.NewGuid(),
-                        ParentAssignmentId = newEmpYearRow.Id,
-                        EmployeeId = empReq.EmployeeId,
-                        KpiDefinitionId = kpiId,
-                        EvaluationPeriodId = quarter.Id,
-                        TargetValue = quarterValues[i],
-                        SplitDimension = TargetSplitDimension.Period,
-                        Status = TargetAssignmentStatus.Active,
-                        Version = (existingQuarter?.Version ?? 0) + 1,
-                        AssignedAt = now,
-                        ApprovedAt = now,
-                        ChangeReason = request.ChangeReason,
-                        CreatedAt = now,
-                        UpdatedAt = now,
-                        EffectiveFrom = existingQuarter is not null && today < existingQuarter.EffectiveFrom ? existingQuarter.EffectiveFrom : today,
-                        PreviousVersionId = existingQuarter?.Id,
-                        ChangedByEmployeeId = changedByEmployee?.Id
-                    };
-                    await uow.TargetAssignments.AddAsync(newQuarter, ct);
 
                     if (oldQuarterValue != quarterValues[i])
                     {
@@ -2379,7 +2483,7 @@ public sealed partial class TargetSetupService(
                             Id = Guid.NewGuid(),
                             EmployeeId = employeeId,
                             Year = year,
-                            Status = EmployeeTargetAckStatus.Reconfirm,
+                            Status = firstTime ? EmployeeTargetAckStatus.Pending : EmployeeTargetAckStatus.Reconfirm,
                             CreatedAt = now,
                             UpdatedAt = now
                         }, ct);
@@ -2393,7 +2497,7 @@ public sealed partial class TargetSetupService(
         // D12/D13: tell each reconfirm-flipped employee their targets changed.
         if (reconfirmEmployeeIds.Count > 0)
         {
-            var drafts = reconfirmEmployeeIds.Distinct()
+            var drafts = reconfirmEmployeeIds
                 .Select(employeeId => new NotificationDraft(
                     employeeId,
                     NotificationType.TargetRevised,
@@ -2404,9 +2508,97 @@ public sealed partial class TargetSetupService(
                     null))
                 .ToList();
             await notifier.TryPublishAsync(drafts, cancellationToken);
+            await NotifyBranchAsync(
+                departmentId, NotificationSeverity.Normal, "đã điều chỉnh chỉ tiêu nhân viên",
+                $"KPI {deptYear.KpiDefinition.Name} năm {year}: {reconfirmEmployeeIds.Count} nhân viên có số mới ({request.ChangeReason.Trim()}). Chỉ tiêu phòng giữ nguyên.",
+                cancellationToken);
         }
 
         return await GetEmployeeAllocationAsync(deptYearId, userId, cancellationToken);
+    }
+
+    private static decimal[] QuarterValues(SaveEmployeeAllocationEmployeeRequest e) => [e.Q1, e.Q2, e.Q3, e.Q4];
+
+    /// <summary>The month rows in effect of the quarters, in month order.</summary>
+    /// <summary>The year, quarter and month rows of the given team-years, by team-year and period.</summary>
+    private async Task<Dictionary<(Guid TeamYear, Guid Period), TargetAssignment>> LoadTeamPeriodsAsync(List<TargetAssignment> teams, CancellationToken ct)
+    {
+        var rows = teams.ToDictionary(t => (t.Id, t.EvaluationPeriodId));
+        var teamIds = teams.Select(t => t.Id).ToList();
+        var quarters = await uow.TargetAssignments.Query(false)
+            .Where(t => t.ParentAssignmentId != null && teamIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Period && t.Status != TargetAssignmentStatus.Superseded)
+            .ToListAsync(ct);
+        var months = await LoadMonthsAsync(quarters.Select(q => q.Id).ToList(), ct);
+        // a balance may be stored as one tree per quarter and month (PlanTree.LevelRowsAsync)
+        var kpiIds = teams.Select(t => t.KpiDefinitionId).Distinct().ToList();
+        var units = teams.Select(t => t.DepartmentId).ToList();
+        var yearPeriodIds = teams.Select(t => t.EvaluationPeriodId).Distinct().ToList();
+        var levels = teams.Count == 0 ? [] : await uow.TargetAssignments.Query(false)
+            .Where(t => t.EmployeeId == null && units.Contains(t.DepartmentId) && kpiIds.Contains(t.KpiDefinitionId)
+                && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active
+                && !yearPeriodIds.Contains(t.EvaluationPeriodId)
+                && uow.EvaluationPeriods.Query(false).Any(y => yearPeriodIds.Contains(y.Id)
+                    && y.StartDate <= t.EvaluationPeriod.StartDate && y.EndDate >= t.EvaluationPeriod.EndDate))
+            .ToListAsync(ct);
+        foreach (var level in levels)
+        {
+            rows[(teams.First(t => t.DepartmentId == level.DepartmentId).Id, level.EvaluationPeriodId)] = level;
+        }
+
+        foreach (var quarter in quarters)
+        {
+            rows[(quarter.ParentAssignmentId!.Value, quarter.EvaluationPeriodId)] = quarter;
+            foreach (var month in months[quarter.Id])
+            {
+                rows[(quarter.ParentAssignmentId.Value, month.EvaluationPeriodId)] = month;
+            }
+        }
+
+        return rows;
+    }
+
+    private async Task<ILookup<Guid, TargetAssignment>> LoadMonthsAsync(List<Guid> quarterIds, CancellationToken cancellationToken) =>
+        (await uow.TargetAssignments.Query(false)
+            .Include(t => t.EvaluationPeriod)
+            .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Period && t.Status != TargetAssignmentStatus.Superseded)
+            .OrderBy(t => t.EvaluationPeriod.StartDate)
+            .ToListAsync(cancellationToken))
+        .ToLookup(t => t.ParentAssignmentId!.Value);
+
+    /// <summary>
+    /// The months of a quarter that changed by <paramref name="delta"/>: ended or locked ones stay, the open ones share the
+    /// difference in proportion to their numbers; an average or ratio takes the new level, a balance grows into it.
+    /// </summary>
+    private static decimal[] MonthsAfter(KpiDefinition kpi, int quarter, List<TargetAssignment> months, decimal delta, DateOnly today)
+    {
+        var values = months.Select(m => m.TargetValue).ToArray();
+        if (delta == 0)
+        {
+            return values;
+        }
+
+        var open = Enumerable.Range(0, months.Count)
+            .Where(i => months[i].EvaluationPeriod.Status == PeriodStatus.Open && months[i].EvaluationPeriod.EndDate >= today).ToList();
+        if (!IsPeriodAdditive(kpi.AggregationType))
+        {
+            open.ForEach(i => values[i] += kpi.AggregationType == KpiAggregationType.Balance ? KpiSplit.PartOf(delta, i) : delta);
+            return values;
+        }
+
+        if (open.Count == 0 || open.Sum(i => values[i]) + delta < 0)
+        {
+            throw new ConflictException($"{kpi.Name}: các tháng đã qua hoặc đã khoá của quý {quarter} không cho đổi số này.", ErrorCodes.PeriodLocked);
+        }
+
+        var parts = EmployeePeriodService.Split(delta, open.Select(i => values[i]).ToList());
+        for (var k = 0; k < open.Count; k++)
+        {
+            values[open[k]] += parts[k];
+        }
+
+        return values;
     }
 
     public async Task<RemindDepartmentManagerResultDto> RemindDepartmentManagerAsync(Guid branchYearId, Guid departmentId, Guid userId, CancellationToken cancellationToken)
@@ -2448,7 +2640,7 @@ public sealed partial class TargetSetupService(
                     $"Vui lòng cân đối và phát hành chỉ tiêu nhân viên cho năm {year} của phòng {department.Name}.",
                     NotificationSeverity.Important,
                     NotificationRelatedType.Target,
-                    null)
+                    departmentId)
             ],
             cancellationToken);
 

@@ -117,7 +117,7 @@ public sealed class MyTargetsServiceTests
         var uow = new UnitOfWork(db);
         var permissions = new AllocationPermissions(admin: true);
         var changeLog = new TargetChangeLogService(db, TimeProvider.System);
-        var service = new MyTargetsService(uow, permissions, changeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+        var service = new MyTargetsService(uow, permissions, changeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new RecordingNotifier());
 
         return new Fixture(db, service, employee.Id, manager.Id, department.Id, kpi.Id, year, yearRow.Id, employee.Id);
     }
@@ -237,7 +237,7 @@ public sealed class MyTargetsServiceTests
         var restrictedUow = new UnitOfWork(f.Db);
         var restrictedPermissions = new AllocationPermissions(admin: false);
         var restrictedChangeLog = new TargetChangeLogService(f.Db, TimeProvider.System);
-        var restrictedService = new MyTargetsService(restrictedUow, restrictedPermissions, restrictedChangeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+        var restrictedService = new MyTargetsService(restrictedUow, restrictedPermissions, restrictedChangeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new RecordingNotifier());
         var outsiderId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<ForbiddenException>(() => restrictedService.ReplyFeedbackAsync(
@@ -252,7 +252,7 @@ public sealed class MyTargetsServiceTests
             f.ManagerId, TargetChangeLogAction.Adjust, tier: 3, kpiId: f.KpiId, unit: "VND", period: "YEAR",
             oldValue: 100m, newValue: 120m, basis: "MANUAL", employeeId: f.EmployeeId, departmentId: f.DepartmentId, year: f.Year);
         var employeeService = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: false),
-            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new RecordingNotifier());
 
         var result = await employeeService.GetChangeLogAsync(f.EmployeeId, f.Year, f.EmployeeId, null, CancellationToken.None);
 
@@ -264,7 +264,7 @@ public sealed class MyTargetsServiceTests
     {
         var f = await CreateAsync();
         var colleagueService = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: false),
-            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new RecordingNotifier());
 
         await Assert.ThrowsAsync<ForbiddenException>(() => colleagueService.GetChangeLogAsync(
             f.ManagerId, f.Year, f.EmployeeId, null, CancellationToken.None));
@@ -281,7 +281,7 @@ public sealed class MyTargetsServiceTests
             f.ManagerId, feedback.Id, new ReplyTargetFeedbackRequest("Đã ghi nhận, sẽ xem xét."), CancellationToken.None);
 
         Assert.Equal("Đã ghi nhận, sẽ xem xét.", result.Reply);
-        Assert.Equal(f.ManagerId, result.RepliedBy);
+        Assert.Equal((await f.Db.Employees.FindAsync(f.ManagerId))!.FullName, result.RepliedByName);
         Assert.NotNull(result.RepliedAt);
     }
 
@@ -465,11 +465,37 @@ public sealed class MyTargetsServiceTests
         Assert.Null(row.ExpectedPacePercent);
     }
 
+    /// <summary>The 2027 sample keeps a balance as one tree per quarter; a month without a number of its own has its quarter's, not the year's.</summary>
+    [Fact]
+    public async Task ABalance_ShowsItsQuarters_WhicheverRowTheyHangFrom()
+    {
+        var f = await CreateAsync(KpiAggregationType.Balance);
+        foreach (var row in await f.Db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Quarter).ToListAsync())
+        {
+            (row.ParentAssignmentId, row.SplitDimension) = (Guid.NewGuid(), TargetSplitDimension.Org);
+        }
+
+        f.Db.Add(new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{f.Year}-05",
+            Name = "T5",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(f.Year, 5, 1),
+            EndDate = new DateOnly(f.Year, 5, 31),
+        });
+        await f.Db.SaveChangesAsync();
+
+        var kpi = Assert.Single((await f.Service.GetMyTargetsAsync(f.EmployeeId, f.Year, CancellationToken.None)).Kpis);
+        Assert.Equal((100m, 25m, 25m), (kpi.Year, kpi.Q1, kpi.Q4));
+        Assert.Equal(25m, (await ProgressAsync(f, $"{f.Year}-05", new DateOnly(f.Year, 2, 15))).Target);
+    }
+
     private static async Task<MyTargetsProgressQuarterDto> ProgressAsync(Fixture f, string period, DateOnly today)
     {
         var clock = new BusinessClockTimeProvider(today);
         var service = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: true),
-            new TargetChangeLogService(f.Db, clock), clock, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+            new TargetChangeLogService(f.Db, clock), clock, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new RecordingNotifier());
         return Assert.Single((await service.GetProgressAsync(f.EmployeeId, f.Year, period, CancellationToken.None)).Kpis).Progress;
     }
 
