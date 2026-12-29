@@ -106,6 +106,9 @@ public sealed class WorkOverdueBackgroundServiceTests
         public Task<WorkDetailDto> ChangeStatusAsync(Guid id, Guid userId, WorkStatusDto dto, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Not exercised by the overdue sweep.");
 
+        public Task<WorkDetailDto> ConfirmExclusionAsync(Guid id, Guid userId, ConfirmWorkExclusionDto dto, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Not exercised by the overdue sweep.");
+
         public Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Not exercised by the overdue sweep.");
 

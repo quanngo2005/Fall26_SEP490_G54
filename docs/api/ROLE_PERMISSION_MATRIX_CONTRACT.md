@@ -125,7 +125,7 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | Permission | EMPLOYEE | DEPT_MANAGER | BRANCH_MANAGER | HR_OFFICER | VERIFIER | SYSTEM_ADMIN |
 |---|---|---|---|---|---|---|
 | WORK_READ | Own | Dept | Branch | | | All |
-| WORK_CREATE | | Dept | Branch | | | All |
+| WORK_CREATE | Own | Dept | Branch | | | All |
 | WORK_UPDATE | Own | Dept | Branch | | | All |
 | SUBMISSION_READ | Own | Dept | Branch | | Dept | All |
 | SUBMISSION_CREATE | Own | Own | | | | All |

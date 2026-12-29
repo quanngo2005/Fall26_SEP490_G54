@@ -122,16 +122,18 @@ public sealed partial class WorkService(
             cancellationToken)
             ?? throw new ForbiddenException("Không xác định được nhân sự khởi tạo công việc.");
 
-        // The assignee must sit inside the creator's work:create scope (Dept = own department subtree, Branch = nearest
-        // branch subtree, All = anyone).
+        // The assignee must sit inside the creator's work:create scope (Own = the creator, Dept = own department subtree,
+        // Branch = nearest branch subtree, All = anyone).
         var granted = await permissions.GetEffectivePermissionsAsync(currentUserId, cancellationToken);
         var createLevel = AccessScope.LevelFor(granted, "work", "create");
         if (createLevel < AccessScope.DeptLevel)
         {
-            throw new ForbiddenException("Bạn không có quyền khởi tạo công việc.");
+            if (createLevel < AccessScope.OwnLevel || creator.Id != assignee.Id)
+            {
+                throw new ForbiddenException("Bạn chỉ được tạo công việc cho chính mình.");
+            }
         }
-
-        if (createLevel < AccessScope.AllLevel)
+        else if (createLevel < AccessScope.AllLevel)
         {
             var hierarchy = await DepartmentHierarchy.LoadAsync(unitOfWork.Departments.Query(), cancellationToken);
             var inScope = AccessScope.DepartmentsInScope(createLevel, creator.DepartmentId, hierarchy);
@@ -161,6 +163,9 @@ public sealed partial class WorkService(
             PlannedEndDate = request.PlannedEndDate,
             UpdatedAt = time.GetUtcNow(),
             AssignedAt = time.GetUtcNow(),
+            CreationSource = campaign is not null ? WorkCreationSource.Campaign
+                : creator.Id == assignee.Id ? WorkCreationSource.Self
+                : WorkCreationSource.Assigned,
             CustomerName = customerName,
             CustomerCif = customerCif,
         };
@@ -429,6 +434,8 @@ public sealed partial class WorkService(
             EffectiveDeadline: extras is null ? work.PlannedEndDate : extras.EffectiveDeadline,
             Outcome: work.Outcome,
             CompletedAt: work.CompletedAt,
+            CreationSource: work.CreationSource,
+            ExclusionConfirmedAt: work.ExclusionConfirmedAt,
             CanClose: extras?.CanClose ?? false,
             CanReopen: extras?.CanReopen ?? false);
 

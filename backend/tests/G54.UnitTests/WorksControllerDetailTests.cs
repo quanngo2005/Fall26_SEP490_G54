@@ -37,6 +37,14 @@ public sealed class WorksControllerDetailTests
             return Task.FromResult(Detail(id));
         }
 
+        public (Guid Id, Guid User, ConfirmWorkExclusionDto Dto)? Excluded { get; private set; }
+
+        public Task<WorkDetailDto> ConfirmExclusionAsync(Guid id, Guid userId, ConfirmWorkExclusionDto dto, CancellationToken cancellationToken = default)
+        {
+            Excluded = (id, userId, dto);
+            return Task.FromResult(Detail(id));
+        }
+
         public Task<WorkDetailDto> CreateWorkAsync(CreateWorkRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
@@ -112,5 +120,18 @@ public sealed class WorksControllerDetailTests
 
         Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal((workId, AccountId, dto), service.Planned);
+    }
+
+    [Fact]
+    public async Task ConfirmExclusion_PassesTheCallerAndTheReasonOn()
+    {
+        var service = new Service();
+        var workId = Guid.NewGuid();
+        var dto = new ConfirmWorkExclusionDto { Reason = "Khách giải thể" };
+
+        var result = await ControllerFor(service).ConfirmExclusion(workId, dto, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal((workId, AccountId, dto), service.Excluded);
     }
 }

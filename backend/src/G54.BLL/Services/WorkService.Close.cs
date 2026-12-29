@@ -74,11 +74,52 @@ public sealed partial class WorkService
         db.WorkActivities.Add(ReopenedActivity(work.Id, actor.Id, reason, new { outcome = work.Outcome, reasonCode = dto.ReasonCode, reason }, now));
         work.Status = nextStatus;
         work.Outcome = null;
+        work.ExclusionConfirmedBy = null;
+        work.ExclusionConfirmedAt = null;
         work.UpdatedAt = now;
         if (dto.ReasonCode != NoteOnly)
         {
             work.CompletedAt = null;
         }
+    }
+
+    public async Task<WorkDetailDto> ConfirmExclusionAsync(Guid id, Guid userId, ConfirmWorkExclusionDto dto, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        var reason = TrimToNull(dto.Reason) ?? throw new ValidationException("Lý do không được để trống.");
+
+        // Read after the lock, so a reopen made meanwhile is seen.
+        await using var transaction = await RowLock.BeginAsync(db, $"SELECT 1 FROM work WHERE id = {id} FOR UPDATE", cancellationToken);
+        var work = await db.Works.Include(w => w.AssigneeEmployee).FirstOrDefaultAsync(w => w.Id == id, cancellationToken)
+            ?? throw new NotFoundException("Công việc", id);
+        var actor = await ResolveActorAsync(userId, cancellationToken);
+        var granted = await permissions.GetEffectivePermissionsAsync(userId, cancellationToken);
+        var level = AccessScope.LevelFor(granted, "verification", "decide");
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var inScope = level >= AccessScope.AllLevel
+            || AccessScope.DepartmentsInScope(level, actor.DepartmentId, hierarchy)?.Contains(work.AssigneeEmployee.DepartmentId) == true;
+        if (!inScope || work.AssigneeEmployeeId == actor.Id)
+        {
+            throw new ForbiddenException("Bạn không có quyền xác nhận loại công việc này khỏi tỷ lệ đúng hạn.");
+        }
+
+        if (work.Status != WorkStatus.Cancelled)
+        {
+            throw new ConflictException("Chỉ xác nhận được với công việc đã ngừng.", ErrorCodes.WorkInvalidState);
+        }
+
+        var now = time.GetUtcNow();
+        work.ExclusionConfirmedBy = actor.Id;
+        work.ExclusionConfirmedAt = now;
+        work.UpdatedAt = now;
+        await AddActivityAsync(work.Id, actor.Id, "EXCLUSION_CONFIRMED", $"Xác nhận không tính vào tỷ lệ đúng hạn: {reason}", cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return await LoadDetailForAsync(id, userId, actor, cancellationToken);
     }
 
     /// <summary>The history line of a <paramref name="work"/> that has just ended with an outcome.</summary>

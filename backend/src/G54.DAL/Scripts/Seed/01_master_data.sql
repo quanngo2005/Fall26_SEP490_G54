@@ -344,7 +344,7 @@ CREATE TEMP TABLE standard_role_permission ON COMMIT DROP AS
 SELECT m.role_code, m.permission_code, m.scope
 FROM (VALUES
     -- Sales Officer: their own work, results, KPIs and evaluation.
-    ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'),
+    ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_CREATE', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'),
     ('EMPLOYEE', 'SUBMISSION_READ', 'Own'), ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'),
     ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'), ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'),
     ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),

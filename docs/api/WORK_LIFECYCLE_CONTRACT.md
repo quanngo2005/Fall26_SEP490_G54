@@ -13,7 +13,7 @@
 | 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | API đã làm, màn hình chờ duyệt mockup |
 | 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
 | Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
-| 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Đóng, ngừng, mở lại: xong; nguồn việc, loại khỏi mẫu số: chưa |
+| 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | API đã làm |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | API đã làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
 | 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
@@ -198,7 +198,7 @@ P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi m�
   `PATCH /works/{id}/status` với Work này trả 409 `CAMPAIGN_WORK_LOCKED`, trừ hai trường hợp khi khách đã `CLOSED`: mở lại từ `VERIFIED`, `DONE`,
   và đóng lại (`DONE`, `SUCCESS`) từ `IN_PROGRESS`, `OVERDUE`. Khách `LOST` mở lại qua `POST /my-campaigns/{id}/customers/{customerId}/reopen`.
 - `creationSource` (ghi một lần khi tạo): `ASSIGNED`, `SELF`, `CAMPAIGN`; `null` với dữ liệu cũ không đủ căn cứ. `EMPLOYEE` được `work:create` (`Own`),
-  chỉ tự giao cho mình, ngoài ra 403.
+  chỉ tự giao cho mình, ngoài ra 403. Việc gắn chiến dịch luôn là `CAMPAIGN`, kể cả khi Sales tự tạo; còn lại tự giao cho mình là `SELF`.
 - **Loại khỏi mẫu số:** `POST /works/{id}/exclusion-confirmation`, quyền `verification:decide` (`Dept`), body `{ "reason" }` (1–500). Chỉ cho việc
   `CANCELLED`, ngoài ra 409 `WORK_INVALID_STATE`. Người phụ trách tự xác nhận: 403. Mở lại Work thì xóa xác nhận.
 - `WorkDetailDto` và `WorkListItemDto` thêm: `outcome`, `completedAt`, `creationSource`, `exclusionConfirmedAt`, `canClose`, `canReopen`.

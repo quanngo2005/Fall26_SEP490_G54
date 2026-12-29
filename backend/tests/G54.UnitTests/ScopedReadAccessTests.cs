@@ -308,6 +308,48 @@ public sealed class ScopedReadAccessTests
     }
 
     [Fact]
+    public async Task CreateWork_OwnScope_IsOnlyForTheCreator()
+    {
+        using var db = CreateDb();
+        var world = await CreateWorldAsync(db);
+        var workType = await SeedWorkTypeAsync(db, world.Self.JobPositionId);
+        var service = WorkServiceFor(db, new FakePermissionService(null, FakePermissionService.WorkCreate("Own")));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.CreateWorkAsync(CreateRequest(workType.Id, world.Colleague.Id), world.SelfAccount.Id));
+        var result = await service.CreateWorkAsync(CreateRequest(workType.Id, world.Self.Id), world.SelfAccount.Id);
+
+        Assert.Equal((world.Self.Id, "SELF"), (result.AssigneeEmployeeId, result.CreationSource));
+    }
+
+    [Fact]
+    public async Task ConfirmExclusion_IsForAManagerOfTheAssigneesDepartment()
+    {
+        using var db = CreateDb();
+        var world = await CreateWorldAsync(db);
+        var workType = await SeedWorkTypeAsync(db, world.Self.JobPositionId);
+        var creator = WorkServiceFor(db, new FakePermissionService(null, FakePermissionService.WorkCreate("All")));
+        var manager = WorkServiceFor(db, new FakePermissionService(null, new UserPermissionDto("verification", "decide", "Dept", "VERIFICATION_DECIDE")));
+        async Task<WorkDetailDto> ConfirmAsync(Guid assigneeId)
+        {
+            var created = await creator.CreateWorkAsync(CreateRequest(workType.Id, assigneeId), world.SelfAccount.Id);
+            (await db.Works.SingleAsync(w => w.Id == created.Id)).Status = WorkStatus.Cancelled;
+            await db.SaveChangesAsync();
+            return await manager.ConfirmExclusionAsync(created.Id, world.SelfAccount.Id, new() { Reason = " Khách giải thể " });
+        }
+
+        var confirmed = await ConfirmAsync(world.Colleague.Id);
+        await Assert.ThrowsAsync<ForbiddenException>(() => ConfirmAsync(world.Outsider.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => ConfirmAsync(world.Self.Id));
+
+        Assert.Equal("ASSIGNED", confirmed.CreationSource);
+        Assert.NotNull(confirmed.ExclusionConfirmedAt);
+        Assert.Equal(world.Self.Id, (await db.Works.SingleAsync(w => w.Id == confirmed.Id)).ExclusionConfirmedBy);
+        var activity = await db.WorkActivities.SingleAsync(a => a.Action == "EXCLUSION_CONFIRMED");
+        Assert.EndsWith(": Khách giải thể", activity.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CreateWork_WithoutWorkCreate_IsForbidden()
     {
         using var db = CreateDb();
@@ -502,7 +544,7 @@ public sealed class ScopedReadAccessTests
         var create = PermissionOf(typeof(WorksController), nameof(WorksController.Create));
         var read = PermissionOf(typeof(WorksController), nameof(WorksController.GetById));
 
-        Assert.Equal(("work", "create", "Department"), (create.Resource, create.Action, create.Scope));
+        Assert.Equal(("work", "create", "Own"), (create.Resource, create.Action, create.Scope));
         Assert.Equal(("work", "read", "Own"), (read.Resource, read.Action, read.Scope));
     }
 }

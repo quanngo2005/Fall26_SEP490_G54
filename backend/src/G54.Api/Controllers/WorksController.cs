@@ -15,7 +15,7 @@ public sealed class WorksController(IWorkService workService) : ControllerBase
 {
     /// <summary>Creates and assigns work; the assignee must be inside the caller's <c>work:create</c> scope.</summary>
     [HttpPost]
-    [HasPermission("work", "create", "Department")]
+    [HasPermission("work", "create", "Own")]
     [ProducesResponseType<ApiResponse<WorkDetailDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
@@ -148,5 +148,22 @@ public sealed class WorksController(IWorkService workService) : ControllerBase
     {
         var result = await workService.ChangeStatusAsync(id, User.GetRequiredUserId(), dto, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Cập nhật trạng thái công việc thành công.", HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>A manager agrees that a stopped work does not count against its assignee's on-time rate.</summary>
+    [HttpPost("{id:guid}/exclusion-confirmation")]
+    [HasPermission("verification", "decide", "Dept")]
+    [ProducesResponseType<ApiResponse<WorkDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<WorkDetailDto>>> ConfirmExclusion(
+        Guid id,
+        [FromBody] ConfirmWorkExclusionDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await workService.ConfirmExclusionAsync(id, User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Đã xác nhận không tính công việc vào tỷ lệ đúng hạn.", HttpContext.TraceIdentifier));
     }
 }

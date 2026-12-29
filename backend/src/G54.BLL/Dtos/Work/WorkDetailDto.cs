@@ -36,4 +36,6 @@ public sealed record WorkDetailDto(
     string? Outcome = null,
     DateTimeOffset? CompletedAt = null,
     bool CanClose = false,
-    bool CanReopen = false);
+    bool CanReopen = false,
+    string? CreationSource = null,
+    DateTimeOffset? ExclusionConfirmedAt = null);

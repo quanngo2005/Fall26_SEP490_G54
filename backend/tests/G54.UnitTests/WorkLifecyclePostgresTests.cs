@@ -24,6 +24,7 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
 {
     private const string BeforePhase3 = "20261228100833_AddTransactionReview";
     private const string BeforeOutcome = "20261229165019_AddVerificationResubmit";
+    private const string BeforeCreationSource = "20261229173324_AddWorkOutcome";
 
     private readonly string _database = $"g54_lifecycle_{Guid.NewGuid():N}";
     private ServiceProvider? _provider;
@@ -188,6 +189,38 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         var invalid = await Assert.ThrowsAsync<PostgresException>(
             () => db.Database.ExecuteSqlAsync($"UPDATE work SET outcome = 'WON' WHERE id = {approved}"));
         Assert.Equal("ck_work_outcome", invalid.ConstraintName);
+    }
+
+    // §6 · only a campaign work proves where it came from; the employee's own grant comes and goes with the migration.
+    [PostgresFact]
+    public async Task CreationSourceMigration_BackfillsCampaignWorksOnly_AndRollsBack()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, other) = await SeedAsync(db);
+        await WorkReopenTests.AddLeadAsync(db, work);
+        db.AddRange(
+            new Role { Id = Guid.NewGuid(), Code = "EMPLOYEE", Name = "Sales", Status = RecordStatus.Active },
+            new PermissionRecord { Id = Guid.NewGuid(), Code = "WORK_CREATE", Name = "Tạo việc", Resource = "work", Action = "create" });
+        await db.SaveChangesAsync();
+        Task<List<string?>> GrantsAsync() => db.RolePermissions.AsNoTracking()
+            .Where(g => g.Role.Code == "EMPLOYEE" && g.Permission.Code == "WORK_CREATE").Select(g => (string?)g.Scope).ToListAsync();
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeCreationSource);
+        await migrator.MigrateAsync();
+
+        Assert.Equal(["Own"], await GrantsAsync());
+        db.ChangeTracker.Clear();
+        var sources = await db.Works.AsNoTracking().ToDictionaryAsync(w => w.Id, w => w.CreationSource);
+        Assert.Equal((WorkCreationSource.Campaign, null), (sources[work.Id], sources[other.Id]));
+        var invalid = await Assert.ThrowsAsync<PostgresException>(
+            () => db.Database.ExecuteSqlAsync($"UPDATE work SET creation_source = 'OTHER'"));
+        Assert.Equal("ck_work_creation_source", invalid.ConstraintName);
+
+        await migrator.MigrateAsync(BeforeCreationSource);
+        Assert.Empty(await GrantsAsync());
+        await migrator.MigrateAsync();
     }
 
     // §6 · a code entered by mistake is free for another work; every other row still blocks a duplicate.

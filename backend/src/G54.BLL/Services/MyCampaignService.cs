@@ -420,6 +420,8 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 now));
             work.Status = MirroredStatus(customer.ContactStatus);
             work.Outcome = null;
+            work.ExclusionConfirmedBy = null;
+            work.ExclusionConfirmedAt = null;
             work.CompletedAt = null;
             work.UpdatedAt = now;
         }

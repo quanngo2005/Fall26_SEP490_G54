@@ -51,6 +51,7 @@ internal static class CampaignLeadWork
             PlannedStartDate = today,
             PlannedEndDate = null,
             AssignedAt = now,
+            CreationSource = WorkCreationSource.Campaign,
             UpdatedAt = now,
         };
     }

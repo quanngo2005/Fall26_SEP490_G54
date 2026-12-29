@@ -31,7 +31,8 @@ Nguồn tham chiếu quy ước chung: `docs/api/API_CONVENTIONS.md`.
 
 | Phương thức | Route | Xác thực / Quyền | Mô tả |
 |---|---|---|---|
-| `POST` | `/works` | `[Authorize]` (Mọi tài khoản đã xác thực) | Khởi tạo và phân công công việc mới |
+| `POST` | `/works` | `work:create` (scope `Own` trở lên) | Khởi tạo và phân công công việc mới; scope `Own` chỉ giao cho chính mình, ngoài ra 403 |
+| `POST` | `/works/{id}/exclusion-confirmation` | `verification:decide` (scope `Dept` trở lên) | Quản lý xác nhận việc đã ngừng không tính vào tỷ lệ đúng hạn (`WORK_LIFECYCLE_CONTRACT.md` mục 6) |
 | `GET` | `/works` | `work:read` (scope `Own` trở lên) | Danh sách công việc: lọc theo trạng thái / người thực hiện / phòng ban, phân trang |
 | `GET` | `/works/{id}` | `[Authorize]` (Mọi tài khoản đã xác thực) | Lấy thông tin chi tiết công việc theo Id |
 | `PATCH` | `/works/{id}/status` | `[Authorize]` + kiểm tra assignee / quản lý trực tiếp tại service | Chuyển trạng thái công việc theo máy trạng thái (mục 7) |

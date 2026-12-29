@@ -893,6 +893,7 @@ public sealed partial class CampaignService(
                 EstimatedHours = estimatedHours,
                 PlannedStartDate = startDate,
                 PlannedEndDate = endDate,
+                CreationSource = WorkCreationSource.Campaign,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
 

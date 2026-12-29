@@ -138,6 +138,8 @@ public sealed partial class WorkService
                 w.Deadline,
                 w.Work.Outcome,
                 w.Work.CompletedAt,
+                w.Work.CreationSource,
+                w.Work.ExclusionConfirmedAt,
                 ManagerId = w.Work.AssigneeEmployee.ManagerId,
                 LeadStatus = db.CampaignCustomers
                     .Where(c => c.WorkId == w.Work.Id)
@@ -172,7 +174,9 @@ public sealed partial class WorkService
                 r.Outcome,
                 r.CompletedAt,
                 CanClose(r.Status, r.AssigneeEmployeeId, r.ManagerId, caller.EmployeeId, r.LeadStatus),
-                CanReopen(r.Status, r.AssigneeEmployeeId, caller.EmployeeId, r.LeadStatus)))
+                CanReopen(r.Status, r.AssigneeEmployeeId, caller.EmployeeId, r.LeadStatus),
+                r.CreationSource,
+                r.ExclusionConfirmedAt))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);

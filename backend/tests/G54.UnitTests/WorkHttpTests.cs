@@ -88,10 +88,12 @@ public sealed class WorkHttpTests(ObjectiveKpiTargetFixture api)
     public async Task UC72_05_CreateWork_Permissions()
     {
         var anonymous = await api.SendAsync("UC72-05", HttpMethod.Post, "/works", "none", Body());
-        var employee = await api.SendAsync("UC72-05", HttpMethod.Post, "/works", "emp1", Body());
+        var forSomeoneElse = await api.SendAsync("UC72-05", HttpMethod.Post, "/works", "emp1", Body(who: "emp2"));
+        var forThemselves = await api.SendAsync("UC72-05", HttpMethod.Post, "/works", "emp1", Body());
         Assert.Equal(401, anonymous.Code);
-        Assert.Equal(403, employee.Code);
-        Assert.Equal("FORBIDDEN", employee.ErrorCode);
+        Assert.Equal((403, "FORBIDDEN"), (forSomeoneElse.Code, forSomeoneElse.ErrorCode));
+        Assert.Equal(201, forThemselves.Code);
+        Assert.Equal("SELF", forThemselves.Data.GetProperty("creationSource").GetString());
     }
 
     // ---- UC73 View works ----
@@ -250,6 +252,30 @@ public sealed class WorkHttpTests(ObjectiveKpiTargetFixture api)
         Assert.Equal("WORK_INVALID_STATE", same.ErrorCode);
         Assert.Equal(404, missing.Code);
         Assert.Equal(401, anonymous.Code);
+    }
+
+    // WORK_LIFECYCLE_CONTRACT.md §6: a manager leaves a stopped work out of the on-time rate.
+    [Fact]
+    public async Task UC74_08_ManagerConfirmsTheExclusionOfAStoppedWork()
+    {
+        var id = await api.NewWorkAsync("emp1", WorkStatus.Cancelled);
+        var open = await api.NewWorkAsync("emp1", WorkStatus.InProgress);
+        var body = new { reason = "Khách giải thể" };
+        Task<ApiResult> ConfirmAsync(Guid work, string who, object request) =>
+            api.SendAsync("UC74-08", HttpMethod.Post, $"/works/{work}/exclusion-confirmation", who, request);
+
+        var blank = await ConfirmAsync(id, "mgr", new { reason = " " });
+        var tooLong = await ConfirmAsync(id, "mgr", new { reason = new string('a', 501) });
+        var anonymous = await ConfirmAsync(id, "none", body);
+        var assignee = await ConfirmAsync(id, "emp1", body);
+        var missing = await ConfirmAsync(Guid.NewGuid(), "mgr", body);
+        var notStopped = await ConfirmAsync(open, "mgr", body);
+        var confirmed = await ConfirmAsync(id, "mgr", body);
+
+        Assert.Equal((400, 400, 401, 403, 404), (blank.Code, tooLong.Code, anonymous.Code, assignee.Code, missing.Code));
+        Assert.Equal((409, "WORK_INVALID_STATE"), (notStopped.Code, notStopped.ErrorCode));
+        Assert.Equal(200, confirmed.Code);
+        Assert.NotNull(confirmed.Data.GetProperty("exclusionConfirmedAt").GetString());
     }
 
     // WORK_LIFECYCLE_CONTRACT.md §6: the assignee ends their own work with an outcome.

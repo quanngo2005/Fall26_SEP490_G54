@@ -426,9 +426,10 @@ public sealed class ObjectiveKpiTargetFixture : IAsyncLifetime, IDisposable
         db.Roles.AddRange(employeeRole, managerRole);
         foreach (var (role, resource, action, scope) in new[]
         {
-            (employeeRole, "work", "read", "Own"), (employeeRole, "work", "update", "Own"),
+            (employeeRole, "work", "create", "Own"), (employeeRole, "work", "read", "Own"), (employeeRole, "work", "update", "Own"),
             (employeeRole, "handover", "create", "Own"), (employeeRole, "handover", "respond", "Own"),
             (managerRole, "work", "create", "Department"), (managerRole, "work", "read", "Department"), (managerRole, "work", "update", "Department"),
+            (managerRole, "verification", "decide", "Department"),
             (managerRole, "handover", "create", "Own"), (managerRole, "handover", "set_share", "Own"),
             (managerRole, "handover", "respond", "Own"), (managerRole, "handover", "manage", "Own"),
         })

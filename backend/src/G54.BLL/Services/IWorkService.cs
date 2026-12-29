@@ -63,6 +63,13 @@ public interface IWorkService
         UpdateWorkPlanDto dto,
         CancellationToken cancellationToken = default);
 
+    /// <summary>A manager of the assignee's department agrees that a stopped work does not count against its on-time rate.</summary>
+    Task<WorkDetailDto> ConfirmExclusionAsync(
+        Guid id,
+        Guid userId,
+        ConfirmWorkExclusionDto dto,
+        CancellationToken cancellationToken = default);
+
     Task<int> MarkOverdueAsync(
         DateOnly today,
         CancellationToken cancellationToken = default);

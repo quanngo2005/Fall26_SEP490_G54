@@ -64,4 +64,6 @@ public sealed record WorkListItemDto(
     string? Outcome,
     DateTimeOffset? CompletedAt,
     bool CanClose,
-    bool CanReopen);
+    bool CanReopen,
+    string? CreationSource,
+    DateTimeOffset? ExclusionConfirmedAt);

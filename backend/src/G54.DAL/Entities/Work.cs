@@ -52,6 +52,14 @@ public partial class Work : IBaseEntity
     /// <summary>When the result was achieved, which decides the period a work counts for.</summary>
     public DateTimeOffset? CompletedAt { get; set; }
 
+    /// <summary>Who the work came from, one of <see cref="WorkCreationSource"/>; null for older works.</summary>
+    public string? CreationSource { get; set; }
+
+    /// <summary>The manager who agreed that this stopped work does not count against its assignee's on-time rate.</summary>
+    public Guid? ExclusionConfirmedBy { get; set; }
+
+    public DateTimeOffset? ExclusionConfirmedAt { get; set; }
+
     public WorkPriority Priority { get; set; }
     public WorkStatus Status { get; set; }
 

@@ -2421,6 +2421,7 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_work_no_self_parent", "parent_work_id IS NULL OR parent_work_id <> id");
                 table.HasCheckConstraint("ck_work_target_value", "target_value IS NULL OR target_value >= 0");
                 table.HasCheckConstraint("ck_work_outcome", "outcome IN ('SUCCESS', 'REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'DISCONTINUED', 'CREATED_BY_MISTAKE')");
+                table.HasCheckConstraint("ck_work_creation_source", "creation_source IN ('ASSIGNED', 'SELF', 'CAMPAIGN')");
             });
 
             entity.HasIndex(e => e.AssigneeEmployeeId, "ix_work_assignee");
@@ -2459,6 +2460,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("estimated_hours");
             entity.Property(e => e.Outcome).HasMaxLength(30).HasColumnName("outcome");
             entity.Property(e => e.CompletedAt).HasColumnName("completed_at");
+            entity.Property(e => e.CreationSource).HasMaxLength(20).HasColumnName("creation_source");
+            entity.Property(e => e.ExclusionConfirmedBy).HasColumnName("exclusion_confirmed_by");
+            entity.Property(e => e.ExclusionConfirmedAt).HasColumnName("exclusion_confirmed_at");
             entity.Property(e => e.ParentWorkId).HasColumnName("parent_work_id");
             entity.Property(e => e.PlannedEndDate).HasColumnName("planned_end_date");
             entity.Property(e => e.PlannedStartDate).HasColumnName("planned_start_date");
@@ -2487,6 +2491,11 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.CreatedBy)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_work_created_by");
+
+            entity.HasOne<Employee>().WithMany()
+                .HasForeignKey(d => d.ExclusionConfirmedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_work_exclusion_confirmed_by");
 
             entity.HasOne(d => d.ParentWork).WithMany(p => p.InverseParentWork)
                 .HasForeignKey(d => d.ParentWorkId)
