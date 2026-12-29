@@ -28,7 +28,9 @@ public sealed record CampaignCustomerDto(
     DateTimeOffset UpdatedAt,
     bool CanReopen = false,
     string? NextStepType = null,
-    DateTimeOffset? NextStepAt = null);
+    DateTimeOffset? NextStepAt = null,
+    string? Group = null,
+    IReadOnlyList<string>? OtherCampaigns = null);
 
 public sealed record CampaignCustomerStatusCountDto(string Status, int Count);
 
@@ -45,7 +47,10 @@ public sealed record CampaignCustomerSummaryDto(
     int Unassigned,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByLostReason,
-    IReadOnlyList<CampaignCustomerAssigneeSummaryDto> ByAssignee);
+    IReadOnlyList<CampaignCustomerAssigneeSummaryDto> ByAssignee,
+    IReadOnlyList<CampaignCustomerStatusCountDto>? ByGroup = null,
+    int WaitingCore = 0,
+    int CoreConfirmed = 0);
 
 public sealed record CampaignCustomerListResultDto(
     PagedResult<CampaignCustomerDto> Page,
@@ -83,7 +88,10 @@ public sealed record MyCampaignSummaryDto(
     int TotalAssigned,
     int Handled,
     int Closed,
-    IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus);
+    IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
+    IReadOnlyList<CampaignCustomerStatusCountDto>? ByGroup = null,
+    int WaitingCore = 0,
+    int CoreConfirmed = 0);
 
 public sealed record UpdateCampaignCustomerContactRequestDto(
     string Status,

@@ -124,7 +124,21 @@ public sealed partial class CampaignCustomerImportService(
         var validRows = rows.Where(r => r.Errors.Count == 0).ToList();
         await MatchExistingAsync(campaignId, validRows, ct);
         await WarnOnNameMismatchAsync(validRows.Where(r => r.CustomerCif is not null).ToList(), currentUserId, ct);
+        await WarnOnOverlapAsync(campaignId, validRows, ct);
         return rows;
+    }
+
+    private async Task WarnOnOverlapAsync(Guid campaignId, List<CampaignCustomerRow> rows, CancellationToken ct)
+    {
+        var overlaps = await CampaignOverlap.LoadAsync(db, campaignId, rows.Select(r => r.CustomerCif), ct);
+        foreach (var row in rows.Where(r => r.CustomerCif is not null))
+        {
+            if (overlaps.TryGetValue(row.CustomerCif!, out var campaigns))
+            {
+                row.Warnings.Add(new ImportError(CifHeader, ErrorCodes.CustomerInOtherCampaign,
+                    $"Khách hàng đang có trong chiến dịch khác cùng sản phẩm: {string.Join(", ", campaigns)}. Dòng vẫn được nhập."));
+            }
+        }
     }
 
     // KPI-CALC CA-06: the shared Customer keeps its canonical name; a really different name in the file is reported.

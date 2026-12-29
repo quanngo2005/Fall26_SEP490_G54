@@ -157,6 +157,7 @@ public static class ErrorCodes
 
     // KPI-CALC CA-06: warning only; the row is still imported.
     public const string CustomerNameMismatch = "CUSTOMER_NAME_MISMATCH";
+    public const string CustomerInOtherCampaign = "CUSTOMER_IN_OTHER_CAMPAIGN";
 
     // Transaction import (docs/api/TRANSACTION_IMPORT_CONTRACT.md)
     public const string ImportInvalidFile = "IMPORT_INVALID_FILE";
@@ -310,6 +311,7 @@ public static class ErrorCodes
         [RoleNotFound] = ("Không tìm thấy vai trò yêu cầu.", "The requested role was not found."),
         [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
         [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
+        [CustomerInOtherCampaign] = ("Khách hàng này đang có trong chiến dịch khác cùng sản phẩm. Dòng vẫn được nhập.", "This customer is already in another campaign with the same product. The row is still imported."),
         [CampaignCustomerClosed] = ("Khách hàng này đã có kết quả cuối và không thể cập nhật thêm.", "This customer already has a final result and cannot be updated further."),
         [CampaignCustomerNotLost] = ("Chỉ mở lại được khách hàng đã ghi nhận không thành công.", "Only a lost customer can be reopened."),
         [CampaignCustomerCifTaken] = ("CIF này đã có trong chiến dịch. Kiểm tra lại số CIF.", "This CIF is already in the campaign. Check the number."),

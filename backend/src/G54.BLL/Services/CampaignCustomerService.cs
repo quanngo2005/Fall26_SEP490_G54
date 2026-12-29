@@ -32,6 +32,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         int page,
         int pageSize,
         Guid currentUserId,
+        string? group = null,
         CancellationToken cancellationToken = default)
     {
         await access.RequireCampaignAsync(campaignId, currentUserId, "read", cancellationToken);
@@ -57,6 +58,11 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             query = query.Where(c => c.ContactStatus == parsedStatus.Value);
         }
 
+        if (CustomerGroups.Parse(group) is { } customerGroup)
+        {
+            query = query.Where(CustomerGroups.IsIn(customerGroup));
+        }
+
         if (assigneeId.HasValue)
         {
             query = query.Where(c => c.AssigneeEmployeeId == assigneeId.Value);
@@ -79,7 +85,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
 
-        var dtos = items.Select(c => ToDto(c, c.AssigneeEmployee, c.ClosedWorkType)).ToList();
+        var overlaps = await CampaignOverlap.LoadAsync(db, campaignId, items.Select(c => c.CustomerCif), cancellationToken);
+        var dtos = items.Select(c => ToDto(c, c.AssigneeEmployee, c.ClosedWorkType) with { OtherCampaigns = OtherCampaignsOf(c, overlaps) }).ToList();
         var summary = await BuildSummaryAsync(campaignId, cancellationToken);
 
         return new CampaignCustomerListResultDto(
@@ -422,8 +429,32 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.UpdatedAt,
             viewerCanReopen && c.ContactStatus == CampaignContactStatus.Lost,
             c.Work?.NextStepType,
-            c.Work?.NextStepAt);
+            c.Work?.NextStepAt,
+            CustomerGroups.Of(c.ContactStatus, c.CallAnswered));
     }
+
+    internal static IReadOnlyList<string>? OtherCampaignsOf(CampaignCustomer customer, Dictionary<string, IReadOnlyList<string>> overlaps) =>
+        customer.CustomerCif is null ? null : overlaps.GetValueOrDefault(customer.CustomerCif);
+
+    /// <summary>Customers by group, and how many agreed ones wait for Core or are confirmed; the three figures of a campaign card.</summary>
+    internal static async Task<CampaignCustomerFigures> LoadFiguresAsync(
+        AppDbContext db, IQueryable<CampaignCustomer> customers, CancellationToken cancellationToken)
+    {
+        var statuses = await customers
+            .GroupBy(c => new { c.ContactStatus, c.CallAnswered })
+            .Select(g => new { g.Key.ContactStatus, g.Key.CallAnswered, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return new CampaignCustomerFigures(
+            CustomerGroups.All
+                .Select(g => new CampaignCustomerStatusCountDto(
+                    g, statuses.Where(s => CustomerGroups.Of(s.ContactStatus, s.CallAnswered) == g).Sum(s => s.Count)))
+                .ToList(),
+            await customers.CountAsync(CampaignService.IsWaitingCore(db), cancellationToken),
+            await customers.CountAsync(CampaignService.IsVerified(db), cancellationToken));
+    }
+
+    internal sealed record CampaignCustomerFigures(
+        IReadOnlyList<CampaignCustomerStatusCountDto> ByGroup, int WaitingCore, int CoreConfirmed);
 
     private async Task<CampaignCustomerSummaryDto> BuildSummaryAsync(Guid campaignId, CancellationToken ct)
     {
@@ -483,6 +514,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .OrderBy(x => x.EmployeeCode, StringComparer.Ordinal)
             .ToList();
 
-        return new CampaignCustomerSummaryDto(total, unassigned, byStatus, byLostReason, byAssignee);
+        var figures = await LoadFiguresAsync(db, all, ct);
+        return new CampaignCustomerSummaryDto(
+            total, unassigned, byStatus, byLostReason, byAssignee, figures.ByGroup, figures.WaitingCore, figures.CoreConfirmed);
     }
 }

@@ -3,6 +3,7 @@ using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Campaign;
+using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,25 @@ public sealed partial class CampaignService
     internal static readonly Expression<Func<CampaignCustomer, bool>> IsHandled = c =>
         c.ContactStatus != CampaignContactStatus.NotContacted
         && (c.ContactStatus != CampaignContactStatus.Called || c.CallAnswered == true);
+
+    /// <summary>
+    /// The one definition of an agreed customer whose result is confirmed (CAMPAIGN_CONTRACT.md §5.8): by a matched code
+    /// when Core feeds the KPI of the product, by the finished work otherwise.
+    /// </summary>
+    internal static Expression<Func<CampaignCustomer, bool>> IsVerified(AppDbContext db) => c =>
+        c.ContactStatus == CampaignContactStatus.Closed
+        && c.Work != null
+        && (c.Work.WorkType != null && c.Work.WorkType.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
+            ? db.WorkTransactions.Any(t => t.WorkId == c.WorkId && t.Status == WorkTransactionStatus.Matched)
+            : WorkStatusGroups.Completed.Contains(c.Work.Status));
+
+    /// <summary>An agreed customer whose codes are sent and none is matched yet.</summary>
+    internal static Expression<Func<CampaignCustomer, bool>> IsWaitingCore(AppDbContext db) => c =>
+        c.ContactStatus == CampaignContactStatus.Closed
+        && c.Work != null
+        && c.Work.WorkType != null && c.Work.WorkType.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
+        && db.WorkTransactions.Any(t => t.WorkId == c.WorkId && t.Reason != WorkTransactionReason.EnteredByMistake)
+        && !db.WorkTransactions.Any(t => t.WorkId == c.WorkId && t.Status == WorkTransactionStatus.Matched);
 
     /// <summary>Done / total × 100 (1 decimal); 0 when there is nothing to do.</summary>
     public static decimal ProgressPercent(int total, int done) =>
@@ -97,6 +117,7 @@ public sealed partial class CampaignService
         CancellationToken cancellationToken)
     {
         var kpiOf = await ResolveCampaignKpisAsync(ids, today, cancellationToken);
+        var isVerified = IsVerified(db);
         var campaigns = await db.BusinessCampaigns.AsNoTracking()
             .Where(c => ids.Contains(c.Id))
             .Select(c => new
@@ -108,11 +129,7 @@ public sealed partial class CampaignService
                 Total = c.CampaignCustomers.Count,
                 Handled = c.CampaignCustomers.AsQueryable().Count(IsHandled),
                 Closed = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed),
-                Verified = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed
-                    && x.Work != null
-                    && (x.Work.WorkType != null && x.Work.WorkType.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
-                        ? db.WorkTransactions.Any(t => t.WorkId == x.WorkId && t.Status == WorkTransactionStatus.Matched)
-                        : WorkStatusGroups.Completed.Contains(x.Work.Status))),
+                Verified = c.CampaignCustomers.AsQueryable().Count(isVerified),
                 Lost = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Lost),
             })
             .ToListAsync(cancellationToken);

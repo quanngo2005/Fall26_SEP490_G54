@@ -60,10 +60,11 @@ public sealed class CampaignCustomersControllerTests : IDisposable
     {
         var assignee = Guid.NewGuid();
 
-        var result = await CreateController().GetCustomers(campaignId, "an", "CLOSED", assignee, true, 2, 50);
+        var result = await CreateController().GetCustomers(campaignId, "an", "CLOSED", "AGREED", assignee, true, 2, 50);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal((campaignId, "an", "CLOSED", assignee, true, 2, 50), customers.LastList);
+        Assert.Equal("AGREED", customers.LastGroup);
     }
 
     [Fact]
@@ -175,6 +176,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
     private sealed class FakeCustomerService : ICampaignCustomerService
     {
         public (Guid, string?, string?, Guid?, bool, int, int) LastList { get; private set; }
+        public string? LastGroup { get; private set; }
         public string? LastRule { get; private set; }
         public IReadOnlyList<Guid>? LastEmployeeIds { get; private set; }
         public Guid LastUserId { get; private set; }
@@ -182,8 +184,9 @@ public sealed class CampaignCustomersControllerTests : IDisposable
 
         public Task<CampaignCustomerListResultDto> ListAsync(
             Guid campaignId, string? search, string? status, Guid? assigneeId, bool unassignedOnly, int page, int pageSize, Guid currentUserId,
-            CancellationToken cancellationToken = default)
+            string? group = null, CancellationToken cancellationToken = default)
         {
+            LastGroup = group;
             LastList = (campaignId, search, status, assigneeId, unassignedOnly, page, pageSize);
             return Task.FromResult(new CampaignCustomerListResultDto(
                 new PagedResult<CampaignCustomerDto>([], 0, page, pageSize),

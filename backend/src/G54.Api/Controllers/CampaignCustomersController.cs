@@ -39,6 +39,7 @@ public sealed class CampaignCustomersController(
         Guid campaignId,
         [FromQuery] string? search,
         [FromQuery] string? status,
+        [FromQuery] string? group,
         [FromQuery] Guid? assigneeId,
         [FromQuery] bool unassignedOnly = false,
         [FromQuery] int page = 1,
@@ -46,7 +47,7 @@ public sealed class CampaignCustomersController(
         CancellationToken cancellationToken = default)
     {
         var result = await customerService.ListAsync(
-            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, User.GetRequiredUserId(), cancellationToken);
+            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, User.GetRequiredUserId(), group, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách khách hàng chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 

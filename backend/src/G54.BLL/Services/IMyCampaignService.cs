@@ -22,6 +22,7 @@ public interface IMyCampaignService
         string? status,
         int page,
         int pageSize,
+        string? group = null,
         CancellationToken cancellationToken = default);
 
     Task<CampaignCustomerDto> UpdateContactAsync(

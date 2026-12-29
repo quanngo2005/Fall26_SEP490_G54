@@ -68,6 +68,10 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         foreach (var campaign in campaigns)
         {
             var myRows = byCampaign.GetValueOrDefault(campaign.Id, []);
+            var figures = await CampaignCustomerService.LoadFiguresAsync(
+                db,
+                db.CampaignCustomers.AsNoTracking().Where(c => c.BusinessCampaignId == campaign.Id && c.AssigneeEmployeeId == employee.Id),
+                cancellationToken);
             var byStatus = Enum.GetValues<CampaignContactStatus>()
                 .Select(s => new CampaignCustomerStatusCountDto(s.ToEnumString(), myRows.Count(r => r.ContactStatus == s)))
                 .ToList();
@@ -82,7 +86,10 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 myRows.Count,
                 handled.GetValueOrDefault(campaign.Id),
                 myRows.Count(r => r.ContactStatus == CampaignContactStatus.Closed),
-                byStatus));
+                byStatus,
+                figures.ByGroup,
+                figures.WaitingCore,
+                figures.CoreConfirmed));
         }
 
         return result;
@@ -95,6 +102,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         string? status,
         int page,
         int pageSize,
+        string? group = null,
         CancellationToken cancellationToken = default)
     {
         var employee = await ResolveEmployeeAsync(currentUserId, cancellationToken)
@@ -125,6 +133,11 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             query = query.Where(c => c.ContactStatus == parsedStatus.Value);
         }
 
+        if (CustomerGroups.Parse(group) is { } customerGroup)
+        {
+            query = query.Where(CustomerGroups.IsIn(customerGroup));
+        }
+
         var total = await query.CountAsync(cancellationToken);
 
         // Needs-action rows first (NOT_CONTACTED, CALLED, APPOINTMENT_SET, MET, in that order), CLOSED and LOST last,
@@ -142,7 +155,13 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         var canReopen = await db.BusinessCampaigns.AnyAsync(
             c => c.Id == campaignId && c.Status == BusinessCampaignStatus.Running && c.Participants.Any(p => p.EmployeeId == employee.Id),
             cancellationToken);
-        var dtos = items.Select(c => CampaignCustomerService.ToDto(c, employee, c.ClosedWorkType, canReopen)).ToList();
+        var overlaps = await CampaignOverlap.LoadAsync(db, campaignId, items.Select(c => c.CustomerCif), cancellationToken);
+        var dtos = items
+            .Select(c => CampaignCustomerService.ToDto(c, employee, c.ClosedWorkType, canReopen) with
+            {
+                OtherCampaigns = CampaignCustomerService.OtherCampaignsOf(c, overlaps),
+            })
+            .ToList();
 
         return new PagedResult<CampaignCustomerDto>(dtos, total, safePage, safePageSize);
     }

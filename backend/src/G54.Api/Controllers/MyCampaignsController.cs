@@ -38,12 +38,13 @@ public sealed class MyCampaignsController(IMyCampaignService myCampaignService) 
         Guid campaignId,
         [FromQuery] string? search,
         [FromQuery] string? status,
+        [FromQuery] string? group,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
         var result = await myCampaignService.GetMyCustomersAsync(
-            campaignId, User.GetRequiredUserId(), search, status, page, pageSize, cancellationToken);
+            campaignId, User.GetRequiredUserId(), search, status, page, pageSize, group, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách khách hàng của tôi thành công.", HttpContext.TraceIdentifier));
     }
 
