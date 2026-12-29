@@ -2,6 +2,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Dtos.Work;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,12 +17,6 @@ public sealed partial class WorkService
     private static readonly int BranchScopeLevel = PermissionScopes.GetScopeLevel(PermissionScopes.Branch);
     private static readonly int AllScopeLevel = PermissionScopes.GetScopeLevel(PermissionScopes.All);
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons",
-        Justification = "EF Core must translate this predicate to SQL; Npgsql cannot translate StringComparison overloads.")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL lower(), using database collation rather than CLR culture.")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToLower() to SQL lower().")]
     public async Task<PagedResult<WorkListItemDto>> GetWorksAsync(
         Guid accountId,
         WorkFilterDto filter,
@@ -30,83 +25,11 @@ public sealed partial class WorkService
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var statuses = ParseStatuses(filter.Status);
-        var priority = EnumApiFormat.ParseEnum<WorkPriority>(filter.Priority, "priority");
-
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
-        var hierarchy = await DepartmentHierarchy.LoadAsync(unitOfWork.Departments.Query(), cancellationToken);
-
-        // null = no restriction. Otherwise the set of departments whose employees' works the caller may see.
-        var visibleDepartments = ResolveVisibleDepartments(caller, hierarchy);
-        var ownOnly = visibleDepartments is null && caller.Level < AllScopeLevel;
-
-        var query = unitOfWork.Works.Query();
-
-        if (ownOnly)
-        {
-            query = query.Where(w => w.AssigneeEmployeeId == caller.EmployeeId);
-        }
-        else if (visibleDepartments is not null)
-        {
-            query = query.Where(w => visibleDepartments.Contains(w.AssigneeEmployee.DepartmentId));
-        }
-
-        if (filter.DepartmentId.HasValue)
-        {
-            var departmentId = filter.DepartmentId.Value;
-            if (!hierarchy.Nodes.ContainsKey(departmentId))
-            {
-                throw new NotFoundException("Phòng ban", departmentId);
-            }
-
-            if (visibleDepartments is not null && !visibleDepartments.Contains(departmentId))
-            {
-                throw new ForbiddenException("Bạn không có quyền xem công việc của phòng ban này.");
-            }
-
-            var departments = filter.IncludeChildDepartments ? hierarchy.Subtree(departmentId) : [departmentId];
-            query = query.Where(w => departments.Contains(w.AssigneeEmployee.DepartmentId));
-        }
-
+        var query = await FilterAsync(caller, filter, cancellationToken);
         if (statuses.Count > 0)
         {
             query = query.Where(w => statuses.Contains(w.Status));
-        }
-
-        if (filter.AssigneeEmployeeId.HasValue)
-        {
-            query = query.Where(w => w.AssigneeEmployeeId == filter.AssigneeEmployeeId.Value);
-        }
-
-        if (filter.WorkTypeId.HasValue)
-        {
-            query = query.Where(w => w.WorkTypeId == filter.WorkTypeId.Value);
-        }
-
-        if (filter.CampaignId.HasValue)
-        {
-            query = query.Where(w => w.BusinessCampaignId == filter.CampaignId.Value);
-        }
-        else
-        {
-            var leadWorkIds = unitOfWork.Repository<CampaignCustomer>().Query().Select(c => c.WorkId);
-            query = query.Where(w => !leadWorkIds.Contains(w.Id));
-        }
-
-        if (priority.HasValue)
-        {
-            query = query.Where(w => w.Priority == priority.Value);
-        }
-
-        if (filter.HideLongOverdue)
-        {
-            var oldest = time.GetBusinessToday().AddDays(-parameters.Value.DashboardOverdueMaxDays);
-            query = query.WithDeadline().Where(w => w.Deadline == null || w.Deadline >= oldest).Select(w => w.Work);
-        }
-
-        if (!string.IsNullOrWhiteSpace(filter.Keyword))
-        {
-            var keyword = filter.Keyword.Trim().ToLowerInvariant();
-            query = query.Where(w => w.Code.ToLower().Contains(keyword) || w.Title.ToLower().Contains(keyword));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -145,6 +68,12 @@ public sealed partial class WorkService
                     .Where(c => c.WorkId == w.Work.Id)
                     .Select(c => (CampaignContactStatus?)c.ContactStatus)
                     .FirstOrDefault(),
+                LeadCallAnswered = db.CampaignCustomers.Where(c => c.WorkId == w.Work.Id).Select(c => c.CallAnswered).FirstOrDefault(),
+                w.Work.CustomerCif,
+                w.Work.CustomerName,
+                w.Work.CustomerPhone,
+                w.Work.NextStepType,
+                w.Work.NextStepAt,
                 HasResult = db.WorkTransactions.Any(t => t.WorkId == w.Work.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
                     || w.Work.ResultSubmissions.Any(s => s.Status != SubmissionStatus.Withdrawn),
             })
@@ -178,10 +107,168 @@ public sealed partial class WorkService
                 CanClose(r.Status, r.AssigneeEmployeeId, r.ManagerId, caller.EmployeeId, r.LeadStatus, r.HasResult),
                 CanReopen(r.Status, r.AssigneeEmployeeId, caller.EmployeeId, r.LeadStatus),
                 r.CreationSource,
-                r.ExclusionConfirmedAt))
+                r.ExclusionConfirmedAt,
+                r.CustomerCif,
+                r.CustomerName,
+                r.CustomerPhone,
+                r.LeadStatus is { } leadStatus ? CustomerGroups.Of(leadStatus, r.LeadCallAnswered) : null,
+                r.NextStepType,
+                r.NextStepAt))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);
+    }
+
+    /// <summary>The works the caller may see, narrowed by every filter except the statuses and the page.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons",
+        Justification = "EF Core must translate this predicate to SQL; Npgsql cannot translate StringComparison overloads.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL lower(), using database collation rather than CLR culture.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToLower() to SQL lower().")]
+    private async Task<IQueryable<Work>> FilterAsync(Caller caller, WorkFilterDto filter, CancellationToken cancellationToken)
+    {
+        var customerGroup = CustomerGroups.Parse(filter.CustomerGroup);
+        if (filter.CompletedFrom > filter.CompletedTo)
+        {
+            throw new ValidationException("completedFrom phải trước hoặc bằng completedTo.");
+        }
+
+        var priority = EnumApiFormat.ParseEnum<WorkPriority>(filter.Priority, "priority");
+
+        var hierarchy = await DepartmentHierarchy.LoadAsync(unitOfWork.Departments.Query(), cancellationToken);
+
+        // null = no restriction. Otherwise the set of departments whose employees' works the caller may see.
+        var visibleDepartments = ResolveVisibleDepartments(caller, hierarchy);
+        var ownOnly = visibleDepartments is null && caller.Level < AllScopeLevel;
+
+        var query = unitOfWork.Works.Query();
+
+        if (ownOnly)
+        {
+            query = query.Where(w => w.AssigneeEmployeeId == caller.EmployeeId);
+        }
+        else if (visibleDepartments is not null)
+        {
+            query = query.Where(w => visibleDepartments.Contains(w.AssigneeEmployee.DepartmentId));
+        }
+
+        if (filter.DepartmentId.HasValue)
+        {
+            var departmentId = filter.DepartmentId.Value;
+            if (!hierarchy.Nodes.ContainsKey(departmentId))
+            {
+                throw new NotFoundException("Phòng ban", departmentId);
+            }
+
+            if (visibleDepartments is not null && !visibleDepartments.Contains(departmentId))
+            {
+                throw new ForbiddenException("Bạn không có quyền xem công việc của phòng ban này.");
+            }
+
+            var departments = filter.IncludeChildDepartments ? hierarchy.Subtree(departmentId) : [departmentId];
+            query = query.Where(w => departments.Contains(w.AssigneeEmployee.DepartmentId));
+        }
+
+        if (filter.AssigneeEmployeeId.HasValue)
+        {
+            query = query.Where(w => w.AssigneeEmployeeId == filter.AssigneeEmployeeId.Value);
+        }
+
+        if (filter.WorkTypeId.HasValue)
+        {
+            query = query.Where(w => w.WorkTypeId == filter.WorkTypeId.Value);
+        }
+
+        if (filter.CampaignId.HasValue)
+        {
+            query = query.Where(w => w.BusinessCampaignId == filter.CampaignId.Value);
+        }
+        else if (!filter.IncludeCampaignCustomers && customerGroup is null)
+        {
+            var leadWorkIds = unitOfWork.Repository<CampaignCustomer>().Query().Select(c => c.WorkId);
+            query = query.Where(w => !leadWorkIds.Contains(w.Id));
+        }
+
+        if (customerGroup is not null)
+        {
+            var inGroup = db.CampaignCustomers.Where(CustomerGroups.IsIn(customerGroup)).Select(c => c.WorkId);
+            query = query.Where(w => inGroup.Contains(w.Id));
+        }
+
+        if (filter.CompletedFrom is { } from)
+        {
+            var start = StartOf(from);
+            query = query.Where(w => WorkStatusGroups.Open.Contains(w.Status) || (w.CompletedAt ?? w.UpdatedAt) >= start);
+        }
+
+        if (filter.CompletedTo is { } to)
+        {
+            var end = StartOf(to.AddDays(1));
+            query = query.Where(w => WorkStatusGroups.Open.Contains(w.Status) || (w.CompletedAt ?? w.UpdatedAt) < end);
+        }
+
+        if (priority.HasValue)
+        {
+            query = query.Where(w => w.Priority == priority.Value);
+        }
+
+        if (filter.HideLongOverdue)
+        {
+            var oldest = time.GetBusinessToday().AddDays(-parameters.Value.DashboardOverdueMaxDays);
+            query = query.WithDeadline().Where(w => w.Deadline == null || w.Deadline >= oldest).Select(w => w.Work);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Keyword))
+        {
+            var keyword = filter.Keyword.Trim().ToLowerInvariant();
+            query = query.Where(w => w.Code.ToLower().Contains(keyword) || w.Title.ToLower().Contains(keyword));
+        }
+
+        return query;
+    }
+
+    private static DateTimeOffset StartOf(DateOnly day) => new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeProviderExtensions.BusinessUtcOffset).ToUniversalTime();
+
+    public async Task<WorkSummaryDto> GetSummaryAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var caller = await ResolveCallerAsync(accountId, cancellationToken);
+        var query = await FilterAsync(caller, filter, cancellationToken);
+        var byStatus = await query
+            .GroupBy(w => w.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var today = time.GetBusinessToday();
+        var open = await query
+            .Where(w => WorkStatusGroups.Open.Contains(w.Status))
+            .WithDeadline()
+            .Select(w => new { w.Work.AssigneeEmployeeId, w.Work.Status, IsLate = w.Work.Status == WorkStatus.Overdue || (w.Deadline != null && w.Deadline < today) })
+            .GroupBy(w => w)
+            .Select(g => new { g.Key.AssigneeEmployeeId, g.Key.Status, g.Key.IsLate, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        var employeeIds = open.Select(w => w.AssigneeEmployeeId).Distinct().ToList();
+        var employees = await unitOfWork.Employees.Query()
+            .Where(e => employeeIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.EmployeeCode, e.FullName })
+            .ToListAsync(cancellationToken);
+        return new WorkSummaryDto(
+            Enum.GetValues<WorkStatus>()
+                .Select(s => new CampaignCustomerStatusCountDto(s.ToEnumString(), byStatus.FirstOrDefault(x => x.Status == s)?.Count ?? 0))
+                .ToList(),
+            employees
+                .OrderBy(e => e.EmployeeCode, StringComparer.Ordinal)
+                .Select(e =>
+                {
+                    var mine = open.Where(w => w.AssigneeEmployeeId == e.Id).ToList();
+                    var waiting = mine.Where(w => w.Status == WorkStatus.Submitted).Sum(w => w.Count);
+                    var late = mine.Where(w => w.Status != WorkStatus.Submitted && w.IsLate).Sum(w => w.Count);
+                    var notStarted = mine.Where(w => w.Status == WorkStatus.New && !w.IsLate).Sum(w => w.Count);
+                    var total = mine.Sum(w => w.Count);
+                    return new WorkLoadDto(e.Id, e.EmployeeCode, e.FullName, total, waiting, late, total - waiting - late - notStarted, notStarted);
+                })
+                .ToList());
     }
 
     private static List<WorkStatus> ParseStatuses(List<string>? raw)

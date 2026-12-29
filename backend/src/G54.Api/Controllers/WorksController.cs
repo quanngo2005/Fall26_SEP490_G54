@@ -1,5 +1,6 @@
 using G54.Api.Authorization;
 using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Work;
 using G54.BLL.Services;
@@ -48,6 +49,46 @@ public sealed class WorksController(IWorkService workService, IWorkContactServic
         CancellationToken cancellationToken)
     {
         var result = await workService.GetWorksAsync(User.GetRequiredUserId(), filter, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Works by status and open works by employee, with the filters of the list except its statuses.</summary>
+    [HttpGet("summary")]
+    [HasPermission("work", "read", "Own")]
+    [ProducesResponseType<ApiResponse<WorkSummaryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<WorkSummaryDto>>> GetSummary([FromQuery] WorkFilterDto filter, CancellationToken cancellationToken)
+    {
+        var result = await workService.GetSummaryAsync(User.GetRequiredUserId(), filter, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>The customers of the caller's own works, one row for each customer.</summary>
+    [HttpGet("my-customers")]
+    [HasPermission("work", "read", "Own")]
+    [ProducesResponseType<ApiResponse<MyCustomerListDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ApiResponse<MyCustomerListDto>>> GetMyCustomers(
+        [FromQuery] MyCustomerFilterDto filter,
+        CancellationToken cancellationToken)
+    {
+        var result = await workService.GetMyCustomersAsync(User.GetRequiredUserId(), filter, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>What the bank has done for the customer of this work; codes and KPI only for works the caller may read.</summary>
+    [HttpGet("{id:guid}/service-history")]
+    [HasPermission("work", "read", "Own")]
+    [ProducesResponseType<ApiResponse<ServiceHistoryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<ServiceHistoryDto>>> GetServiceHistory(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await workService.GetServiceHistoryAsync(id, User.GetRequiredUserId(), cancellationToken)
+            ?? throw new NotFoundException("Công việc", id);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

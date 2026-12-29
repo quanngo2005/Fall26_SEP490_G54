@@ -51,6 +51,15 @@ public sealed class WorksControllerDetailTests
         public Task<PagedResult<WorkListItemDto>> GetWorksAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<WorkSummaryDto> GetSummaryAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<MyCustomerListDto> GetMyCustomersAsync(Guid accountId, MyCustomerFilterDto filter, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ServiceHistoryDto?> GetServiceHistoryAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<WorkDetailDto?> GetByIdAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

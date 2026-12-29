@@ -100,6 +100,15 @@ public sealed class WorkOverdueBackgroundServiceTests
         public Task<G54.BLL.Common.Models.PagedResult<WorkListItemDto>> GetWorksAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Not exercised by the overdue sweep.");
 
+        public Task<WorkSummaryDto> GetSummaryAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Not exercised by the overdue sweep.");
+
+        public Task<MyCustomerListDto> GetMyCustomersAsync(Guid accountId, MyCustomerFilterDto filter, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Not exercised by the overdue sweep.");
+
+        public Task<ServiceHistoryDto?> GetServiceHistoryAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Not exercised by the overdue sweep.");
+
         public Task<WorkDetailDto?> GetByIdAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Not exercised by the overdue sweep.");
 

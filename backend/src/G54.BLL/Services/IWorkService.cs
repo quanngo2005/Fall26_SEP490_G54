@@ -19,6 +19,15 @@ public interface IWorkService
         WorkFilterDto filter,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Counts for the tabs and the load chart, with the filters of <see cref="GetWorksAsync"/> except its statuses.</summary>
+    Task<WorkSummaryDto> GetSummaryAsync(Guid accountId, WorkFilterDto filter, CancellationToken cancellationToken = default);
+
+    /// <summary>The customers of the caller's own works, in and outside campaigns, one row for each customer.</summary>
+    Task<MyCustomerListDto> GetMyCustomersAsync(Guid accountId, MyCustomerFilterDto filter, CancellationToken cancellationToken = default);
+
+    /// <summary>What the bank has done for the customer of a work; null when the caller may not read that work.</summary>
+    Task<ServiceHistoryDto?> GetServiceHistoryAsync(Guid id, Guid accountId, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Null when the work is unknown or outside the caller's <c>work:read</c> scope (assignee, assignee's direct manager,
     /// or the department scope over the assignee's department).

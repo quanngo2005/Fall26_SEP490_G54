@@ -29,6 +29,20 @@ public sealed class WorkFilterDto
     /// </summary>
     public Guid? CampaignId { get; set; }
 
+    /// <summary>Without a <see cref="CampaignId"/>, also return the works of campaign customers.</summary>
+    public bool IncludeCampaignCustomers { get; set; }
+
+    /// <summary>Only works of campaign customers in this group, one of <c>CustomerGroups</c>.</summary>
+    public string? CustomerGroup { get; set; }
+
+    /// <summary>
+    /// Business days, both included. Ended works are limited to those that ended in the range; open works always stay. A work
+    /// that ended before the end day was kept counts on the day it was last updated.
+    /// </summary>
+    public DateOnly? CompletedFrom { get; set; }
+
+    public DateOnly? CompletedTo { get; set; }
+
     /// <summary>LOW, MEDIUM, HIGH or CRITICAL (any casing).</summary>
     public string? Priority { get; set; }
 
@@ -66,4 +80,10 @@ public sealed record WorkListItemDto(
     bool CanClose,
     bool CanReopen,
     string? CreationSource,
-    DateTimeOffset? ExclusionConfirmedAt);
+    DateTimeOffset? ExclusionConfirmedAt,
+    string? CustomerCif = null,
+    string? CustomerName = null,
+    string? CustomerPhone = null,
+    string? CustomerGroup = null,
+    string? NextStepType = null,
+    DateTimeOffset? NextStepAt = null);
