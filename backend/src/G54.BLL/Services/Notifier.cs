@@ -12,6 +12,8 @@ public sealed class Notifier(
     TimeProvider time,
     ILogger<Notifier> logger) : INotifier
 {
+    private const int MaxPushConcurrency = 8;
+
     private static readonly Action<ILogger, Exception?> LogPublishFailed =
         LoggerMessage.Define(LogLevel.Warning, new EventId(1, "NotificationPublishFailed"), "A notification could not be stored");
 
@@ -51,17 +53,28 @@ public sealed class Notifier(
                 .Where(employee => senderIds.Contains(employee.Id))
                 .ToDictionaryAsync(employee => employee.Id, employee => employee.FullName, cancellationToken);
 
-        foreach (var row in rows)
+        if (rows.Count == 1)
         {
-            var senderName = row.SenderEmployeeId is { } senderId ? senderNames.GetValueOrDefault(senderId) : null;
-            try
-            {
-                await pusher.PushAsync(row.RecipientEmployeeId, NotificationMapper.ToDto(row, senderName), cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                LogPushFailed(logger, row.RecipientEmployeeId, ex);
-            }
+            await PushOneAsync(rows[0], senderNames, cancellationToken);
+            return;
+        }
+
+        await Parallel.ForEachAsync(
+            rows,
+            new ParallelOptions { MaxDegreeOfParallelism = MaxPushConcurrency, CancellationToken = cancellationToken },
+            async (row, ct) => await PushOneAsync(row, senderNames, ct));
+    }
+
+    private async Task PushOneAsync(Notification row, Dictionary<Guid, string> senderNames, CancellationToken cancellationToken)
+    {
+        var senderName = row.SenderEmployeeId is { } senderId ? senderNames.GetValueOrDefault(senderId) : null;
+        try
+        {
+            await pusher.PushAsync(row.RecipientEmployeeId, NotificationMapper.ToDto(row, senderName), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogPushFailed(logger, row.RecipientEmployeeId, ex);
         }
     }
 

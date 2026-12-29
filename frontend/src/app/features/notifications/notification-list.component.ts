@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   computed,
@@ -16,13 +15,16 @@ import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
-  NOTIFICATION_TYPES,
+  NOTIFICATION_TYPE_GROUPS,
   notificationLink,
   NotificationItem,
   NotificationQuery,
-  NotificationRecipientOption,
   NotificationSeverity,
   NotificationType,
+  NotificationTypeGroup,
+  notificationTypeGroup,
+  notificationTypesInGroup,
+  relativeTimeParts,
 } from '../../core/notification.models';
 import { NotificationService } from '../../core/notification.service';
 import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
@@ -35,13 +37,12 @@ import {
 
 const PAGE_SIZE = 20;
 const DATE_TIME = 'DD/MM/YYYY HH:mm';
-const TITLE_MAX = 200;
-const BODY_MAX = 2000;
+const SEARCH_DEBOUNCE_MS = 300;
 
 type ReadFilter = 'all' | 'unread' | 'read';
-type SendTarget = 'scope' | 'picked';
+type QuickTab = 'all' | 'unread' | 'important' | 'custom';
 
-/** SCR-NTF-01: the signed-in user's inbox, plus announcements for managers. Contract: docs/api/NOTIFICATION_CONTRACT.md. */
+/** SCR-NTF-01: the signed-in user's inbox with quick tabs, grouped filters, detail drawer, and mobile cards. Contract: docs/api/NOTIFICATION_CONTRACT.md. */
 @Component({
   selector: 'app-notification-list',
   imports: [
@@ -57,8 +58,9 @@ type SendTarget = 'scope' | 'picked';
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
-    '../../shared/ui/modal.scss',
+    '../../shared/ui/drawer.scss',
     './notification-list.component.scss',
+    './notification-list.component.part2.scss',
   ],
 })
 export class NotificationListComponent extends LocalizedComponent {
@@ -67,13 +69,13 @@ export class NotificationListComponent extends LocalizedComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private listRequest?: Subscription;
+  private searchTimer?: ReturnType<typeof setTimeout>;
 
   readonly pageSize = PAGE_SIZE;
-  readonly titleMax = TITLE_MAX;
-  readonly bodyMax = BODY_MAX;
 
   readonly keyword = signal('');
   readonly readFilter = signal<ReadFilter>('all');
+  readonly typeGroup = signal<NotificationTypeGroup | ''>('');
   readonly typeFilter = signal<NotificationType | ''>('');
   readonly severityFilter = signal<NotificationSeverity | ''>('');
   readonly page = signal(1);
@@ -83,6 +85,7 @@ export class NotificationListComponent extends LocalizedComponent {
   readonly loading = signal(false);
   readonly failed = signal(false);
   readonly markingAll = signal(false);
+  readonly selected = signal<NotificationItem | null>(null);
 
   readonly canSend = computed(() =>
     (this.auth.currentUser()?.permissions ?? []).some(
@@ -90,6 +93,15 @@ export class NotificationListComponent extends LocalizedComponent {
     ),
   );
   readonly unreadCount = this.api.unreadCount;
+
+  readonly activeQuickTab = computed<QuickTab>(() => {
+    const read = this.readFilter();
+    const sev = this.severityFilter();
+    if (read === 'all' && sev === '') return 'all';
+    if (read === 'unread' && sev === '') return 'unread';
+    if (read === 'all' && sev === 'IMPORTANT') return 'important';
+    return 'custom';
+  });
 
   readonly readOptions = computed<SelectOption<ReadFilter>[]>(() => {
     const t = this.localization.notificationCenter;
@@ -99,13 +111,29 @@ export class NotificationListComponent extends LocalizedComponent {
       { value: 'read', label: t.filterRead },
     ];
   });
-  readonly typeOptions = computed<SelectOption<NotificationType | ''>[]>(() => {
+
+  readonly groupOptions = computed<SelectOption<NotificationTypeGroup | ''>[]>(() => {
     const t = this.localization.notificationCenter;
     return [
-      { value: '', label: t.typeAll },
-      ...NOTIFICATION_TYPES.map((type) => ({ value: type, label: t.types[type] })),
+      { value: '', label: t.groupAll },
+      ...NOTIFICATION_TYPE_GROUPS.map((group) => ({ value: group, label: t.groups[group] })),
     ];
   });
+
+  readonly typeOptions = computed<SelectOption<NotificationType | ''>[]>(() => {
+    const t = this.localization.notificationCenter;
+    const group = this.typeGroup();
+    const list = notificationTypesInGroup(group);
+    return [
+      { value: '', label: t.typeAll },
+      ...list.map((type) => ({
+        value: type,
+        label: t.types[type],
+        sublabel: group ? undefined : t.groups[notificationTypeGroup(type)],
+      })),
+    ];
+  });
+
   readonly severityOptions = computed<SelectOption<NotificationSeverity | ''>[]>(() => {
     const t = this.localization.notificationCenter;
     return [
@@ -114,73 +142,119 @@ export class NotificationListComponent extends LocalizedComponent {
       { value: 'NORMAL', label: t.severities.NORMAL },
     ];
   });
+
   readonly hasFilters = computed(
     () =>
       !!this.keyword() ||
       this.readFilter() !== 'all' ||
+      !!this.typeGroup() ||
       !!this.typeFilter() ||
       !!this.severityFilter(),
   );
 
-  // Send announcement dialog
-  readonly sendOpen = signal(false);
-  readonly sendTitle = signal('');
-  readonly sendBody = signal('');
-  readonly sendSeverity = signal<NotificationSeverity>('NORMAL');
-  readonly sendTarget = signal<SendTarget>('scope');
-  readonly sendSearch = signal('');
-  readonly sendPicked = signal<ReadonlySet<string>>(new Set());
-  readonly recipients = signal<NotificationRecipientOption[]>([]);
-  readonly recipientsLoading = signal(false);
-  readonly recipientsFailed = signal(false);
-  readonly sending = signal(false);
-  readonly sendError = signal<string | null>(null);
-  readonly sentCount = signal<number | null>(null);
-  readonly titleInvalid = computed(() => !this.sendTitle().trim());
-  readonly sendBlocked = computed(
-    () =>
-      this.sending() ||
-      this.titleInvalid() ||
-      this.sendTitle().trim().length > TITLE_MAX ||
-      this.sendBody().length > BODY_MAX ||
-      (this.sendTarget() === 'picked' && this.sendPicked().size === 0),
-  );
-  readonly severitySendOptions = computed<SelectOption<NotificationSeverity>[]>(() => {
-    const t = this.localization.notificationCenter;
-    return [
-      { value: 'NORMAL', label: t.severities.NORMAL },
-      { value: 'IMPORTANT', label: t.severities.IMPORTANT },
-    ];
-  });
-  readonly visibleRecipients = computed(() => {
-    const text = this.sendSearch().trim().toLowerCase();
-    if (!text) return this.recipients();
-    return this.recipients().filter((r) =>
-      `${r.fullName} ${r.employeeCode} ${r.departmentName}`.toLowerCase().includes(text),
-    );
-  });
-
   constructor() {
     super();
-    this.destroyRef.onDestroy(() => this.listRequest?.unsubscribe());
+    this.destroyRef.onDestroy(() => {
+      this.listRequest?.unsubscribe();
+      clearTimeout(this.searchTimer);
+    });
     this.load();
     // A live notification refreshes the first page so the list never lags behind the bell.
     effect(() => {
-      this.api.arrivals();
+      const arrivals = this.api.arrivals();
       untracked(() => {
-        if (this.page() === 1 && this.api.arrivals() > 0) this.load();
+        if (this.page() === 1 && arrivals > 0) this.load();
+      });
+    });
+    // Keep the table and drawer synchronized when a notification is read from the bell dropdown or a toast.
+    effect(() => {
+      const updated = this.api.lastRead();
+      if (!updated) return;
+      untracked(() => this.applyExternalRead(updated));
+    });
+    effect(() => {
+      const version = this.api.allReadVersion();
+      if (version === 0) return;
+      untracked(() => {
+        const readAt = new Date().toISOString();
+        const current = this.selected();
+        if (current && !current.isRead) {
+          this.selected.set({ ...current, isRead: true, readAt: current.readAt ?? readAt });
+        }
+        if (this.readFilter() === 'unread') {
+          this.items.set([]);
+          this.totalCount.set(0);
+        } else {
+          this.items.update((rows) =>
+            rows.map((row) => ({ ...row, isRead: true, readAt: row.readAt ?? readAt })),
+          );
+        }
       });
     });
   }
 
+  selectQuickTab(tab: 'all' | 'unread' | 'important'): void {
+    if (tab === 'all') {
+      this.readFilter.set('all');
+      this.severityFilter.set('');
+    } else if (tab === 'unread') {
+      this.readFilter.set('unread');
+      this.severityFilter.set('');
+    } else {
+      this.readFilter.set('all');
+      this.severityFilter.set('IMPORTANT');
+    }
+    this.applyFilters();
+  }
+
+  onKeywordChange(value: string): void {
+    this.keyword.set(value);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.applyFilters(), SEARCH_DEBOUNCE_MS);
+  }
+
+  clearKeyword(): void {
+    clearTimeout(this.searchTimer);
+    this.keyword.set('');
+    this.applyFilters();
+  }
+
+  onReadFilterChange(value: ReadFilter): void {
+    this.readFilter.set(value);
+    this.applyFilters();
+  }
+
+  onTypeGroupChange(group: NotificationTypeGroup | ''): void {
+    this.typeGroup.set(group);
+    const currentType = this.typeFilter();
+    if (group && currentType && notificationTypeGroup(currentType) !== group) {
+      this.typeFilter.set('');
+      this.applyFilters();
+    }
+  }
+
+  onTypeFilterChange(value: NotificationType | ''): void {
+    this.typeFilter.set(value);
+    if (value) this.typeGroup.set(notificationTypeGroup(value));
+    this.applyFilters();
+  }
+
+  onSeverityFilterChange(value: NotificationSeverity | ''): void {
+    this.severityFilter.set(value);
+    this.applyFilters();
+  }
+
   applyFilters(): void {
+    clearTimeout(this.searchTimer);
     this.page.set(1);
     this.load();
   }
 
   clearFilters(): void {
+    clearTimeout(this.searchTimer);
     this.keyword.set('');
     this.readFilter.set('all');
+    this.typeGroup.set('');
     this.typeFilter.set('');
     this.severityFilter.set('');
     this.applyFilters();
@@ -213,23 +287,44 @@ export class NotificationListComponent extends LocalizedComponent {
       });
   }
 
-  open(item: NotificationItem): void {
+  inspect(item: NotificationItem): void {
+    this.selected.set(item);
     if (!item.isRead) {
       this.api
         .markRead(item)
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
-          next: (updated) =>
-            this.items.update((rows) => rows.map((row) => (row.id === updated.id ? updated : row))),
+          next: (updated) => this.applyExternalRead(updated),
           error: () => undefined,
         });
     }
-    const link = notificationLink(item);
-    if (link) void this.router.navigate(link.commands, { state: link.state });
+  }
+
+  @HostListener('document:keydown.escape')
+  closeDrawer(): void {
+    if (this.selected()) this.selected.set(null);
+  }
+
+  open(item: NotificationItem, event?: Event): void {
+    event?.stopPropagation();
+    const link = notificationLink(item, this.auth.currentUser()?.permissions);
+    if (!item.isRead) {
+      this.api
+        .markRead(item)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (updated) => this.applyExternalRead(updated),
+          error: () => undefined,
+        });
+    }
+    if (link) {
+      this.selected.set(null);
+      void this.router.navigate(link.commands, { state: link.state });
+    }
   }
 
   hasLink(item: NotificationItem): boolean {
-    return notificationLink(item) !== null;
+    return notificationLink(item, this.auth.currentUser()?.permissions) !== null;
   }
 
   markAllRead(): void {
@@ -249,6 +344,10 @@ export class NotificationListComponent extends LocalizedComponent {
       });
   }
 
+  openSend(): void {
+    void this.router.navigate(['/work-announcements'], { queryParams: { from: 'notifications' } });
+  }
+
   typeLabel(type: NotificationType): string {
     return this.localization.notificationCenter.types[type] ?? type;
   }
@@ -257,94 +356,33 @@ export class NotificationListComponent extends LocalizedComponent {
     return this.i18n.formatDate(value, DATE_TIME);
   }
 
-  // ---- send announcement ----
-
-  openSend(): void {
-    this.sendTitle.set('');
-    this.sendBody.set('');
-    this.sendSeverity.set('NORMAL');
-    this.sendTarget.set('scope');
-    this.sendSearch.set('');
-    this.sendPicked.set(new Set());
-    this.sendError.set(null);
-    this.sentCount.set(null);
-    this.sendOpen.set(true);
-    if (this.recipients().length === 0) this.loadRecipients();
-  }
-
-  @HostListener('document:keydown.escape')
-  closeSend(): void {
-    if (!this.sending()) this.sendOpen.set(false);
-  }
-
-  loadRecipients(): void {
-    this.recipientsLoading.set(true);
-    this.recipientsFailed.set(false);
-    this.api
-      .recipients()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (list) => {
-          this.recipients.set(list);
-          this.recipientsLoading.set(false);
-        },
-        error: () => {
-          this.recipientsFailed.set(true);
-          this.recipientsLoading.set(false);
-        },
+  relativeTime(value: string): string {
+    const parts = relativeTimeParts(value);
+    const r = this.localization.notificationCenter.relative;
+    if (parts.kind === 'justNow') return r.justNow;
+    if (parts.kind === 'minutes') {
+      return this.i18n.translate('notificationCenter.relative.minutes', {
+        count: parts.value ?? 1,
       });
+    }
+    if (parts.kind === 'hours') {
+      return this.i18n.translate('notificationCenter.relative.hours', { count: parts.value ?? 1 });
+    }
+    if (parts.kind === 'yesterday') return r.yesterday;
+    return this.i18n.formatDate(value, DATE_TIME);
   }
 
-  togglePicked(id: string): void {
-    this.sendPicked.update((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
-  pickAllVisible(): void {
-    this.sendPicked.update((current) => {
-      const next = new Set(current);
-      for (const r of this.visibleRecipients()) next.add(r.id);
-      return next;
-    });
-  }
-
-  clearPicked(): void {
-    this.sendPicked.set(new Set());
-  }
-
-  send(): void {
-    if (this.sendBlocked()) return;
-    this.sending.set(true);
-    this.sendError.set(null);
-    this.api
-      .send({
-        title: this.sendTitle().trim(),
-        body: this.sendBody().trim() || undefined,
-        severity: this.sendSeverity(),
-        recipientEmployeeIds: this.sendTarget() === 'picked' ? [...this.sendPicked()] : undefined,
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (count) => {
-          this.sending.set(false);
-          this.sentCount.set(count);
-        },
-        error: (error: HttpErrorResponse) => {
-          this.sending.set(false);
-          const messages =
-            (error?.error as { errors?: string[]; message?: string } | undefined) ?? {};
-          this.sendError.set(
-            error?.status === 403
-              ? this.localization.notificationCenter.sendForbidden
-              : (messages.errors?.[0] ??
-                  messages.message ??
-                  this.localization.notificationCenter.sendFailed),
-          );
-        },
-      });
+  private applyExternalRead(updated: NotificationItem): void {
+    if (this.selected()?.id === updated.id) this.selected.set(updated);
+    if (!this.items().some((row) => row.id === updated.id)) return;
+    if (this.readFilter() === 'unread') {
+      const remaining = this.items().filter((row) => row.id !== updated.id);
+      this.items.set(remaining);
+      this.totalCount.update((count) => Math.max(0, count - 1));
+      if (remaining.length === 0 && this.totalCount() > 0) this.load();
+      return;
+    }
+    this.items.update((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
   }
 
   private buildQuery(): NotificationQuery {

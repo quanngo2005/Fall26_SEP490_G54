@@ -159,18 +159,64 @@ describe('NotificationService', () => {
     expect(service.toasts()).toEqual([]);
   }));
 
-  it('keeps only the newest items in the dropdown', () => {
+  it('keeps only the newest items in the dropdown and deduplicates beyond the dropdown window', () => {
     for (let i = 0; i < 12; i++) service.receive(item(`n${i}`));
     expect(service.recent().length).toBe(8);
     expect(service.recent()[0].id).toBe('n11');
     expect(service.unreadCount()).toBe(12);
+
+    service.receive(item('n0'));
+    expect(service.unreadCount()).toBe(12);
+    expect(service.arrivals()).toBe(12);
   });
 
-  it('forgets the previous user at sign-out', () => {
+  it('forgets the previous user and clears toast timers at sign-out', fakeAsync(() => {
     service.receive(item('x', { severity: 'IMPORTANT' }));
     service.deactivate();
     expect(service.unreadCount()).toBe(0);
     expect(service.recent()).toEqual([]);
     expect(service.toasts()).toEqual([]);
+    expect(service.overflowToastCount()).toBe(0);
+    expect(service.lastRead()).toBeNull();
+    tick(9000);
+    expect(service.toasts()).toEqual([]);
+  }));
+
+  it('notifies subscribers via lastRead and allReadVersion signals', () => {
+    service.unreadCount.set(2);
+    service.recent.set([item('a'), item('b')]);
+
+    service.markRead(item('a')).subscribe();
+    const updated = item('a', { isRead: true, readAt: '2026-11-17T10:00:00Z' });
+    http.expectOne(`${url}/a/read`).flush(envelope(updated));
+    expect(service.lastRead()?.id).toBe('a');
+
+    const before = service.allReadVersion();
+    service.markAllRead().subscribe();
+    http.expectOne(`${url}/read-all`).flush(envelope({ count: 1 }));
+    expect(service.allReadVersion()).toBe(before + 1);
+    expect(service.recent().every((r) => r.isRead && r.readAt !== null)).toBeTrue();
   });
+
+  it('pauses toast auto-dismiss while hovered and tracks overflow count beyond 3 important toasts', fakeAsync(() => {
+    service.receive(item('t1', { severity: 'IMPORTANT' }));
+    tick(5000);
+    service.pauseToast('t1');
+    tick(10000);
+    expect(service.toasts().map((t) => t.id)).toEqual(['t1']);
+
+    service.resumeToast('t1');
+    tick(3500);
+    expect(service.toasts()).toEqual([]);
+
+    for (let i = 1; i <= 5; i++) {
+      service.receive(item(`b${i}`, { severity: 'IMPORTANT' }));
+    }
+    expect(service.toasts().length).toBe(3);
+    expect(service.overflowToastCount()).toBe(2);
+
+    service.clearOverflowToasts();
+    expect(service.overflowToastCount()).toBe(0);
+    tick(9000);
+  }));
 });

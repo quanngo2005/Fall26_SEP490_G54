@@ -1515,7 +1515,7 @@ public sealed partial class EvaluationService(
     private async Task NotifyCalibrationSubmittedAsync(
         Department department, EvaluationPeriod period, Employee reviewer, CancellationToken cancellationToken)
     {
-        var branchManagerIds = await NotificationRecipients.ActiveBranchManagersAsync(db, cancellationToken);
+        var branchManagerIds = await NotificationRecipients.ActiveBranchManagersInBranchAsync(db, department.Id, cancellationToken);
         if (reviewer.ManagerId is { } reviewerManagerId && !branchManagerIds.Contains(reviewerManagerId))
         {
             branchManagerIds.Add(reviewerManagerId);

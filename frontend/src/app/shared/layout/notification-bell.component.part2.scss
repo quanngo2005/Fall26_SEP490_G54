@@ -1,0 +1,89 @@
+.panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 2px solid transparent;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.panel-tab:hover {
+  color: #0f172a;
+}
+
+.panel-tab.is-active {
+  border-bottom-color: #002b49;
+  color: #002b49;
+}
+
+.panel-tab-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.state p {
+  margin: 0 0 10px;
+}
+
+.retry-button {
+  padding: 5px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.retry-button:hover {
+  background: #f1f5f9;
+}
+
+.item-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.item-important-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.item-meta {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.item-sep {
+  color: #cbd5e1;
+}
+
+.item-sender {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}

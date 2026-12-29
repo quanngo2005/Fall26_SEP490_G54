@@ -37,10 +37,9 @@ public sealed class NotificationService(
             throw new ForbiddenException("Bạn không có quyền gửi thông báo.");
         }
 
-        await EnsureRelatedExistsAsync(input, cancellationToken);
-
         var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
         var scope = AccessScope.DepartmentsInScope(level, sender.DepartmentId, hierarchy);
+        await EnsureRelatedExistsAsync(input, scope, cancellationToken);
         var recipientIds = await ResolveRecipientsAsync(sender.Id, input.RecipientIds, scope, cancellationToken);
 
         var drafts = recipientIds
@@ -179,6 +178,14 @@ public sealed class NotificationService(
     {
         var employeeId = await GetEmployeeIdAsync(userId, cancellationToken);
         var now = time.GetUtcNow();
+        if (db.Database.IsRelational())
+        {
+            var updated = await db.Notifications
+                .Where(n => n.RecipientEmployeeId == employeeId && n.ReadAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(n => n.ReadAt, now), cancellationToken);
+            return new NotificationCountDto(updated);
+        }
+
         var unread = await db.Notifications
             .Where(n => n.RecipientEmployeeId == employeeId && n.ReadAt == null)
             .ToListAsync(cancellationToken);
@@ -245,7 +252,7 @@ public sealed class NotificationService(
         return candidates.Select(c => c.Id).ToList();
     }
 
-    private async Task EnsureRelatedExistsAsync(ValidInput input, CancellationToken cancellationToken)
+    private async Task EnsureRelatedExistsAsync(ValidInput input, HashSet<Guid>? scope, CancellationToken cancellationToken)
     {
         if (input.RelatedType is null)
         {
@@ -253,12 +260,42 @@ public sealed class NotificationService(
         }
 
         var id = input.RelatedId!.Value;
-        var exists = input.RelatedType == NotificationRelatedType.Work
-            ? await db.Works.AnyAsync(w => w.Id == id, cancellationToken)
-            : await db.BusinessCampaigns.AnyAsync(c => c.Id == id, cancellationToken);
-        if (!exists)
+        if (input.RelatedType == NotificationRelatedType.Work)
         {
-            throw new NotFoundException(input.RelatedType == NotificationRelatedType.Work ? "Công việc" : "Chiến dịch", id);
+            var work = await db.Works.AsNoTracking()
+                .Where(w => w.Id == id)
+                .Select(w => new { w.Id, DepartmentId = w.AssigneeEmployee.DepartmentId })
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? throw new NotFoundException("Công việc", id);
+
+            if (scope is not null && !scope.Contains(work.DepartmentId))
+            {
+                throw new ForbiddenException("Chỉ được liên kết công việc trong phạm vi phòng ban của bạn.");
+            }
+
+            return;
+        }
+
+        var campaign = await db.BusinessCampaigns.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new
+            {
+                c.Id,
+                c.OwnerDepartmentId,
+                ParticipantDepartmentIds = c.Participants.Select(p => p.Employee.DepartmentId).ToList(),
+            })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException("Chiến dịch", id);
+
+        if (scope is not null)
+        {
+            var inScope = campaign.OwnerDepartmentId.HasValue
+                ? scope.Contains(campaign.OwnerDepartmentId.Value)
+                : campaign.ParticipantDepartmentIds.Any(scope.Contains);
+            if (!inScope)
+            {
+                throw new ForbiddenException("Chỉ được liên kết chiến dịch trong phạm vi phòng ban của bạn.");
+            }
         }
     }
 

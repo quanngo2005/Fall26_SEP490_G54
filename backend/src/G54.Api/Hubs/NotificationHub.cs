@@ -11,6 +11,7 @@ namespace G54.Api.Hubs;
 /// Contract: docs/api/NOTIFICATION_CONTRACT.md.
 /// </summary>
 [Authorize]
+[HasPermission("notification", "read", "Own")]
 public sealed class NotificationHub(INotificationService notifications) : Hub
 {
     public const string Path = "/hubs/notifications";
