@@ -2422,9 +2422,14 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_work_target_value", "target_value IS NULL OR target_value >= 0");
                 table.HasCheckConstraint("ck_work_outcome", "outcome IN ('SUCCESS', 'REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'DISCONTINUED', 'CREATED_BY_MISTAKE')");
                 table.HasCheckConstraint("ck_work_creation_source", "creation_source IN ('ASSIGNED', 'SELF', 'CAMPAIGN')");
+                table.HasCheckConstraint(
+                    "ck_work_next_step",
+                    "(next_step_type IS NULL) = (next_step_at IS NULL) AND (next_step_type IS NULL OR next_step_type IN ('CALL_BACK', 'APPOINTMENT', 'SEND_DOCUMENTS'))");
             });
 
             entity.HasIndex(e => e.AssigneeEmployeeId, "ix_work_assignee");
+
+            entity.HasIndex(e => e.CustomerId, "ix_work_customer");
 
             entity.HasIndex(e => e.BusinessCampaignId, "ix_work_campaign");
 
@@ -2463,6 +2468,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.CreationSource).HasMaxLength(20).HasColumnName("creation_source");
             entity.Property(e => e.ExclusionConfirmedBy).HasColumnName("exclusion_confirmed_by");
             entity.Property(e => e.ExclusionConfirmedAt).HasColumnName("exclusion_confirmed_at");
+            entity.Property(e => e.CustomerId).HasColumnName("customer_id");
+            entity.Property(e => e.CustomerPhone).HasMaxLength(20).HasColumnName("customer_phone");
+            entity.Property(e => e.NextStepType).HasMaxLength(20).HasColumnName("next_step_type");
+            entity.Property(e => e.NextStepAt).HasColumnName("next_step_at");
             entity.Property(e => e.ParentWorkId).HasColumnName("parent_work_id");
             entity.Property(e => e.PlannedEndDate).HasColumnName("planned_end_date");
             entity.Property(e => e.PlannedStartDate).HasColumnName("planned_start_date");
@@ -2496,6 +2505,11 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ExclusionConfirmedBy)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_work_exclusion_confirmed_by");
+
+            entity.HasOne<Customer>().WithMany()
+                .HasForeignKey(d => d.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_work_customer");
 
             entity.HasOne(d => d.ParentWork).WithMany(p => p.InverseParentWork)
                 .HasForeignKey(d => d.ParentWorkId)

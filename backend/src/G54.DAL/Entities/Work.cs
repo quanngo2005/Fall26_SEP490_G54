@@ -60,6 +60,16 @@ public partial class Work : IBaseEntity
 
     public DateTimeOffset? ExclusionConfirmedAt { get; set; }
 
+    /// <summary>The shared customer of <c>CustomerCif</c>; null while no customer with that CIF is on record.</summary>
+    public Guid? CustomerId { get; set; }
+
+    public string? CustomerPhone { get; set; }
+
+    /// <summary>What the assignee plans to do next with the customer, one of <see cref="ContactNextStep"/>; set together with <see cref="NextStepAt"/>.</summary>
+    public string? NextStepType { get; set; }
+
+    public DateTimeOffset? NextStepAt { get; set; }
+
     public WorkPriority Priority { get; set; }
     public WorkStatus Status { get; set; }
 

@@ -31,7 +31,11 @@ public partial class AppDbContext
 
         modelBuilder.Entity<WorkActivity>(entity =>
         {
-            entity.ToTable("work_activity");
+            entity.ToTable("work_activity", table =>
+            {
+                table.HasCheckConstraint("ck_work_activity_channel", "channel IN ('CALL', 'MESSAGE', 'MEETING')");
+                table.HasCheckConstraint("ck_work_activity_contact_result", "contact_result IN ('NO_ANSWER', 'TALKED', 'AGREED', 'LOST')");
+            });
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasDefaultValueSql("gen_random_uuid()").HasColumnName("id");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
@@ -39,6 +43,10 @@ public partial class AppDbContext
             entity.Property(e => e.Action).HasMaxLength(30).HasColumnName("action");
             entity.Property(e => e.Message).HasMaxLength(1500).HasColumnName("message");
             entity.Property(e => e.Detail).HasColumnType("jsonb").HasColumnName("detail");
+            entity.Property(e => e.Channel).HasMaxLength(20).HasColumnName("channel");
+            entity.Property(e => e.ContactResult).HasMaxLength(30).HasColumnName("contact_result");
+            entity.Property(e => e.NextAppointmentAt).HasColumnName("next_appointment_at");
+            entity.Property(e => e.UndoneAt).HasColumnName("undone_at");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
             entity.HasIndex(e => new { e.WorkId, e.CreatedAt }).HasDatabaseName("ix_work_activity_work");
             entity.HasOne(e => e.Work).WithMany(w => w.Activities)
