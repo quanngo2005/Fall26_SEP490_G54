@@ -54,7 +54,7 @@ public sealed class WorkBaselineLedgerTests
             {
                 Decision = decision,
                 Feedback = "Bổ sung chứng từ gốc.",
-                ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(2),
+                ResubmitDeadline = Clock.GetBusinessNow().AddDays(2),
             });
     }
 

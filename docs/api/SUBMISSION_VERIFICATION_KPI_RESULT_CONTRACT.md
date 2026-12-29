@@ -67,7 +67,7 @@ Mọi response (thành công **và** lỗi, kể cả 400 model-validation, 401/
 | GET | `/verifications` | query (xem 2.2.2) | 200 `PagedResult<VerificationQueueItemDto>` |
 | GET | `/verifications/{submissionId}/dossier` | — | 200 `VerificationDossierDto` |
 | POST | `/verifications/{submissionId}/decision` | `SubmitVerificationDecisionDto` | 200 `VerificationDecisionResultDto` |
-| GET | `/verifications/{submissionId}/history` | — | 200 `VerificationHistoryDto[]` |
+| GET | `/verifications/{submissionId}/history` | — | 200 `VerificationHistoryDto[]` (có `resubmitDeadline` dạng `YYYY-MM-DD` và `reasonCategory`, `null` với dữ liệu cũ) |
 
 #### 2.2.2 Hàng chờ thẩm định (`GET /verifications`) — IMPLEMENTED (GB-668)
 Quyền `verification:decide` từ phạm vi `Dept` trở lên. `Own` hoặc không có quyền → 403 `FORBIDDEN`.
@@ -109,7 +109,8 @@ Lỗi: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOU
 {
   "decision": "APPROVED | REVISION_REQUIRED | REJECTED",
   "feedback": "bắt buộc >= 10 ký tự khi REVISION_REQUIRED/REJECTED",
-  "resubmitDeadline": "2026-10-20T10:00:00+07:00 (bắt buộc khi REVISION_REQUIRED, phải > now)",
+  "resubmitDeadline": "2026-10-20T10:00:00+07:00 (bắt buộc khi REVISION_REQUIRED, phải > hiện tại theo đồng hồ nghiệp vụ; lưu thành ngày theo giờ Việt Nam)",
+  "reasonCategory": "EMPLOYEE_ERROR | CUSTOMER_REQUEST (chỉ dùng khi REVISION_REQUIRED; thiếu thì lưu EMPLOYEE_ERROR)",
   "checklistResults": [{ "standardId": "STD-01", "isPassed": true }]
 }
 ```
@@ -205,7 +206,7 @@ DTO: `backend/src/G54.BLL/Dtos/KpiResult/KpiResultDto.cs`. Một `KpiResultDto` 
 | Tình huống | HTTP | errorCode |
 |---|---|---|
 | Submission không tồn tại (dossier, decision, history) | 404 | `NOT_FOUND` |
-| `decision` ngoài `APPROVED / REVISION_REQUIRED / REJECTED`; feedback < 10 ký tự; thiếu/sai `resubmitDeadline` | 400 | `VALIDATION_ERROR` |
+| `decision` ngoài `APPROVED / REVISION_REQUIRED / REJECTED`; feedback < 10 ký tự; thiếu/sai `resubmitDeadline`; `reasonCategory` ngoài hai giá trị | 400 | `VALIDATION_ERROR` |
 | Người thẩm định chính là người nộp (BR-02) | 422 | `MAKER_CANNOT_BE_CHECKER` |
 | Submission đã `APPROVED` — khóa vĩnh viễn (BR-13) | 409 | `EVIDENCE_LOCKED` |
 | Submission ở `DRAFT / REJECTED / WITHDRAWN` | 409 | `VERIFICATION_INVALID_STATE` |

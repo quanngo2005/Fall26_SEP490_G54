@@ -200,7 +200,7 @@ Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Cus
 
 ## 7. Trả lại và hạn bổ sung (P3-3; W07, W09)
 
-`SubmitVerificationDecisionDto` thêm `reasonCategory`, bắt buộc khi `REVISION_REQUIRED`:
+`SubmitVerificationDecisionDto` thêm `reasonCategory` khi `REVISION_REQUIRED`. Tạm thời thiếu thì lưu `EMPLOYEE_ERROR`; bắt buộc khi màn thẩm định đã gửi:
 
 | `reasonCategory` | Nghĩa | Mốc tính đúng hạn |
 |---|---|---|
@@ -210,7 +210,6 @@ Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Cus
 - `resubmitDeadline` giữ kiểu hiện tại trong request, lưu thành ngày theo giờ Việt Nam và so với đồng hồ nghiệp vụ, không dùng giờ máy.
 - `work.planned_end_date` là hạn gốc, không bị ghi đè. `VerificationHistoryDto` thêm `resubmitDeadline`, `reasonCategory`.
 - `WorkDetailDto` và `WorkListItemDto` thêm `effectiveDeadline`: hạn bổ sung của lần trả lại mới nhất nếu bản nộp còn mở, ngược lại hạn gốc.
-  Job quá hạn dùng ngày này.
 - Dữ liệu cũ để `null` cả hai cột và tính như `EMPLOYEE_ERROR`.
 
 ## 8. Tỷ lệ đúng hạn (P3-4; W25, W27, X03)

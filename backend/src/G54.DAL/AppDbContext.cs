@@ -2335,6 +2335,7 @@ public partial class AppDbContext : DbContext
             entity.ToTable("verification", table =>
             {
                 table.HasCheckConstraint("ck_verification_round", "round_no > 0");
+                table.HasCheckConstraint("ck_verification_reason_category", "reason_category IN ('EMPLOYEE_ERROR','CUSTOMER_REQUEST')");
                 table.HasCheckConstraint("ck_verification_time", "(decision = 'PENDING' AND verified_at IS NULL)\r\n            OR\r\n            (decision <> 'PENDING' AND verified_at IS NOT NULL)");
             });
 
@@ -2346,6 +2347,8 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("id");
             entity.Property(e => e.Comment).HasColumnName("comment");
+            entity.Property(e => e.ReasonCategory).HasMaxLength(30).HasColumnName("reason_category");
+            entity.Property(e => e.ResubmitDeadline).HasColumnName("resubmit_deadline");
             entity.Property(e => e.ResultSubmissionId).HasColumnName("result_submission_id");
             entity.Property(e => e.RoundNo)
                 .HasDefaultValue(1)

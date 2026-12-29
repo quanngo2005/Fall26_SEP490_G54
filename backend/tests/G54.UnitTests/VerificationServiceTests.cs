@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -240,6 +241,61 @@ public sealed class VerificationServiceTests
 
             var round = Assert.Single(history);
             Assert.Equal("REVISION_REQUIRED", round.Decision);
+            Assert.Equal("EMPLOYEE_ERROR", round.ReasonCategory);
+        }
+    }
+
+    // 23:30 on 5/1/2027 in Vietnam: the machine clock does not count, and the deadline is kept as a Vietnam day.
+    [Theory]
+    [InlineData("2027-01-05T23:45:00+07:00", "2027-01-05")]
+    [InlineData("2027-01-05T17:30:00+00:00", "2027-01-06")]
+    [InlineData("2027-01-05T23:15:00+07:00", null)]
+    public async Task SubmitDecisionAsync_WhenReturned_StoresTheDeadlineAsAVietnamDayAndTheReason(string deadline, string? storedDay)
+    {
+        using var context = CreateInMemoryDbContext();
+        var clock = new BusinessClockTimeProvider(
+            new(2027, 1, 5), new FixedTime(new(2026, 12, 29, 16, 30, 0, TimeSpan.Zero)));
+        var service = new VerificationService(context, NullLogger<VerificationService>.Instance, clock,
+            new FakePermissionService(null, new UserPermissionDto("verification", "decide", "All", "VERIFICATION_DECIDE")));
+        var (_, _, _, _, checkerAccount, _, submission) = await SeedBasicSubmissionAsync(context);
+        Task DecideAsync() => service.SubmitDecisionAsync(submission.Id, checkerAccount.Id, new SubmitVerificationDecisionDto
+        {
+            Decision = "REVISION_REQUIRED",
+            Feedback = "Khách xin bổ sung hợp đồng.",
+            ResubmitDeadline = DateTimeOffset.Parse(deadline, CultureInfo.InvariantCulture),
+            ReasonCategory = "CUSTOMER_REQUEST",
+        });
+
+        if (storedDay is null)
+        {
+            await Assert.ThrowsAsync<ValidationException>(DecideAsync);
+            Assert.Empty(context.Verifications);
+            return;
+        }
+
+        await DecideAsync();
+
+        var round = Assert.Single(await service.GetHistoryAsync(submission.Id, checkerAccount.Id));
+        Assert.Equal((DateOnly.Parse(storedDay, CultureInfo.InvariantCulture), "CUSTOMER_REQUEST"), (round.ResubmitDeadline, round.ReasonCategory));
+    }
+
+    [Fact]
+    public async Task SubmitDecisionAsync_WhenRejected_IgnoresTheResubmitFields()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (_, _, _, _, checkerAccount, _, submission) = await SeedBasicSubmissionAsync(context);
+            await service.SubmitDecisionAsync(submission.Id, checkerAccount.Id, new SubmitVerificationDecisionDto
+            {
+                Decision = "REJECTED",
+                Feedback = "Hồ sơ không thuộc khách hàng này.",
+                ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(1),
+                ReasonCategory = "CUSTOMER_REQUEST",
+            });
+
+            var saved = await context.Verifications.SingleAsync();
+            Assert.Equal((null, null), (saved.ResubmitDeadline, saved.ReasonCategory));
         }
     }
 
@@ -467,6 +523,9 @@ public sealed class VerificationServiceTests
 
             await Assert.ThrowsAsync<ValidationException>(() =>
                 service.SubmitDecisionAsync(submission.Id, checkerAccount.Id, pastDeadlinePayload));
+
+            await Assert.ThrowsAsync<ValidationException>(() => service.SubmitDecisionAsync(submission.Id, checkerAccount.Id,
+                pastDeadlinePayload with { ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(1), ReasonCategory = "OTHER" }));
         }
     }
 
@@ -596,5 +655,10 @@ public sealed class VerificationServiceTests
             Assert.Equal("APPROVED", result.SubmissionStatus);
             Assert.Equal(workStatus, result.WorkStatus);
         }
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

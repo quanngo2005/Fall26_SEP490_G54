@@ -4624,6 +4624,15 @@ namespace G54.DAL.Migrations
                         .HasColumnType("verification_decision")
                         .HasColumnName("decision");
 
+                    b.Property<string>("ReasonCategory")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("reason_category");
+
+                    b.Property<DateOnly?>("ResubmitDeadline")
+                        .HasColumnType("date")
+                        .HasColumnName("resubmit_deadline");
+
                     b.Property<Guid>("ResultSubmissionId")
                         .HasColumnType("uuid")
                         .HasColumnName("result_submission_id");
@@ -4660,6 +4669,8 @@ namespace G54.DAL.Migrations
 
                     b.ToTable("verification", null, t =>
                         {
+                            t.HasCheckConstraint("ck_verification_reason_category", "reason_category IN ('EMPLOYEE_ERROR','CUSTOMER_REQUEST')");
+
                             t.HasCheckConstraint("ck_verification_round", "round_no > 0");
 
                             t.HasCheckConstraint("ck_verification_time", "(decision = 'PENDING' AND verified_at IS NULL)\r\n            OR\r\n            (decision <> 'PENDING' AND verified_at IS NOT NULL)");

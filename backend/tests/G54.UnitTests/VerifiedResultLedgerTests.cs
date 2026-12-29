@@ -517,8 +517,7 @@ public sealed class VerifiedResultLedgerTests
         {
             Decision = decision,
             Feedback = "Lý do đủ dài để hợp lệ.",
-            // The payload check compares with the real clock, not the injected TimeProvider.
-            ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(3),
+            ResubmitDeadline = Now.AddDays(3),
         });
 
         Assert.Empty(await rig.Db.VerifiedWorkResults.ToListAsync());

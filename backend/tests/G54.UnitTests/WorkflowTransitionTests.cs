@@ -256,7 +256,7 @@ public sealed class WorkflowTransitionTests
             {
                 Decision = decision,
                 Feedback = "Lý do đủ dài để hợp lệ.",
-                ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(2),
+                ResubmitDeadline = Now.AddDays(2),
             }));
 
         Assert.Equal(ErrorCodes.VerificationInvalidState, error.ErrorCode);
@@ -282,7 +282,7 @@ public sealed class WorkflowTransitionTests
             {
                 Decision = decision,
                 Feedback = "Lý do đủ dài để hợp lệ.",
-                ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(2),
+                ResubmitDeadline = Now.AddDays(2),
             });
 
         Assert.Equal(submissionStatus, result.SubmissionStatus);

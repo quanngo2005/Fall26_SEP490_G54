@@ -489,7 +489,7 @@ public sealed class EvaluationScopeTests
     }
 
     // W09, X04 (T09) · due yesterday and submitted on time; returned today because the customer asked for more papers, new deadline
-    // in two days; resubmitted and approved tomorrow. Relative to the machine clock, which the deadline check still uses.
+    // in two days; resubmitted and approved tomorrow.
     [Fact]
     public async Task WorkBaseline_T09_ExtraDeadline_IsForgotten()
     {

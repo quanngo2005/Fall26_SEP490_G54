@@ -17,5 +17,9 @@ public sealed record SubmitVerificationDecisionDto
 
     public DateTimeOffset? ResubmitDeadline { get; init; }
 
+    /// <summary>Only used with REVISION_REQUIRED; a missing value is treated as EMPLOYEE_ERROR.</summary>
+    [RegularExpression("^(EMPLOYEE_ERROR|CUSTOMER_REQUEST)$", ErrorMessage = "Nhóm lý do trả lại chỉ có thể là EMPLOYEE_ERROR hoặc CUSTOMER_REQUEST.")]
+    public string? ReasonCategory { get; init; }
+
     public List<AuditChecklistResultDto>? ChecklistResults { get; init; }
 }

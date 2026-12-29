@@ -8,4 +8,6 @@ public sealed record VerificationHistoryDto(
     string? Comment,
     Guid VerifierEmployeeId,
     string VerifierFullName,
-    DateTimeOffset? VerifiedAt);
+    DateTimeOffset? VerifiedAt,
+    DateOnly? ResubmitDeadline,
+    string? ReasonCategory);

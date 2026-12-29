@@ -113,7 +113,7 @@ public sealed partial class VerificationService(
         SubmitVerificationDecisionDto dto,
         CancellationToken cancellationToken = default)
     {
-        ValidateDecisionPayload(dto);
+        ValidateDecisionPayload(dto, time.GetBusinessNow());
 
         var account = await db.Accounts
             .Include(a => a.Employee)
@@ -197,6 +197,7 @@ public sealed partial class VerificationService(
             : 1;
 
         var now = time.GetUtcNow();
+        var returned = dbDecision == VerificationDecision.NeedMoreInfo;
         var verification = new Verification
         {
             Id = Guid.NewGuid(),
@@ -207,6 +208,10 @@ public sealed partial class VerificationService(
             Comment = dto.Feedback?.Trim(),
             VerifiedAt = now,
             UpdatedAt = now,
+            ResubmitDeadline = returned
+                ? DateOnly.FromDateTime(dto.ResubmitDeadline!.Value.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime)
+                : null,
+            ReasonCategory = returned ? dto.ReasonCategory ?? ResubmitReason.EmployeeError : null,
         };
 
         db.Verifications.Add(verification);
@@ -317,7 +322,9 @@ public sealed partial class VerificationService(
                 v.Comment,
                 v.VerifierEmployeeId,
                 v.VerifierEmployee.FullName,
-                v.VerifiedAt))
+                v.VerifiedAt,
+                v.ResubmitDeadline,
+                v.ReasonCategory))
             .ToList();
     }
 
@@ -361,7 +368,7 @@ public sealed partial class VerificationService(
             && !await codes.AnyAsync(t => t.Status != WorkTransactionStatus.Matched, cancellationToken);
     }
 
-    private static void ValidateDecisionPayload(SubmitVerificationDecisionDto dto)
+    private static void ValidateDecisionPayload(SubmitVerificationDecisionDto dto, DateTimeOffset now)
     {
         if (string.IsNullOrWhiteSpace(dto.Decision))
         {
@@ -389,9 +396,14 @@ public sealed partial class VerificationService(
                 throw new ValidationException("Hạn chót nộp lại là bắt buộc khi yêu cầu sửa đổi hồ sơ.");
             }
 
-            if (dto.ResubmitDeadline.Value <= DateTimeOffset.UtcNow)
+            if (dto.ResubmitDeadline.Value <= now)
             {
                 throw new ValidationException("Hạn chót nộp lại phải lớn hơn thời điểm hiện tại.");
+            }
+
+            if (dto.ReasonCategory is not (null or ResubmitReason.EmployeeError or ResubmitReason.CustomerRequest))
+            {
+                throw new ValidationException("Nhóm lý do trả lại chỉ có thể là EMPLOYEE_ERROR hoặc CUSTOMER_REQUEST.");
             }
         }
     }
