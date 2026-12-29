@@ -26,6 +26,23 @@ internal static class AutomaticNotifications
 
         return drafts;
     }
+    /// <summary>An overdue pending handover was escalated to a manager: remind the manager to resolve it.</summary>
+    public static NotificationDraft HandoverOverdueReminder(
+        TaskHandover handover,
+        Work work,
+        Employee from,
+        Employee to,
+        Guid escalatedManagerId)
+    {
+        return ForHandover(
+            escalatedManagerId,
+            NotificationType.HandoverRequested,
+            "Yêu cầu bàn giao quá hạn xử lý",
+            ClampBody($"Yêu cầu bàn giao công việc {Describe(work)} từ {from.FullName} sang {to.FullName} đã quá hạn SLA và cần bạn xem xét xử lý."),
+            NotificationSeverity.Important,
+            handover);
+    }
+
     /// <summary>A handover was settled: whoever did not make the decision hears the outcome.</summary>
     public static List<NotificationDraft> HandoverDecided(TaskHandover handover, Work work, Employee from, Employee to, Guid deciderId)
     {
@@ -146,7 +163,7 @@ internal static class AutomaticNotifications
             .ToList();
     }
 
-    /// <summary>An employee submitted a work result: their direct manager is notified to review it.</summary>
+    /// <summary>An employee submitted a work result: their direct manager(s) are notified to review it.</summary>
     public static NotificationDraft? SubmissionSubmitted(Guid submissionId, string workCode, string workTitle, int submissionNo, Employee submitter)
     {
         if (submitter.ManagerId is not { } managerId || managerId == submitter.Id)
@@ -154,15 +171,30 @@ internal static class AutomaticNotifications
             return null;
         }
 
-        return new NotificationDraft(
-            managerId,
-            NotificationType.SubmissionSubmitted,
-            "Hồ sơ kết quả chờ thẩm định",
-            ClampBody($"{submitter.FullName} đã nộp kết quả phiên bản #{submissionNo} cho công việc {workCode} - {workTitle}."),
-            NotificationSeverity.Normal,
-            NotificationRelatedType.Submission,
-            submissionId,
-            submitter.Id);
+        return SubmissionSubmittedToManagers(submissionId, workCode, workTitle, submissionNo, submitter, [managerId])[0];
+    }
+
+    public static List<NotificationDraft> SubmissionSubmittedToManagers(
+        Guid submissionId,
+        string workCode,
+        string workTitle,
+        int submissionNo,
+        Employee submitter,
+        IEnumerable<Guid> managerIds)
+    {
+        return managerIds
+            .Where(id => id != submitter.Id)
+            .Distinct()
+            .Select(managerId => new NotificationDraft(
+                managerId,
+                NotificationType.SubmissionSubmitted,
+                "Hồ sơ kết quả chờ thẩm định",
+                ClampBody($"{submitter.FullName} đã nộp kết quả phiên bản #{submissionNo} cho công việc {workCode} - {workTitle}."),
+                NotificationSeverity.Normal,
+                NotificationRelatedType.Submission,
+                submissionId,
+                submitter.Id))
+            .ToList();
     }
 
     /// <summary>A verifier decided on a submission (APPROVED / REVISION_REQUIRED / REJECTED).</summary>
@@ -437,15 +469,62 @@ internal static class AutomaticNotifications
             return null;
         }
 
-        return new NotificationDraft(
-            managerId,
-            NotificationType.AppealFiled,
-            "Khiếu nại đánh giá kỳ mới cần xử lý",
-            ClampBody($"{filer.FullName} đã gửi khiếu nại đánh giá kỳ {period.Code} - {period.Name}: {appeal.Reason}"),
-            NotificationSeverity.Important,
-            NotificationRelatedType.Appeal,
-            appeal.Id,
-            filer.Id);
+        return EvaluationAppealFiledToManagers(appeal, period, filer, [managerId])[0];
+    }
+
+    public static List<NotificationDraft> EvaluationAppealFiledToManagers(
+        Appeal appeal,
+        EvaluationPeriod period,
+        Employee filer,
+        IEnumerable<Guid> managerIds)
+    {
+        return managerIds
+            .Where(id => id != filer.Id)
+            .Distinct()
+            .Select(managerId => new NotificationDraft(
+                managerId,
+                NotificationType.AppealFiled,
+                "Khiếu nại đánh giá kỳ mới cần xử lý",
+                ClampBody($"{filer.FullName} đã gửi khiếu nại đánh giá kỳ {period.Code} - {period.Name}: {appeal.Reason}"),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Appeal,
+                appeal.Id,
+                filer.Id))
+            .ToList();
+    }
+
+    /// <summary>DM forwarded an appeal to QA or Branch Manager -> the receiving queue is notified.</summary>
+    public static List<NotificationDraft> AppealForwarded(
+        Appeal appeal,
+        EvaluationPeriod period,
+        Employee forwarder,
+        Employee appellant,
+        IEnumerable<Guid> recipientIds,
+        bool toBranchManager,
+        string? note)
+    {
+        var title = toBranchManager
+            ? "Khiếu nại công việc được chuyển tiếp lên Giám đốc"
+            : "Khiếu nại đánh giá được chuyển tiếp cho QA";
+        var body = $"{forwarder.FullName} đã chuyển tiếp khiếu nại của {appellant.FullName} (kỳ {period.Code} - {period.Name}): {appeal.Reason}";
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            body += $" Ghi chú DM: {note.Trim()}";
+        }
+
+        return recipientIds
+            .Where(id => id != forwarder.Id && id != appellant.Id)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.AppealFiled,
+                title,
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Appeal,
+                appeal.Id,
+                forwarder.Id))
+            .ToList();
     }
 
     /// <summary>An evaluation appeal was returned by DM, forwarded, accepted/rejected by QA/BM, or synced to Head Office.</summary>
@@ -603,51 +682,6 @@ internal static class AutomaticNotifications
         ];
     }
 
-    /// <summary>Branch Manager returned an employee's evaluation to CALCULATED -> department managers hear why.</summary>
-    public static List<NotificationDraft> EvaluationReturned(
-        Employee employee,
-        EvaluationPeriod period,
-        Employee reviewer,
-        IEnumerable<Guid> deptManagerEmployeeIds,
-        string reason)
-    {
-        return deptManagerEmployeeIds
-            .Where(id => id != reviewer.Id)
-            .Distinct()
-            .Select(id => new NotificationDraft(
-                id,
-                NotificationType.EvaluationReturned,
-                "Đánh giá nhân viên bị trả lại",
-                ClampBody($"{reviewer.FullName} đã trả lại đánh giá của {employee.FullName} trong kỳ {period.Code}. Lý do: {reason}"),
-                NotificationSeverity.Important,
-                NotificationRelatedType.EvaluationPeriod,
-                period.Id,
-                reviewer.Id))
-            .ToList();
-    }
-
-    /// <summary>Branch Manager finalized an employee's evaluation -> department managers are told.</summary>
-    public static List<NotificationDraft> EvaluationFinalized(
-        Employee employee,
-        EvaluationPeriod period,
-        Employee reviewer,
-        IEnumerable<Guid> deptManagerEmployeeIds)
-    {
-        return deptManagerEmployeeIds
-            .Where(id => id != reviewer.Id)
-            .Distinct()
-            .Select(id => new NotificationDraft(
-                id,
-                NotificationType.EvaluationFinalized,
-                "Đánh giá nhân viên đã hoàn tất",
-                ClampBody($"{reviewer.FullName} đã hoàn tất đánh giá của {employee.FullName} trong kỳ {period.Code}."),
-                NotificationSeverity.Normal,
-                NotificationRelatedType.EvaluationPeriod,
-                period.Id,
-                reviewer.Id))
-            .ToList();
-    }
-
     /// <summary>Campaign plan approved or rejected.</summary>
     public static List<NotificationDraft> CampaignDecided(
         BusinessCampaign campaign,
@@ -770,7 +804,7 @@ internal static class AutomaticNotifications
             .Distinct()
             .Select(id => new NotificationDraft(
                 id,
-                NotificationType.Announcement,
+                NotificationType.KpiSubmitted,
                 ClampTitle(title),
                 ClampBody(body),
                 NotificationSeverity.Important,
@@ -802,7 +836,7 @@ internal static class AutomaticNotifications
             .Distinct()
             .Select(id => new NotificationDraft(
                 id,
-                NotificationType.Announcement,
+                NotificationType.KpiDeactivated,
                 ClampTitle(title),
                 ClampBody(body),
                 NotificationSeverity.Important,
@@ -832,7 +866,7 @@ internal static class AutomaticNotifications
             .Distinct()
             .Select(id => new NotificationDraft(
                 id,
-                NotificationType.Announcement,
+                NotificationType.EvaluationProfileSubmitted,
                 ClampTitle(title),
                 ClampBody(body),
                 NotificationSeverity.Important,

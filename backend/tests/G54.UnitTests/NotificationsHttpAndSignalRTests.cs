@@ -246,6 +246,62 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
             using var zeroDoc = JsonDocument.Parse(await zeroRes.Content.ReadAsStringAsync());
             Assert.Equal(0, zeroDoc.RootElement.GetProperty("data").GetProperty("count").GetInt32());
         }
+
+        // 10. MarkAllRead works on PostgreSQL via ExecuteUpdateAsync
+        using (var send2 = await SendWithTokenAsync(
+            HttpMethod.Post,
+            "/notifications",
+            managerToken,
+            new { title = "Thông báo 2", recipientEmployeeIds = new[] { _staffEmployee.Id } }))
+        {
+            Assert.Equal(HttpStatusCode.Created, send2.StatusCode);
+        }
+
+        using (var markAllRes = await SendWithTokenAsync(HttpMethod.Post, "/notifications/read-all", staffToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, markAllRes.StatusCode);
+            using var markAllDoc = JsonDocument.Parse(await markAllRes.Content.ReadAsStringAsync());
+            Assert.Equal(1, markAllDoc.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+        }
+
+        // 11. SignalR Hub enforces NOTIFICATION_READ permission
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var noReadRole = new Role { Id = Guid.NewGuid(), Code = "NO_NOTIF_ROLE", Name = "No Notif", Status = RecordStatus.Active };
+            var noReadEmp = new Employee
+            {
+                Id = Guid.NewGuid(),
+                EmployeeCode = "NOR",
+                FullName = "No Read",
+                Email = "noread@bpms.local",
+                DepartmentId = _staffEmployee.DepartmentId,
+                JobPositionId = _staffEmployee.JobPositionId,
+                Status = EmployeeStatus.Active,
+                LastSyncAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            var noReadAcc = new Account
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = noReadEmp.Id,
+                Employee = noReadEmp,
+                Username = noReadEmp.Email,
+                PasswordHash = "hash",
+                LastSyncAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            db.AddRange(noReadRole, noReadEmp, noReadAcc);
+            db.UserRoles.Add(new UserRole { Id = Guid.NewGuid(), AccountId = noReadAcc.Id, RoleId = noReadRole.Id });
+            await db.SaveChangesAsync();
+
+            var noReadToken = IssueToken(noReadAcc, "NO_NOTIF_ROLE", []);
+            await using var deniedHub = new HubConnectionBuilder()
+                .WithUrl($"{_address}hubs/notifications", options => options.AccessTokenProvider = () => Task.FromResult<string?>(noReadToken))
+                .Build();
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() => deniedHub.StartAsync());
+            Assert.Equal(HttpStatusCode.Forbidden, ex.StatusCode);
+        }
     }
 
     [PostgresFact]

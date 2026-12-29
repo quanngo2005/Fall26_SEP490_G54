@@ -11,10 +11,6 @@ function has(permissions: readonly string[] | null | undefined, wanted: string):
   });
 }
 
-/** `campaign:read` opens the campaign screens of managers (`/campaigns/**`). */
-export const canReadCampaigns = (permissions: readonly string[] | null | undefined) =>
-  has(permissions, 'CAMPAIGN_READ');
-
 export const canManageCampaigns = (permissions: readonly string[] | null | undefined) =>
   has(permissions, 'CAMPAIGN_MANAGE');
 

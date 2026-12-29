@@ -156,88 +156,125 @@ describe('NotificationListComponent', () => {
     expect(fixture.nativeElement.querySelector('.ui-page-actions .button-primary')).toBeNull();
   });
 
-  it('sends an announcement to everyone in scope, or to the picked people', () => {
+  it('navigates to the unified announcement composer when the user holds NOTIFICATION_SEND', () => {
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
     const fixture = render(['NOTIFICATION_READ', 'notification:send']);
     http.expectOne((r) => r.url === url).flush(page([]));
     fixture.detectChanges();
     const component = fixture.componentInstance;
     expect(component.canSend()).toBeTrue();
 
-    component.openSend();
-    http.expectOne(`${url}/recipients`).flush(
-      envelope([
-        {
-          id: 'e1',
-          employeeCode: 'NV1',
-          fullName: 'Lê Châu',
-          departmentId: 'd',
-          departmentName: 'Phòng KD',
-          jobPositionTitle: 'Sales',
-        },
-        {
-          id: 'e2',
-          employeeCode: 'NV2',
-          fullName: 'Phạm Dũng',
-          departmentId: 'd',
-          departmentName: 'Phòng KD',
-          jobPositionTitle: 'Sales',
-        },
-      ]),
-    );
-    fixture.detectChanges();
-    expect(component.sendBlocked()).toBeTrue();
-
-    component.sendTitle.set('  Họp khẩn  ');
-    component.sendBody.set('Nội dung');
-    component.sendSeverity.set('IMPORTANT');
-    expect(component.sendBlocked()).toBeFalse();
-    component.send();
-    let request = http.expectOne((r) => r.method === 'POST' && r.url === url);
-    expect(request.request.body).toEqual({
-      title: 'Họp khẩn',
-      body: 'Nội dung',
-      severity: 'IMPORTANT',
-      recipientEmployeeIds: undefined,
+    (
+      fixture.nativeElement.querySelector('.ui-page-actions .button-primary') as HTMLButtonElement
+    ).click();
+    expect(navigate).toHaveBeenCalledWith(['/work-announcements'], {
+      queryParams: { from: 'notifications' },
     });
-    request.flush(envelope({ recipientCount: 5 }));
-    fixture.detectChanges();
-    expect(component.sentCount()).toBe(5);
-    expect(fixture.nativeElement.querySelector('.sent-note')?.textContent).toContain('5');
-
-    component.openSend();
-    component.sendTitle.set('Nhắc việc');
-    component.sendTarget.set('picked');
-    expect(component.sendBlocked()).toBeTrue();
-    component.sendSearch.set('dũng');
-    expect(component.visibleRecipients().map((r) => r.id)).toEqual(['e2']);
-    component.pickAllVisible();
-    expect(component.sendBlocked()).toBeFalse();
-    component.send();
-    request = http.expectOne((r) => r.method === 'POST' && r.url === url);
-    expect(request.request.body.recipientEmployeeIds).toEqual(['e2']);
-    request.flush(
-      { errors: ['Có người nhận ngoài phạm vi'] },
-      { status: 403, statusText: 'Forbidden' },
-    );
-    expect(component.sendError()).toBe('Bạn không có quyền gửi thông cáo.');
   });
 
-  it('shows the server validation message when sending fails', () => {
-    const fixture = render(['NOTIFICATION_SEND']);
-    http.expectOne((r) => r.url === url).flush(page([]));
-    const component = fixture.componentInstance;
-    component.openSend();
-    http.expectOne(`${url}/recipients`).flush(envelope([]));
-    component.sendTitle.set('Tiêu đề');
-    component.send();
+  it('hides the mark-read action button on already-read items without a link and removes rows from unread filter', () => {
+    const fixture = render(['NOTIFICATION_READ']);
     http
-      .expectOne((r) => r.method === 'POST' && r.url === url)
+      .expectOne((r) => r.url === url)
       .flush(
-        { errors: ['Không có người nhận hợp lệ.'] },
-        { status: 400, statusText: 'Bad Request' },
+        page([
+          item('read-no-link', {
+            type: 'ANNOUNCEMENT',
+            relatedType: null,
+            relatedId: null,
+            isRead: true,
+          }),
+          item('unread-no-link', {
+            type: 'ANNOUNCEMENT',
+            relatedType: null,
+            relatedId: null,
+            isRead: false,
+          }),
+        ]),
       );
-    expect(component.sendError()).toBe('Không có người nhận hợp lệ.');
-    expect(component.sending()).toBeFalse();
+    fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelectorAll('tbody tr');
+    expect(rows[0].querySelector('.ui-action-btn')).toBeNull();
+    expect(rows[0].querySelector('.action-read-label')?.textContent?.trim()).toBe('Đã đọc');
+    expect(rows[1].querySelector('.ui-action-btn')).not.toBeNull();
+
+    // Switching to unread filter and marking read removes the item from the visible list
+    fixture.componentInstance.readFilter.set('unread');
+    fixture.componentInstance.applyFilters();
+    http
+      .expectOne((r) => r.url === url && r.params.get('unread') === 'true')
+      .flush(
+        page([
+          item('unread-no-link', {
+            type: 'ANNOUNCEMENT',
+            relatedType: null,
+            relatedId: null,
+            isRead: false,
+          }),
+        ]),
+      );
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('tbody .ui-action-btn') as HTMLButtonElement).click();
+    http.expectOne(`${url}/unread-no-link/read`).flush(
+      envelope(
+        item('unread-no-link', {
+          type: 'ANNOUNCEMENT',
+          relatedType: null,
+          relatedId: null,
+          isRead: true,
+        }),
+      ),
+    );
+    fixture.detectChanges();
+    expect(fixture.componentInstance.items().length).toBe(0);
+    expect(fixture.componentInstance.totalCount()).toBe(0);
+  });
+
+  it('switches quick tabs, narrows type options by group, and opens the detail drawer on row click', () => {
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = render(['NOTIFICATION_READ']);
+    const first = item('a', { body: 'Nội dung chi tiết đầy đủ để đọc trong drawer.' });
+    http.expectOne((r) => r.url === url).flush(page([first]));
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    // Quick tab "Chưa đọc" triggers immediate reload with unread=true
+    component.selectQuickTab('unread');
+    http.expectOne((r) => r.url === url && r.params.get('unread') === 'true').flush(page([first]));
+
+    // Quick tab "Quan trọng" triggers immediate reload with severity=IMPORTANT
+    component.selectQuickTab('important');
+    http
+      .expectOne((r) => r.url === url && r.params.get('severity') === 'IMPORTANT')
+      .flush(page([first]));
+
+    // Narrowing by group reduces typeOptions to that group (+ 'all')
+    component.onTypeGroupChange('campaign');
+    expect(component.typeOptions().map((o) => o.value)).toEqual([
+      '',
+      'CAMPAIGN_DECIDED',
+      'CAMPAIGN_END_REMINDER',
+    ]);
+
+    // Clicking a row opens the right drawer and marks the unread item read
+    component.selectQuickTab('all');
+    http.expectOne((r) => r.url === url && !r.params.has('unread')).flush(page([first]));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('tbody tr') as HTMLElement).click();
+    http.expectOne(`${url}/a/read`).flush(envelope({ ...first, isRead: true }));
+    fixture.detectChanges();
+
+    const drawer = fixture.nativeElement.querySelector('.ui-drawer') as HTMLElement;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain('Nội dung chi tiết đầy đủ để đọc trong drawer.');
+
+    (drawer.querySelector('.ui-drawer-foot .button-primary') as HTMLButtonElement).click();
+    expect(navigate).toHaveBeenCalledWith(['/my-work'], { state: { workId: 'w1' } });
+    expect(component.selected()).toBeNull();
   });
 
   it('translates the page live', () => {

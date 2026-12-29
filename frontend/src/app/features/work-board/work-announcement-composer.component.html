@@ -14,11 +14,13 @@
           <p class="ui-page-subtitle">{{t.subtitle}}</p>
         </div>
         <div class="ui-page-actions">
-          <a routerLink="/notifications" class="button button-secondary">
-            {{t.inboxLink}}
-          </a>
+          @if (!fromNotifications()) {
+            <a routerLink="/notifications" class="button button-secondary">
+              {{t.inboxLink}}
+            </a>
+          }
           <button type="button" class="button button-secondary" (click)="cancel()">
-            {{t.backToMonitor}}
+            {{fromNotifications() ? t.backToNotifications : t.backToMonitor}}
           </button>
         </div>
       </header>
@@ -350,6 +352,15 @@
               <label for="announcement-related-id" class="field-label">
                 {{t.relatedRecordLabel}} <span class="req" aria-hidden="true">*</span>
               </label>
+              <input
+                type="search"
+                id="announcement-related-search"
+                class="input related-search"
+                [value]="relatedSearch()"
+                (input)="onRelatedSearchInput($event)"
+                [placeholder]="t.relatedSearchPlaceholder"
+                [attr.aria-label]="t.relatedSearchPlaceholder"
+              />
               @if (relatedLoading()) {
                 <div class="inline-state" role="status">
                   <span class="spinner" aria-hidden="true"></span>
@@ -362,7 +373,12 @@
                     type="button"
                     id="announcement-related-retry"
                     class="link-btn"
-                    (click)="loadRelatedOptions(relatedType() === 'WORK' ? 'WORK' : 'CAMPAIGN')"
+                    (click)="
+                      loadRelatedOptions(
+                        relatedType() === 'WORK' ? 'WORK' : 'CAMPAIGN',
+                        relatedSearch().trim()
+                      )
+                    "
                   >
                     {{t.retry}}
                   </button>
@@ -380,11 +396,11 @@
                         ? t.relatedWorkPlaceholder
                         : t.relatedCampaignPlaceholder}}
                   </option>
-                  @for (opt of relatedOptions(); track opt.id) {
+                  @for (opt of visibleRelatedOptions(); track opt.id) {
                     <option [value]="opt.id">{{opt.code}} · {{opt.label}}</option>
                   }
                 </select>
-                @if (relatedOptions().length === 0) {
+                @if (visibleRelatedOptions().length === 0) {
                   <p class="field-hint">{{t.relatedEmpty}}</p>
                 } @else if (titleTouched() && relatedIncomplete()) {
                   <p class="field-error" role="alert">{{t.relatedRequired}}</p>
@@ -401,7 +417,13 @@
           @let sentTotal = sentCount();
           @if (sentTotal !== null) {
             <div id="announcement-success" class="banner banner-success" role="status">
-              {{i18n.translate('work.announcement.sendSuccess', { count: sentTotal })}}
+              <span>{{i18n.translate('work.announcement.sendSuccess', { count: sentTotal })}}</span>
+              <div class="banner-actions">
+                <a routerLink="/notifications" class="link-btn">{{t.goToInbox}}</a>
+                <button type="button" class="link-btn" (click)="composeAnother()">
+                  {{t.composeAnother}}
+                </button>
+              </div>
             </div>
           }
 
