@@ -572,17 +572,17 @@ public sealed class WorkTransactionServiceTests
     }
 
     [Fact]
-    public async Task RemoveAsync_LastCodeOfAClosedLeadWork_IsLocked()
+    public async Task RemoveAsync_LastCodeOfAClosedLeadWork_ReopensTheWork()
     {
         var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
         rig.MakeLeadWork(CampaignContactStatus.Closed);
         var added = await rig.AddAsync("T1");
         var item = Assert.Single(added.Items);
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => rig.Service.RemoveAsync(rig.Work.Id, item.Id, rig.Owner.Id));
+        var after = await rig.Service.RemoveAsync(rig.Work.Id, item.Id, rig.Owner.Id);
 
-        Assert.Equal(ErrorCodes.CampaignWorkLocked, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
+        Assert.Equal("IN_PROGRESS", after.WorkStatus);
+        Assert.Empty(after.Items);
     }
 
     // A lead Work closed with the mistyped CIF "CIF-LEAD"; the Core Banking row of T1 belongs to CIF-RIGHT.

@@ -64,7 +64,7 @@ public sealed class WorksControllerDetailTests
     private static WorkDetailDto Detail(Guid id) => new(
         id, "WK-1", "Title", null, null, null, null, null, Guid.NewGuid(), null, null, "Medium", "InProgress", null, null, null, DateTimeOffset.UtcNow);
 
-    private static WorksController ControllerFor(IWorkService service) => new(service)
+    private static WorksController ControllerFor(IWorkService service) => new(service, null!)
     {
         ControllerContext = new ControllerContext
         {

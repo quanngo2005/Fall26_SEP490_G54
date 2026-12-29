@@ -161,6 +161,7 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         CREATE TABLE phase3_backup_adjustment AS SELECT * FROM ledger_adjustment;
         CREATE TABLE phase3_backup_cif_credit AS SELECT * FROM customer_kpi_credit;
         CREATE TABLE phase3_backup_lead AS SELECT id, customer_id FROM campaign_customer WHERE customer_id IS NOT NULL;
+        CREATE TABLE work_backup_customer AS SELECT id, customer_id FROM work WHERE customer_id IS NOT NULL;
         CREATE TABLE phase3_backup_customer AS SELECT * FROM customer;
         CREATE TABLE campaign_backup_lost AS SELECT id, lost_reason, lost_note FROM campaign_customer
         WHERE contact_status = 'LOST';
@@ -184,6 +185,9 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         DELETE FROM ledger_adjustment;
         DELETE FROM customer_kpi_credit;
         UPDATE campaign_customer SET customer_id = NULL WHERE customer_id IS NOT NULL;
+        ALTER TABLE work DISABLE TRIGGER trg_work_updated_at;
+        UPDATE work SET customer_id = NULL WHERE customer_id IS NOT NULL;
+        ALTER TABLE work ENABLE TRIGGER trg_work_updated_at;
         DELETE FROM customer;
         UPDATE campaign_customer SET contact_status = 'CALLED', lost_reason = NULL, lost_note = NULL WHERE contact_status = 'LOST';
         UPDATE result_submission SET transaction_code = NULL, transaction_amount = NULL
@@ -201,6 +205,9 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         FROM phase3_backup_code b WHERE b.id = r.id;
         INSERT INTO customer SELECT * FROM phase3_backup_customer ON CONFLICT DO NOTHING;
         UPDATE campaign_customer c SET customer_id = b.customer_id FROM phase3_backup_lead b WHERE b.id = c.id;
+        ALTER TABLE work DISABLE TRIGGER trg_work_updated_at;
+        UPDATE work w SET customer_id = b.customer_id FROM work_backup_customer b WHERE b.id = w.id;
+        ALTER TABLE work ENABLE TRIGGER trg_work_updated_at;
         UPDATE campaign_customer c SET contact_status = 'LOST', lost_reason = b.lost_reason, lost_note = b.lost_note
         FROM campaign_backup_lost b WHERE b.id = c.id;
         INSERT INTO customer_kpi_credit SELECT * FROM phase3_backup_cif_credit ON CONFLICT DO NOTHING;
@@ -258,7 +265,7 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
                 RAISE EXCEPTION 'risk_event differs from before the rollback in % rows, columns: %', changed, columns;
             END IF;
         END $$;
-        DROP TABLE campaign_backup_lost, phase5_backup_risk_rows;
+        DROP TABLE campaign_backup_lost, phase5_backup_risk_rows, work_backup_customer;
         DROP TABLE phase2_backup_history, phase2_backup_snapshot, phase2_backup_approved, phase2_backup_signed,
         phase2_backup_denominator, phase2_backup_evidence, phase3_backup_conflict, phase3_backup_event,
         phase3_backup_credit, phase3_backup_code, phase3_backup_adjustment, phase3_backup_cif_credit, phase3_backup_lead,
@@ -1032,49 +1039,50 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261229185100_AddWorkCreationSource", allMigrations[^1]);
-        Assert.Equal("20261229173324_AddWorkOutcome", allMigrations[^2]);
-        Assert.Equal("20261229165019_AddVerificationResubmit", allMigrations[^3]);
-        Assert.Equal("20261228100833_AddTransactionReview", allMigrations[^4]);
-        Assert.Equal("20261228094413_AddWorkTransactionSubmission", allMigrations[^5]);
-        Assert.Equal("20261226203631_AllowCampaignCustomerWithoutCif", allMigrations[^6]);
-        Assert.Equal("20261226164048_AddCampaignCustomerLost", allMigrations[^7]);
-        Assert.Equal("20261226125907_AddCampaignTargetValue", allMigrations[^8]);
-        Assert.Equal("20261224210000_RevokeSystemAdminDecisionPermissions", allMigrations[^9]);
-        Assert.Equal("20261223114226_ImportBatchDataCoverage", allMigrations[^10]);
-        Assert.Equal("20261222112214_KpiCalculationPhase5Evaluation", allMigrations[^11]);
-        Assert.Equal("20261221141636_RenameBranchesAndRemoveUnusedTeams", allMigrations[^12]);
-        Assert.Equal("20261221133644_KpiCalculationPhase3CustomerAdjustment", allMigrations[^13]);
-        Assert.Equal("20261221133214_KpiCalculationPhase3TransactionIdentityCreditApproval", allMigrations[^14]);
-        Assert.Equal("20261221132905_KpiCalculationPhase3ManualEvidenceDate", allMigrations[^15]);
-        Assert.Equal("20261221015257_KpiCalculationPhase2HistorySnapshotSignedActual", allMigrations[^16]);
-        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^17]);
-        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^18]);
-        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^19]);
-        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^20]);
-        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^21]);
-        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^22]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^23]);
-        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^24]);
-        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^25]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^26]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^27]);
-        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^28]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^29]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^30]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^31]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^32]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^33]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^34]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^35]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^36]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^37]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^38]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^39]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^40]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^41]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^42]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^43]);
+        Assert.Equal("20261229194216_AddCustomerContact", allMigrations[^1]);
+        Assert.Equal("20261229185100_AddWorkCreationSource", allMigrations[^2]);
+        Assert.Equal("20261229173324_AddWorkOutcome", allMigrations[^3]);
+        Assert.Equal("20261229165019_AddVerificationResubmit", allMigrations[^4]);
+        Assert.Equal("20261228100833_AddTransactionReview", allMigrations[^5]);
+        Assert.Equal("20261228094413_AddWorkTransactionSubmission", allMigrations[^6]);
+        Assert.Equal("20261226203631_AllowCampaignCustomerWithoutCif", allMigrations[^7]);
+        Assert.Equal("20261226164048_AddCampaignCustomerLost", allMigrations[^8]);
+        Assert.Equal("20261226125907_AddCampaignTargetValue", allMigrations[^9]);
+        Assert.Equal("20261224210000_RevokeSystemAdminDecisionPermissions", allMigrations[^10]);
+        Assert.Equal("20261223114226_ImportBatchDataCoverage", allMigrations[^11]);
+        Assert.Equal("20261222112214_KpiCalculationPhase5Evaluation", allMigrations[^12]);
+        Assert.Equal("20261221141636_RenameBranchesAndRemoveUnusedTeams", allMigrations[^13]);
+        Assert.Equal("20261221133644_KpiCalculationPhase3CustomerAdjustment", allMigrations[^14]);
+        Assert.Equal("20261221133214_KpiCalculationPhase3TransactionIdentityCreditApproval", allMigrations[^15]);
+        Assert.Equal("20261221132905_KpiCalculationPhase3ManualEvidenceDate", allMigrations[^16]);
+        Assert.Equal("20261221015257_KpiCalculationPhase2HistorySnapshotSignedActual", allMigrations[^17]);
+        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^18]);
+        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^19]);
+        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^20]);
+        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^21]);
+        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^22]);
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^23]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^24]);
+        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^25]);
+        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^26]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^27]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^28]);
+        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^29]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^30]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^31]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^32]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^33]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^34]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^35]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^36]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^37]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^38]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^39]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^40]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^41]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^42]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^43]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^44]);
         var migrations = allMigrations[..^43];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);

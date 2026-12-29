@@ -548,7 +548,7 @@ public sealed class WorkServiceTests
             context.JobPositionWorkTypes.Add(LinkFor(employee, workType));
             await context.SaveChangesAsync();
 
-            var controller = new WorksController(service)
+            var controller = new WorksController(service, null!)
             {
                 ControllerContext = new ControllerContext
                 {
@@ -589,7 +589,7 @@ public sealed class WorkServiceTests
             await context.SaveChangesAsync();
 
             var service = new WorkService(context, new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService("All"), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
-            var controller = new WorksController(service)
+            var controller = new WorksController(service, null!)
             {
                 ControllerContext = new ControllerContext
                 {

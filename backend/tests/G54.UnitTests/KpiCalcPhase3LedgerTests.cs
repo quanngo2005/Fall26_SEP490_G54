@@ -225,8 +225,8 @@ public sealed class KpiCalcPhase3LedgerTests
         var result = await service.CreateSubmissionAsync(work.Id, work.AssigneeEmployeeId, new CreateWorkSubmissionRequestDto
         {
             EvidenceDate = date,
-            TransactionCode = code,
-            TransactionAmount = code is null ? null : amount,
+            TransactionCode = code ?? $"GD{Guid.NewGuid():N}",
+            TransactionAmount = amount,
             MetricItems = [new(kpiId, amount, null)],
         });
         return result.SubmissionId;

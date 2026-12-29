@@ -359,7 +359,7 @@ public sealed class MyCampaignServiceTests
     }
 
     [Fact]
-    public async Task UpdateContactAsync_Closed_WithoutTransactionCodes_ThrowsValidation()
+    public async Task UpdateContactAsync_Closed_WithoutTransactionCodes_KeepsTheWorkInProgress()
     {
         var f = await CreateAsync();
         var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-001", f.Emp1.Id);
@@ -368,7 +368,8 @@ public sealed class MyCampaignServiceTests
         await f.Db.SaveChangesAsync();
 
         var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, null);
-        await Assert.ThrowsAsync<ValidationException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+        var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
+        Assert.Equal(("CLOSED", "IN_PROGRESS", f.WorkType.Id), (result.ContactStatus, result.WorkStatus, result.ClosedWorkTypeId));
     }
 
     [Fact]
@@ -629,7 +630,7 @@ public sealed class MyCampaignServiceTests
     }
 
     [Fact]
-    public async Task UpdateContactAsync_Called_MirrorsWorkStatusToInProgress_WithActivityOnlyOnChange()
+    public async Task UpdateContactAsync_Called_MirrorsWorkStatusToInProgress_AndLogsEveryContact()
     {
         var f = await CreateAsync();
         var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-001", f.Emp1.Id);
@@ -644,9 +645,9 @@ public sealed class MyCampaignServiceTests
         Assert.Equal(WorkStatus.InProgress, reloadedWork.Status);
         Assert.Equal(1, await f.Db.WorkActivities.CountAsync(a => a.WorkId == work.Id));
 
-        // A second CALLED update keeps the Work at IN_PROGRESS: no further activity is recorded.
+        // A second CALLED update keeps the Work at IN_PROGRESS and is logged all the same.
         var dto2 = new UpdateCampaignCustomerContactRequestDto("CALLED", false, null, null, null);
         await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto2);
-        Assert.Equal(1, await f.Db.WorkActivities.CountAsync(a => a.WorkId == work.Id));
+        Assert.Equal(2, await f.Db.WorkActivities.CountAsync(a => a.WorkId == work.Id));
     }
 }

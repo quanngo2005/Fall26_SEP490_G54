@@ -25,6 +25,7 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
     private const string BeforePhase3 = "20261228100833_AddTransactionReview";
     private const string BeforeOutcome = "20261229165019_AddVerificationResubmit";
     private const string BeforeCreationSource = "20261229173324_AddWorkOutcome";
+    private const string BeforeCustomerContact = "20261229185100_AddWorkCreationSource";
 
     private readonly string _database = $"g54_lifecycle_{Guid.NewGuid():N}";
     private ServiceProvider? _provider;
@@ -348,6 +349,92 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
             Assert.NotNull(errors[0]);
         }
     }
+
+    // WORK_CONTRACT §3.7 · old works get their customer, phone and appointment; a CIF nobody has on record creates no customer.
+    [PostgresFact]
+    public async Task CustomerContactMigration_LinksKnownCustomersOnly_AndRollsBack()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, other) = await SeedAsync(db);
+        var lead = await WorkReopenTests.AddLeadAsync(db, work, CampaignContactStatus.AppointmentSet, WorkStatus.InProgress);
+        var appointment = new DateTimeOffset(2027, 1, 6, 2, 0, 0, TimeSpan.Zero);
+        await db.CampaignCustomers.Where(c => c.Id == lead.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.Phone, "0901234567").SetProperty(c => c.AppointmentAt, appointment));
+        await db.Works.Where(w => w.Id == other.Id).ExecuteUpdateAsync(s => s.SetProperty(w => w.CustomerCif, "CIF-UNKNOWN"));
+        var known = await db.Customers.SingleOrDefaultAsync(c => c.Cif == "CIF1");
+        if (known is null)
+        {
+            known = new Customer { Id = Guid.NewGuid(), Cif = "CIF1", FullName = "Khách 1", CreatedAt = Clock.GetUtcNow() };
+            db.Add(known);
+            await db.SaveChangesAsync();
+        }
+
+        var customers = await db.Customers.CountAsync();
+        var updatedAt = await db.Works.AsNoTracking().Where(w => w.Id == work.Id).Select(w => w.UpdatedAt).SingleAsync();
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeCustomerContact);
+        await migrator.MigrateAsync();
+
+        db.ChangeTracker.Clear();
+        var linked = await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id);
+        Assert.Equal((known.Id, "0901234567", ContactNextStep.Appointment), (linked.CustomerId, linked.CustomerPhone, linked.NextStepType));
+        Assert.Equal((appointment, updatedAt), (linked.NextStepAt, linked.UpdatedAt));
+        var unlinked = await db.Works.AsNoTracking().SingleAsync(w => w.Id == other.Id);
+        Assert.Equal((null, null, null), (unlinked.CustomerId, unlinked.CustomerPhone, unlinked.NextStepType));
+        Assert.Equal(customers, await db.Customers.CountAsync());
+
+        var noTime = await Assert.ThrowsAsync<PostgresException>(
+            () => db.Database.ExecuteSqlAsync($"UPDATE work SET next_step_type = 'APPOINTMENT', next_step_at = NULL WHERE id = {work.Id}"));
+        Assert.Equal("ck_work_next_step", noTime.ConstraintName);
+    }
+
+    // §3.7 · two missed calls saved at the same moment: neither is lost.
+    [PostgresFact]
+    public async Task ContactsRecordedAtTheSameTime_AreBothCounted()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var customer = await WorkReopenTests.AddLeadAsync(db, work);
+
+        var errors = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => InOwnScopeAsync(d => ContactAsync(d, work, ContactResult.NoAnswer))));
+
+        Assert.All(errors, Assert.Null);
+        db.ChangeTracker.Clear();
+        Assert.Equal(4, (await db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.Id == customer.Id)).MissedCallCount);
+        Assert.Equal(4, await db.WorkActivities.CountAsync(a => a.WorkId == work.Id && a.ContactResult == ContactResult.NoAnswer));
+    }
+
+    // §3.7 · the customer agreed without a code; the first code and "not successful" arrive together: one wins.
+    [PostgresFact]
+    public async Task FirstCode_WhileTheCustomerIsLost_LeavesOneResult()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var customer = await WorkReopenTests.AddLeadAsync(db, work);
+        await ContactAsync(db, work, ContactResult.Agreed);
+
+        var errors = await Task.WhenAll(
+            InOwnScopeAsync(d => AddCodesAsync(d, work, "GN001")),
+            InOwnScopeAsync(d => ContactAsync(d, work, ContactResult.Lost)));
+
+        Assert.IsAssignableFrom<AppException>(Assert.Single(errors, e => e is not null));
+        db.ChangeTracker.Clear();
+        var lost = (await db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.Id == customer.Id)).ContactStatus == CampaignContactStatus.Lost;
+        Assert.Equal(lost ? 0 : 1, await db.WorkTransactions.CountAsync(t => t.WorkId == work.Id));
+        Assert.Equal(errors[0] is not null, lost);
+    }
+
+    private static Task<WorkContactDto> ContactAsync(AppDbContext db, Work work, string result) =>
+        new WorkContactService(db, new WorkTransactionService(db, Clock), Clock).RecordAsync(work.Id, work.AssigneeEmployeeId, new()
+        {
+            Channel = ContactChannel.Call,
+            Result = result,
+            LostReason = result == ContactResult.Lost ? "REFUSED" : null,
+        });
 
     // CAMPAIGN_CONTRACT §5 · two requests reopen the same lost customer: one wins, the other is told it is no longer lost.
     [PostgresFact]

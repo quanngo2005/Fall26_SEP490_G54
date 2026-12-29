@@ -527,6 +527,8 @@ public sealed class WorkflowTransitionTests
         public CreateWorkSubmissionRequestDto ValidRequest() => new()
         {
             Comment = "Kết quả công việc",
+            TransactionCode = $"GD{Guid.NewGuid():N}",
+            TransactionAmount = 10m,
             MetricItems = [new SubmissionMetricInputDto(Kpi.Id, 10m, null)],
         };
 

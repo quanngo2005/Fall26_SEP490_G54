@@ -180,6 +180,7 @@ public sealed class ResultSubmissionServiceTests
         await context.KpiDefinitions.AddRangeAsync(kpi1, kpiRatio);
         await context.WorkTypeKpis.AddRangeAsync(wtk1, wtkRatio);
         await context.Works.AddAsync(work);
+        await context.WorkTransactions.AddAsync(new WorkTransaction { Id = Guid.NewGuid(), WorkId = work.Id, TransactionCode = "GD001" });
         await context.SaveChangesAsync();
 
         return (assignee, workType, work, kpi1, kpiRatio);
@@ -355,6 +356,32 @@ public sealed class ResultSubmissionServiceTests
             Assert.Equal(SubmissionStatus.Submitted, submission.Status);
             Assert.Equal(1, submission.SubmissionNo);
             Assert.Contains("Hoan thanh 15 the JCB", submission.Comment);
+        }
+    }
+
+    // A code sent by mistake is no proof.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(WorkTransactionReason.EnteredByMistake)]
+    public async Task CreateSubmissionAsync_NeitherCodeNorFile_IsRejected(string? reason)
+    {
+        var (context, _, service, _, _) = CreateTestEnvironment();
+        using (context)
+        {
+            var (assignee, _, work, kpi1, _) = await SeedWorkContextAsync(context);
+            var code = await context.WorkTransactions.SingleAsync();
+            code.Reason = reason;
+            if (reason is null)
+            {
+                context.WorkTransactions.Remove(code);
+            }
+
+            await context.SaveChangesAsync();
+
+            await Assert.ThrowsAsync<ValidationException>(() => service.CreateSubmissionAsync(work.Id, assignee.Id,
+                new CreateWorkSubmissionRequestDto { Comment = "Kết quả", MetricItems = [new(kpi1.Id, 15m, null)] }));
+
+            Assert.Empty(context.ResultSubmissions);
         }
     }
 

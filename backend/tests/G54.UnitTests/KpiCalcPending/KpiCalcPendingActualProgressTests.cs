@@ -265,7 +265,7 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         var (_, type) = await AddMappingAsync(db, rm, kpi);
         var validator = new WorkSubmissionValidator(new UnitOfWork(db), new FixedClock(Now));
         var work = new Work { WorkTypeId = type.Id };
-        var request = new CreateWorkSubmissionRequestDto { MetricItems = [new(kpi.Id, -30m, null)] };
+        var request = new CreateWorkSubmissionRequestDto { TransactionCode = "GD001", TransactionAmount = -30m, MetricItems = [new(kpi.Id, -30m, null)] };
         Assert.Empty((await validator.ValidateAsync(work, rm.Id, request)).Errors);
 
         kpi.AllowsNegativeActual = false;
