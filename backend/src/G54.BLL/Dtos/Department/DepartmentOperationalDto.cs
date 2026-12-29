@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.Evaluation;
+
 namespace G54.BLL.Dtos.Department;
 
 /// <summary>
@@ -10,4 +12,8 @@ public sealed record DepartmentOperationalDto(
     int Overdue,
     int? Escalated,
     int? CompletedInPeriod,
-    int PendingReview);
+    int PendingReview)
+{
+    /// <summary>On-time figures of the selected period (WORK_LIFECYCLE_CONTRACT §8); null without a period.</summary>
+    public EvaluationSlaSummaryDto? SlaSummary { get; init; }
+}

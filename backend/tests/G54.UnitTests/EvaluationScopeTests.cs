@@ -23,7 +23,10 @@ public sealed class EvaluationScopeTests
     private static AppDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
-    private static EvaluationService CreateService(AppDbContext context, params UserPermissionDto[] grants)
+    private static EvaluationService CreateService(AppDbContext context, params UserPermissionDto[] grants) =>
+        CreateService(context, TimeProvider.System, grants);
+
+    private static EvaluationService CreateService(AppDbContext context, TimeProvider clock, params UserPermissionDto[] grants)
     {
         DowngradeTestData.Seed(context);
         return new(
@@ -31,7 +34,8 @@ public sealed class EvaluationScopeTests
             NullLogger<EvaluationService>.Instance,
             new FakePermissionService(null, grants),
             new PerformanceScoreCalculator(context, new PerformanceScoreFormula()),
-            new RecordingNotifier());
+            new RecordingNotifier(),
+            clock);
     }
 
     private static UserPermissionDto Grant(string action, string scope) => new("evaluation", action, scope, "EVALUATION_" + action.ToUpperInvariant());
@@ -344,8 +348,8 @@ public sealed class EvaluationScopeTests
         };
         context.EvaluationPeriods.Add(period);
 
-        // Work 1: Completed on time (PlannedEndDate = Nov 15, UpdatedAt = Nov 14 UTC+7)
-        // Work 2: Completed late (PlannedEndDate = Nov 10, UpdatedAt = Nov 14 UTC+7)
+        // Work 1: Completed on time (PlannedEndDate = Nov 15, CompletedAt = Nov 14 UTC+7)
+        // Work 2: Completed late (PlannedEndDate = Nov 10, CompletedAt = Nov 14 UTC+7)
         // Work 3: Completed without PlannedEndDate -> excluded from SLA
         // Work 4: Open and Overdue with PlannedEndDate -> counted in Overdue
         var nov14Utc = new DateTimeOffset(2026, 11, 14, 10, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime();
@@ -360,6 +364,7 @@ public sealed class EvaluationScopeTests
                 Status = WorkStatus.Done,
                 Priority = WorkPriority.Medium,
                 PlannedEndDate = new DateOnly(2026, 11, 15),
+                CompletedAt = nov14Utc,
                 AssignedAt = nov14Utc,
                 UpdatedAt = nov14Utc,
             },
@@ -373,6 +378,7 @@ public sealed class EvaluationScopeTests
                 Status = WorkStatus.Verified,
                 Priority = WorkPriority.Medium,
                 PlannedEndDate = new DateOnly(2026, 11, 10),
+                CompletedAt = nov14Utc,
                 AssignedAt = nov14Utc,
                 UpdatedAt = nov14Utc,
             },
@@ -474,7 +480,7 @@ public sealed class EvaluationScopeTests
 
     // W07, W25 (T08) · due and submitted on 10/12, approved on 12/12.
     [Fact]
-    public async Task WorkBaseline_T08_LateApproval_MakesAnOnTimeWorkLate()
+    public async Task LateApproval_KeepsAnOnTimeWorkOnTime()
     {
         using var context = CreateContext();
         var clock = new WorkBaselineClock(new(2026, 12, 10, 3, 0, 0, TimeSpan.Zero));
@@ -485,13 +491,13 @@ public sealed class EvaluationScopeTests
 
         var service = CreateService(context, Grant("read", PermissionScopes.Dept));
         var operations = (await service.GetDepartmentEvaluationDashboardAsync(period.Id, null, s.ManagerAAccount.Id)).Operations;
-        WorkBaseline.Gap("T08", 0m, 100m, operations.OnTimeRatePercent);
+        Assert.Equal(100m, operations.OnTimeRatePercent);
     }
 
     // W09, X04 (T09) · due yesterday and submitted on time; returned today because the customer asked for more papers, new deadline
     // in two days; resubmitted and approved tomorrow.
     [Fact]
-    public async Task WorkBaseline_T09_ExtraDeadline_IsForgotten()
+    public async Task ExtraDeadlineForTheCustomer_CountsAsTheDeadline()
     {
         using var context = CreateContext();
         var today = DateTimeOffset.UtcNow;
@@ -504,6 +510,7 @@ public sealed class EvaluationScopeTests
             Decision = "REVISION_REQUIRED",
             Feedback = "Khách phát sinh yêu cầu bổ sung chứng từ",
             ResubmitDeadline = today.AddDays(2),
+            ReasonCategory = ResubmitReason.CustomerRequest,
         });
 
         clock.Now = today.AddDays(1);
@@ -513,9 +520,10 @@ public sealed class EvaluationScopeTests
         await DecideAsync(context, clock, s.ManagerAAccount, 2, new SubmitVerificationDecisionDto { Decision = "APPROVED" });
 
         Assert.Equal(deadline, work.PlannedEndDate);
-        var service = CreateService(context, Grant("read", PermissionScopes.Dept));
+        clock.Now = today.AddDays(3);
+        var service = CreateService(context, clock, Grant("read", PermissionScopes.Dept));
         var operations = (await service.GetDepartmentEvaluationDashboardAsync(period.Id, null, s.ManagerAAccount.Id)).Operations;
-        WorkBaseline.Gap("T09", 0m, 100m, operations.OnTimeRatePercent);
+        Assert.Equal(100m, operations.OnTimeRatePercent);
     }
 
     [Fact]

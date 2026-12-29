@@ -223,6 +223,47 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         await migrator.MigrateAsync();
     }
 
+    // §8 · one work returned to the customer until 20/12, one waiting for Core since 09/12; neither has a known source.
+    [PostgresFact]
+    public async Task Punctuality_IsReadFromTheDatabase()
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, other) = await SeedAsync(db);
+        var submission = await SubmitAsync(db, work, Day);
+        await AddCodesAsync(db, other, "GN001");
+        await db.WorkTransactions.ExecuteUpdateAsync(s => s
+            .SetProperty(t => t.CreatedAt, new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero)));
+        await db.Works.ExecuteUpdateAsync(s => s
+            .SetProperty(w => w.PlannedStartDate, new DateOnly(2026, 12, 1))
+            .SetProperty(w => w.PlannedEndDate, new DateOnly(2026, 12, 10))
+            .SetProperty(w => w.Status, w => w.Id == work.Id ? WorkStatus.InProgress : WorkStatus.Submitted));
+        await db.ResultSubmissions.ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, SubmissionStatus.UnderReview));
+        db.Verifications.Add(new Verification
+        {
+            Id = Guid.NewGuid(),
+            ResultSubmissionId = submission,
+            VerifierEmployeeId = work.AssigneeEmployeeId,
+            RoundNo = 1,
+            Decision = VerificationDecision.NeedMoreInfo,
+            VerifiedAt = Clock.GetUtcNow(),
+            UpdatedAt = Clock.GetUtcNow(),
+            ResubmitDeadline = new DateOnly(2026, 12, 20),
+            ReasonCategory = ResubmitReason.CustomerRequest,
+        });
+        await db.SaveChangesAsync();
+        var december = new EvaluationPeriod { StartDate = new(2026, 12, 1), EndDate = new(2026, 12, 31) };
+
+        async Task<(int OnTime, int Late, int Pending)> CountAsync(int today)
+        {
+            var s = (await WorkPunctuality.LoadAsync(db, [work.AssigneeEmployeeId], december, new DateOnly(2026, 12, today), default))[work.AssigneeEmployeeId];
+            return (s.OnTimeCompletedCount, s.OverdueCount, s.PendingCount);
+        }
+
+        Assert.Equal((0, 0, 1), await CountAsync(20));
+        Assert.Equal((0, 1, 1), await CountAsync(21));
+    }
+
     // §6 · a code entered by mistake is free for another work; every other row still blocks a duplicate.
     [PostgresFact]
     public async Task MistakenCode_IsFree_ButOnlyOneWorkMayTakeIt()

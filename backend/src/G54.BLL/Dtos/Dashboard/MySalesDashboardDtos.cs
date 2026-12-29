@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using G54.BLL.Dtos.Evaluation;
 
 namespace G54.BLL.Dtos.Dashboard;
 
@@ -37,6 +38,9 @@ public sealed record SalesOverviewDto(
     public int UnclassifiedKpiCount { get; init; }
 
     public bool IsPeriodEnded { get; init; }
+
+    /// <summary>On-time figures of the period (WORK_LIFECYCLE_CONTRACT §8).</summary>
+    public EvaluationSlaSummaryDto? SlaSummary { get; init; }
 }
 
 /// <summary>One KPI line of the business-rate breakdown ("Cách tính"); `ExcludedReason` is null when it is counted.</summary>

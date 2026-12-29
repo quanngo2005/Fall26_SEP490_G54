@@ -655,8 +655,8 @@ public sealed partial class EvaluationService
                 .ToListAsync(cancellationToken))
             .ToDictionary(pe => pe.EmployeeId, pe => TryDeserializeSnapshot(pe.SnapshotJson));
 
-        var slaByEmployee = await LoadSlaSummariesAsync(employeeIds, period, cancellationToken);
-        var compareSla = comparePeriod is null ? [] : await LoadSlaSummariesAsync(employeeIds, comparePeriod, cancellationToken);
+        var slaByEmployee = await LoadReportedSlaAsync(db, employeeIds, period, timeProvider.GetBusinessToday(), cancellationToken);
+        var compareSla = comparePeriod is null ? [] : await LoadReportedSlaAsync(db, employeeIds, comparePeriod, timeProvider.GetBusinessToday(), cancellationToken);
         var staffRows = new List<RankingBoardStaffRowDto>(rows.Count);
         foreach (var row in rows)
         {
@@ -985,7 +985,7 @@ public sealed partial class EvaluationService
             ["compliance"] = operations,
         };
 
-        var sla = (await LoadEmployeeSlaSummaryAsync(employeeId, period, cancellationToken)).OnTimeRatePercent;
+        var sla = (await LoadReportedSlaAsync(db, [employeeId], period, timeProvider.GetBusinessToday(), cancellationToken))[employeeId].OnTimeRatePercent;
         var counts = await LoadRankingCriteriaAsync(employeeId, period, cancellationToken);
         var risks = (await LoadRiskEventsByEmployeeAsync([employeeId], period, cancellationToken)).GetValueOrDefault(employeeId) ?? [];
 

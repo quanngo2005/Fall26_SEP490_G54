@@ -163,7 +163,7 @@ public sealed partial class EvaluationService
         var downgradeConfig = await LoadDowngradeConfigurationAsync(cancellationToken);
         var operations = await BuildDashboardOperationsAsync(subtree, period, today, activeEmployees.Count, cancellationToken);
         var previousOperations = period is null || comparePeriod is null
-            ? new Dictionary<Guid, DashboardEmployeeOperations>()
+            ? new Dictionary<Guid, EvaluationSlaSummaryDto>()
             : (await BuildDashboardOperationsAsync(subtree, comparePeriod, today, activeEmployees.Count, cancellationToken)).EmployeeOps;
 
         if (period is null)
@@ -371,14 +371,16 @@ public sealed partial class EvaluationService
                 prevScore,
                 scoreDelta,
                 tierCode,
-                snapshot?.SlaSummary?.OnTimeRatePercent ?? empOps?.OnTimeSlaPercent,
+                empOps?.OnTimeRatePercent,
                 rowStatus,
                 evalStatus,
                 canOpenForm,
-                snapshot?.SlaSummary?.OnTimeCompletedCount ?? empOps?.OnTimeCompletedCount ?? 0,
-                snapshot?.SlaSummary?.InProgressCount ?? empOps?.InProgressCount ?? 0,
-                snapshot?.SlaSummary?.OverdueCount ?? empOps?.OverdueCount ?? 0,
-                previousEmpOps?.OnTimeSlaPercent));
+                empOps?.OnTimeCompletedCount ?? 0,
+                empOps?.InProgressCount ?? 0,
+                empOps?.OverdueCount ?? 0,
+                previousEmpOps?.OnTimeRatePercent,
+                empOps?.PendingCount ?? 0,
+                empOps?.LegacyExcludedCount ?? 0));
         }
 
         var average = MeanDashboard(rankableCurrentScores);
@@ -655,98 +657,38 @@ public sealed partial class EvaluationService
         return internalManager?.FullName;
     }
 
-    private async Task<(DepartmentEvaluationOperationsDto Overview, Dictionary<Guid, DashboardEmployeeOperations> EmployeeOps)> BuildDashboardOperationsAsync(
+    private async Task<(DepartmentEvaluationOperationsDto Overview, Dictionary<Guid, EvaluationSlaSummaryDto> EmployeeOps)> BuildDashboardOperationsAsync(
         List<Guid> subtree,
         EvaluationPeriod? period,
         DateOnly today,
         int staffCount,
         CancellationToken cancellationToken)
     {
-        var openWorks = await db.Works
+        var openStatuses = await db.Works
             .AsNoTracking()
             .Where(w => subtree.Contains(w.AssigneeEmployee.DepartmentId) && WorkStatusGroups.Open.Contains(w.Status))
-            .Select(w => new { w.AssigneeEmployeeId, w.Status, w.PlannedEndDate })
+            .Select(w => w.Status)
             .ToListAsync(cancellationToken);
+        decimal? loadPerStaff = staffCount > 0 ? RoundDashboard((decimal)openStatuses.Count / staffCount) : null;
 
-        var inProgressWorks = openWorks.Where(w => WorkStatusGroups.InExecution.Contains(w.Status)).ToList();
-        var inProgressCount = inProgressWorks.Count;
-        decimal? loadPerStaff = staffCount > 0 ? RoundDashboard((decimal)openWorks.Count / staffCount) : null;
-
-        // Open overdue works with PlannedEndDate != null
-        var openOverdueWithDeadline = openWorks
-            .Where(w => w.PlannedEndDate.HasValue && (w.Status == WorkStatus.Overdue || w.PlannedEndDate.Value < today))
-            .ToList();
-
-        var onTimeByEmployee = new Dictionary<Guid, int>();
-        var inProgressByEmployee = inProgressWorks
-            .GroupBy(w => w.AssigneeEmployeeId)
-            .ToDictionary(g => g.Key, g => g.Count());
-        var overdueByEmployee = openOverdueWithDeadline
-            .GroupBy(w => w.AssigneeEmployeeId)
-            .ToDictionary(g => g.Key, g => g.Count());
-
-        var onTimeCompletedCount = 0;
-        var lateCompletedCount = 0;
-
+        Dictionary<Guid, EvaluationSlaSummaryDto> employeeOps = [];
         if (period is not null)
         {
-            var (start, endExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
-
-            var completedWithDeadline = await db.Works
-                .AsNoTracking()
-                .Where(w => subtree.Contains(w.AssigneeEmployee.DepartmentId)
-                    && WorkStatusGroups.Completed.Contains(w.Status)
-                    && w.PlannedEndDate != null
-                    && w.UpdatedAt >= start
-                    && w.UpdatedAt < endExclusive)
-                .Select(w => new { w.AssigneeEmployeeId, PlannedEndDate = w.PlannedEndDate!.Value, w.UpdatedAt })
-                .ToListAsync(cancellationToken);
-
-            foreach (var work in completedWithDeadline)
-            {
-                var completedBusinessDate = DateOnly.FromDateTime(
-                    work.UpdatedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime);
-                if (completedBusinessDate <= work.PlannedEndDate)
-                {
-                    onTimeCompletedCount++;
-                    onTimeByEmployee[work.AssigneeEmployeeId] = onTimeByEmployee.GetValueOrDefault(work.AssigneeEmployeeId) + 1;
-                }
-                else
-                {
-                    lateCompletedCount++;
-                    overdueByEmployee[work.AssigneeEmployeeId] = overdueByEmployee.GetValueOrDefault(work.AssigneeEmployeeId) + 1;
-                }
-            }
+            var employeeIds = await db.Employees.AsNoTracking()
+                .Where(e => subtree.Contains(e.DepartmentId)).Select(e => e.Id).ToListAsync(cancellationToken);
+            employeeOps = await LoadReportedSlaAsync(db, employeeIds, period, today, cancellationToken);
         }
 
-        var overdueCount = openOverdueWithDeadline.Count + lateCompletedCount;
-        var totalSlaTracked = onTimeCompletedCount + overdueCount;
-        decimal? onTimeRatePercent = totalSlaTracked > 0
-            ? RoundDashboard((decimal)onTimeCompletedCount / totalSlaTracked * 100m)
-            : null;
-
-        var employeeOps = new Dictionary<Guid, DashboardEmployeeOperations>();
-        foreach (var empId in onTimeByEmployee.Keys
-            .Union(inProgressByEmployee.Keys)
-            .Union(overdueByEmployee.Keys))
-        {
-            var empOnTime = onTimeByEmployee.GetValueOrDefault(empId);
-            var empInProgress = inProgressByEmployee.GetValueOrDefault(empId);
-            var empOverdue = overdueByEmployee.GetValueOrDefault(empId);
-            var empSlaTotal = empOnTime + empOverdue;
-            decimal? empSlaRate = empSlaTotal > 0
-                ? RoundDashboard((decimal)empOnTime / empSlaTotal * 100m)
-                : null;
-            employeeOps[empId] = new DashboardEmployeeOperations(empOnTime, empInProgress, empOverdue, empSlaRate);
-        }
-
+        var total = WorkPunctuality.Sum(employeeOps.Values);
         return (
             new DepartmentEvaluationOperationsDto(
-                onTimeCompletedCount,
-                overdueCount,
-                inProgressCount,
-                onTimeRatePercent,
-                loadPerStaff),
+                total.OnTimeCompletedCount,
+                total.OverdueCount,
+                openStatuses.Count(status => WorkStatusGroups.InExecution.Contains(status)),
+                total.OnTimeRatePercent,
+                loadPerStaff,
+                total.PendingCount,
+                total.LegacyExcludedCount),
             employeeOps);
     }
 
@@ -754,59 +696,7 @@ public sealed partial class EvaluationService
         Guid employeeId,
         EvaluationPeriod period,
         CancellationToken cancellationToken) =>
-        (await LoadSlaSummariesAsync([employeeId], period, cancellationToken))[employeeId];
-
-    /// <summary>M14: the SLA summary of many employees in two queries, not two per employee.</summary>
-    private async Task<Dictionary<Guid, EvaluationSlaSummaryDto>> LoadSlaSummariesAsync(
-        IReadOnlyCollection<Guid> employeeIds,
-        EvaluationPeriod period,
-        CancellationToken cancellationToken)
-    {
-        var today = timeProvider.GetBusinessToday();
-        var openWorks = (await db.Works
-            .AsNoTracking()
-            .Where(w => employeeIds.Contains(w.AssigneeEmployeeId) && WorkStatusGroups.Open.Contains(w.Status))
-            .Select(w => new { EmployeeId = w.AssigneeEmployeeId, w.Status, w.PlannedEndDate })
-            .ToListAsync(cancellationToken))
-            .ToLookup(w => w.EmployeeId);
-
-        var (start, endExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
-        var completed = (await db.Works
-            .AsNoTracking()
-            .Where(w => employeeIds.Contains(w.AssigneeEmployeeId)
-                && WorkStatusGroups.Completed.Contains(w.Status)
-                && w.PlannedEndDate != null
-                && w.UpdatedAt >= start
-                && w.UpdatedAt < endExclusive)
-            .Select(w => new { EmployeeId = w.AssigneeEmployeeId, PlannedEndDate = w.PlannedEndDate!.Value, w.UpdatedAt })
-            .ToListAsync(cancellationToken))
-            .ToLookup(w => w.EmployeeId);
-
-        var result = new Dictionary<Guid, EvaluationSlaSummaryDto>();
-        foreach (var employeeId in employeeIds.Distinct())
-        {
-            var open = openWorks[employeeId].ToList();
-            var inProgressCount = open.Count(w => WorkStatusGroups.InExecution.Contains(w.Status));
-            var openOverdueCount = open.Count(w =>
-                w.PlannedEndDate.HasValue && (w.Status == WorkStatus.Overdue || w.PlannedEndDate.Value < today));
-            var onTimeCompletedCount = completed[employeeId].Count(w =>
-                DateOnly.FromDateTime(w.UpdatedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime) <= w.PlannedEndDate);
-            var lateCompletedCount = completed[employeeId].Count() - onTimeCompletedCount;
-            var overdueCount = openOverdueCount + lateCompletedCount;
-            var totalSlaTracked = onTimeCompletedCount + overdueCount;
-            decimal? onTimeRatePercent = totalSlaTracked > 0
-                ? RoundDashboard((decimal)onTimeCompletedCount / totalSlaTracked * 100m)
-                : null;
-            result[employeeId] = new EvaluationSlaSummaryDto(
-                onTimeCompletedCount,
-                overdueCount,
-                inProgressCount,
-                onTimeRatePercent,
-                onTimeCompletedCount + lateCompletedCount);
-        }
-
-        return result;
-    }
+        (await WorkPunctuality.LoadAsync(db, [employeeId], period, timeProvider.GetBusinessToday(), cancellationToken))[employeeId];
 
     private static List<DepartmentEvaluationProfileGroupColumnDto> BuildDashboardProfileGroupColumns(
         List<Employee> employees,
@@ -1548,10 +1438,4 @@ public sealed partial class EvaluationService
         KpiDirection Direction,
         KpiAggregationType AggregationType,
         decimal? MaxAchievementPercent);
-
-    private sealed record DashboardEmployeeOperations(
-        int OnTimeCompletedCount,
-        int InProgressCount,
-        int OverdueCount,
-        decimal? OnTimeSlaPercent);
 }

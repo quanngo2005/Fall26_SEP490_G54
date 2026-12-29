@@ -159,6 +159,10 @@ No `MONTH` period at all → `404 NOT_FOUND`.
       "dueTodayWorkCount": 3,
       "actionRequiredCount": 4,
       "waitingCount": 6,
+      "slaSummary": {
+        "onTimeCompletedCount": 7, "overdueCount": 2, "inProgressCount": 3, "onTimeRatePercent": 77.78,
+        "completedWithDeadlineCount": 9, "pendingCount": 1, "legacyExcludedCount": 0
+      },
       "businessRateParts": [
         { "kpiId": "guid", "name": "Tiền gửi có kỳ hạn", "weightShare": 100.00, "achievementRate": 41.25, "excludedReason": null },
         { "kpiId": "guid", "name": "Điểm hài lòng", "weightShare": null, "achievementRate": null, "excludedReason": "NOT_VOLUME" }
@@ -276,6 +280,7 @@ Field rules:
   Each KPI row has `isPartial = true` when its source date (`dataDate` for `CORE_BANKING`, `qualityDate` for
   `SERVICE_RATING`) is `null` or earlier than that. `overview.isPartial` is `true` when any `SUM` `HIGHER_BETTER` KPI
   row of the `MONTH` scope is partial. A closed period is settled and never partial. A missing day is never treated as `0`.
+- `overview.slaSummary` = the on-time figures of the selected month by `WORK_LIFECYCLE_CONTRACT.md` §8; a waiting work is not in the rate.
 - `overview` always uses the `MONTH` scope. `atRiskKpiCount` / `slowKpiCount` count `AT_RISK` / `SLOW` KPI rows (`atRiskKpiCount` counts `NOT_MET` once `isPeriodEnded`);
   `actionRequiredCount = actionItems.length`; `waitingCount = inReviewCount + openAppealCount`.
 - PRF-01 decision of 18/12/2026 (BR-01, BR-02): `evaluatedKpiCount` counts the month KPIs whose status is `AT_RISK`,

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Evaluation;
+using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,6 +55,33 @@ public sealed partial class EvaluationService
         }
     }
 
+    /// <summary>The on-time figures to show: the stored ones of a locked period or a published result, otherwise the current ones.</summary>
+    internal static async Task<Dictionary<Guid, EvaluationSlaSummaryDto>> LoadReportedSlaAsync(
+        AppDbContext db,
+        IReadOnlyCollection<Guid> employeeIds,
+        EvaluationPeriod period,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var summaries = await WorkPunctuality.LoadAsync(db, employeeIds, period, today, cancellationToken);
+        var isLocked = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+        var stored = await db.PerformanceEvaluations.AsNoTracking()
+            .Where(pe => pe.EvaluationPeriodId == period.Id && employeeIds.Contains(pe.EmployeeId)
+                && (isLocked || pe.Status == PerformanceEvaluationStatus.Final))
+            .Select(pe => new { pe.EmployeeId, pe.SnapshotJson })
+            .ToListAsync(cancellationToken);
+        foreach (var evaluation in stored)
+        {
+            var snapshot = TryDeserializeSnapshot(evaluation.SnapshotJson);
+            if (snapshot?.SlaSummary is { } frozen && (isLocked || IsPublishedSnapshot(snapshot)))
+            {
+                summaries[evaluation.EmployeeId] = frozen;
+            }
+        }
+
+        return summaries;
+    }
+
     private async Task<HashSet<Guid>> LoadDepartmentManagerEmployeeIdsAsync(CancellationToken cancellationToken)
     {
         var dmRoleUserEmpIds = await db.UserRoles.AsNoTracking()
@@ -95,7 +124,7 @@ public sealed partial class EvaluationService
             .Where(e => empIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, cancellationToken);
         var owners = await EvaluationRoster.OwnerMapAsync(db, empIds, period, cancellationToken);
-        var slaByEmployee = await LoadSlaSummariesAsync(empIds, period, cancellationToken);
+        var slaByEmployee = await WorkPunctuality.LoadAsync(db, empIds, period, timeProvider.GetBusinessToday(), cancellationToken);
 
         var profilesByPosition = await LoadProfilesByPositionAsync(
             employees.Values.Select(e => e.JobPositionId),

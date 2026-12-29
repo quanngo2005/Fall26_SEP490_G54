@@ -10,6 +10,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using EvaluationSlaSummaryDto = G54.BLL.Dtos.Evaluation.EvaluationSlaSummaryDto;
 
 namespace G54.BLL.Services;
 
@@ -523,6 +524,7 @@ public sealed partial class DepartmentService(
     {
         var today = Today();
         int? completed = null;
+        EvaluationSlaSummaryDto? slaSummary = null;
 
         if (period is not null)
         {
@@ -533,6 +535,10 @@ public sealed partial class DepartmentService(
                     && w.UpdatedAt >= start
                     && w.UpdatedAt < endExclusive)
                 .CountAsync(cancellationToken);
+            var employeeIds = await db.Employees.AsNoTracking()
+                .Where(e => subtree.Contains(e.DepartmentId)).Select(e => e.Id).ToListAsync(cancellationToken);
+            slaSummary = WorkPunctuality.Sum(
+                (await EvaluationService.LoadReportedSlaAsync(db, employeeIds, period, today, cancellationToken)).Values);
         }
 
         // In progress excludes overdue work, so completed / in progress / waiting / overdue are disjoint.
@@ -542,7 +548,10 @@ public sealed partial class DepartmentService(
             works.Count(w => IsOverdue(w, today)),
             null,
             completed,
-            pendingReview);
+            pendingReview)
+        {
+            SlaSummary = slaSummary,
+        };
     }
 
     private async Task<DepartmentPerformanceDto> BuildPerformanceAsync(

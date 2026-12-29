@@ -61,7 +61,9 @@ public sealed record DepartmentEvaluationOperationsDto(
     int OverdueCount,
     int InProgressCount,
     decimal? OnTimeRatePercent,
-    decimal? LoadPerStaff);
+    decimal? LoadPerStaff,
+    int PendingCount = 0,
+    int LegacyExcludedCount = 0);
 
 public sealed record DepartmentEvaluationTierItemDto(
     string TierCode,
@@ -115,7 +117,9 @@ public sealed record DepartmentEvaluationStaffRowDto(
     int OnTimeCompletedCount = 0,
     int InProgressCount = 0,
     int OverdueCount = 0,
-    decimal? PreviousOnTimeSlaPercent = null);
+    decimal? PreviousOnTimeSlaPercent = null,
+    int PendingCount = 0,
+    int LegacyExcludedCount = 0);
 
 public sealed record DepartmentEvaluationSelectOptionDto(
     Guid Id,

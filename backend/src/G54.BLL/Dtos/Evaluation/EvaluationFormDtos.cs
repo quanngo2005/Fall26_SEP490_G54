@@ -128,7 +128,9 @@ public sealed record EvaluationSlaSummaryDto(
     int OverdueCount,
     int InProgressCount,
     decimal? OnTimeRatePercent,
-    int CompletedWithDeadlineCount = 0);
+    int CompletedWithDeadlineCount = 0,
+    int PendingCount = 0,
+    int LegacyExcludedCount = 0);
 
 public sealed record EvaluationFormSettingsDto(
     int MaxCommentLength,

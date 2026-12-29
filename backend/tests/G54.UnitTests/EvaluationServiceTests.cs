@@ -2568,6 +2568,7 @@ public sealed partial class EvaluationServiceTests
                 Status = WorkStatus.Done,
                 PlannedEndDate = new DateOnly(2026, 10, 20),
                 UpdatedAt = new DateTimeOffset(2026, 10, 18, 10, 0, 0, TimeSpan.FromHours(7)),
+                CompletedAt = new DateTimeOffset(2026, 10, 18, 10, 0, 0, TimeSpan.FromHours(7)),
                 AssignedAt = DateTimeOffset.UtcNow,
             },
             new Work
@@ -2581,6 +2582,7 @@ public sealed partial class EvaluationServiceTests
                 Status = WorkStatus.Done,
                 PlannedEndDate = new DateOnly(2026, 10, 10),
                 UpdatedAt = new DateTimeOffset(2026, 10, 12, 10, 0, 0, TimeSpan.FromHours(7)),
+                CompletedAt = new DateTimeOffset(2026, 10, 12, 10, 0, 0, TimeSpan.FromHours(7)),
                 AssignedAt = DateTimeOffset.UtcNow,
             },
             new Work

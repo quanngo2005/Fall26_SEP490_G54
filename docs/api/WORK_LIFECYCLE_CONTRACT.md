@@ -15,7 +15,7 @@
 | Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | API đã làm |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | API đã làm |
-| 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
+| 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | API đã làm |
 | 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
 | Sửa CIF trước xác nhận (`WORK_TRANSACTION_CONTRACT.md`) | P1-4 | Không | Đã làm |
 | 10. Ngày làm cuối | P4-3 | B3 `employee.last_working_date` | Chưa làm |
@@ -226,18 +226,24 @@ Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Cus
 
 ## 8. Tỷ lệ đúng hạn (P3-4; W25, W27, X03)
 
-Một hàm dùng chung cho dashboard đánh giá, phòng ban, dashboard Sales và file Excel. Kỳ của Work là kỳ chứa hạn đánh giá.
+Một hàm dùng chung (`WorkPunctuality`) cho phiếu và dashboard đánh giá, bảng xếp hạng, phòng ban, dashboard Sales và file Excel.
+
+**Hạn đánh giá:** lần trả lại mới nhất là `CUSTOMER_REQUEST` có hạn bổ sung thì lấy hạn bổ sung, còn lại lấy `plannedEndDate`. Khác `effectiveDeadline` (mục 7):
+hạn đánh giá không quay về hạn gốc khi hồ sơ được duyệt. Kỳ của Work là kỳ chứa hạn đánh giá. Xét theo thứ tự, dừng ở nhóm đầu tiên khớp:
 
 | Nhóm | Điều kiện |
 |---|---|
-| Loại hẳn | Không có hạn; `creationSource = SELF`; chưa đến hạn; `CANCELLED` có `exclusionConfirmedAt` |
-| Chờ (`pendingCount`) | Bản nộp mới nhất còn `SUBMITTED`/`UNDER_REVIEW` và chưa có lần trả lại nào |
-| Đúng hạn | Ngày của `completedAt` ≤ hạn đánh giá |
-| Trễ | Phần còn lại, kể cả quá hạn chưa làm và `CANCELLED` chưa được xác nhận |
+| Loại hẳn | Không có hạn; `creationSource = SELF`; chưa qua hết ngày hạn; `CANCELLED` có `exclusionConfirmedAt` |
+| Dữ liệu cũ (`legacyExcludedCount`) | `DONE`, `VERIFIED`, `CANCELLED` mà `completedAt` null; không tính, chỉ đếm |
+| Chờ (`pendingCount`) | Bản nộp mới nhất còn `SUBMITTED`/`UNDER_REVIEW` và chưa có lần trả lại nào; hoặc đã bị trả lại, bản mới nhất `SUBMITTED` và nộp không quá hạn đánh giá; hoặc Work `SUBMITTED` chỉ có mã giao dịch và mã cuối (trừ mã nhập nhầm) gửi không quá hạn đánh giá |
+| Đúng hạn (`onTimeCompletedCount`) | Ngày của `completedAt` ≤ hạn đánh giá |
+| Trễ (`overdueCount`) | Phần còn lại, kể cả quá hạn chưa làm, bị trả lại chưa nộp lại và `CANCELLED` chưa được xác nhận |
 
-`completedAt` là lúc Sales nộp bản được chấp nhận, hoặc lúc Sales đóng Work nếu không nộp. Không dùng ngày DM duyệt, ngày file về hay `updated_at`.
-DTO: `onTimeCount`, `lateCount`, `pendingCount`, `onTimeRatePercent` (2 chữ số, `null` khi mẫu số bằng 0; FE hiện "—" và số chờ).
-Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 chờ. Bản đã `FINAL` và snapshot không tính lại.
+`completedAt` là lúc Sales nộp bản được chấp nhận, lúc gửi mã cuối nếu Core tự khớp, hoặc lúc Sales đóng Work nếu không nộp. Không dùng ngày DM duyệt, ngày file về hay `updated_at`.
+DTO: `onTimeCompletedCount`, `overdueCount`, `inProgressCount`, `pendingCount`, `legacyExcludedCount`, `completedWithDeadlineCount`, `onTimeRatePercent` (2 chữ số, `null` khi mẫu số
+bằng 0; FE hiện "—" và số chờ). Tỷ lệ của một đơn vị tính từ tổng số việc, không lấy trung bình tỷ lệ từng người.
+Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 chờ. Bản đã `FINAL` và kỳ đã khóa đọc số đã lưu, không tính lại;
+bản lưu trước ngày 30/12/2026 không có `pendingCount`, `legacyExcludedCount` nên đọc là 0.
 
 ## 9. Bàn giao (P4-1, P4-2, P4-4; W10, W11, W20, W21, X04–X06)
 

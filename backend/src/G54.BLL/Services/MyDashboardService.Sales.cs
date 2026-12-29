@@ -144,6 +144,8 @@ public sealed partial class MyDashboardService
                 BuildSalesRateParts(period, targets[period.Id], actuals, profile, today.AddDays(-1)))),
             UnclassifiedKpiCount = month.Kpis.Count(k => k.Status == KpiRiskStatus.Unclassified),
             IsPeriodEnded = today > period.EndDate,
+            SlaSummary = (await EvaluationService.LoadReportedSlaAsync(
+                db, [caller.EmployeeId], period, today, cancellationToken))[caller.EmployeeId],
         };
 
         return new MySalesDashboardDto(await LoadSalesEmployeeAsync(caller, cancellationToken),

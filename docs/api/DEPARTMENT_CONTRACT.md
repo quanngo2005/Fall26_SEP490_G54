@@ -267,7 +267,11 @@ Query:
     { "workTypeId": "5eed0000-0000-0000-000c-000000000002", "code": "HUY_DONG", "name": "Huy động tiền gửi", "count": 2 }
   ],
   "operational": {
-    "waiting": 1, "inProgress": 2, "overdue": 0, "escalated": null, "completedInPeriod": 0, "pendingReview": 0
+    "waiting": 1, "inProgress": 2, "overdue": 0, "escalated": null, "completedInPeriod": 0, "pendingReview": 0,
+    "slaSummary": {
+      "onTimeCompletedCount": 7, "overdueCount": 2, "inProgressCount": 3, "onTimeRatePercent": 77.78,
+      "completedWithDeadlineCount": 9, "pendingCount": 1, "legacyExcludedCount": 0
+    }
   },
   "attentionMembers": [
     {
@@ -366,6 +370,8 @@ Field definitions:
   (`WORK_LIFECYCLE_CONTRACT.md` §7, `plannedEndDate` unless the work was returned);
   `completedInPeriod` = `DONE`/`VERIFIED` works whose `updatedAt` falls inside the period (`null` when `period` is `null`);
   `pendingReview` = `metrics.pendingReviewCount` (repeated for the progress card).
+- `operational.slaSummary` = the on-time figures of the period by `WORK_LIFECYCLE_CONTRACT.md` §8, summed over the employees now in the subtree;
+  `null` when `period` is `null`.
 - `operational.escalated` has **no data source yet** and is always `null`; the client **hides** the "Leo thang" tile and
   leaves it out of "Việc cần tôi xử lý" while it is `null` (decision for open question 3 of the plan).
 - `attentionMembers`: subtree employees with a scored evaluation in `period` meeting at least one rule:
