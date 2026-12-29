@@ -200,6 +200,44 @@ public sealed class TransactionImportServiceTests
         await Assert.ThrowsAsync<NotFoundException>(() => service.GetBatchAsync(Guid.NewGuid()));
     }
 
+    // W12 (T12) · sold on 28/01, left on 31/01, the file arrives on 02/02. P4-3 adds the last working date (31/01) to the fixture.
+    [Fact]
+    public async Task WorkBaseline_T12_SaleBeforeTheLastWorkingDay_IsRejected()
+    {
+        var (db, service) = Create(new FixedTime(new(2027, 2, 2, 3, 0, 0, TimeSpan.Zero)));
+        using var file = Workbook(Header, ["T1", "ETERM", "CARD", new DateTime(2027, 1, 28), 10m, null, null]);
+
+        var result = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
+
+        WorkBaseline.Gap("T12 reason", "EMPLOYEE_TERMINATED", null, result.Errors?.SingleOrDefault()?.Code);
+        WorkBaseline.Gap("T12", 0, 1, await db.ImportedTransactions.CountAsync());
+    }
+
+    // W22, X09 (T18) · sold on 31/12, the file arrives on 05/01 (December open) or after December is locked.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkBaseline_T18_LateRow_IsLostOnceItsPeriodIsLocked(bool locked)
+    {
+        var (db, service) = Create(new FixedTime(new(2027, 1, locked ? 13 : 5, 3, 0, 0, TimeSpan.Zero)));
+        db.EvaluationPeriods.Add(Period(
+            locked ? PeriodStatus.Locked : PeriodStatus.Open, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)));
+        await db.SaveChangesAsync();
+        using var file = Workbook(Header, ["T1", "E001", "CARD", new DateTime(2026, 12, 31), 10m, null, null]);
+
+        await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
+
+        var stored = await db.ImportedTransactions.CountAsync();
+        if (locked)
+        {
+            WorkBaseline.Gap("T18", 0, 1, stored);
+        }
+        else
+        {
+            Assert.Equal(1, stored);
+        }
+    }
+
     private static EvaluationPeriod Period(PeriodStatus status, DateOnly start, DateOnly end) => new()
     {
         Id = Guid.NewGuid(),

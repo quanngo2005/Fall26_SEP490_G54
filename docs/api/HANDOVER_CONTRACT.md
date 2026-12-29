@@ -61,7 +61,11 @@ Các quyền được seed bởi migration `SeedHandoverCreateAccess`, `SeedHand
 4. Công việc không được có yêu cầu bàn giao `PENDING` khác (kể cả khi quản lý muốn chuyển ngay: phải đợi yêu cầu đó được xử lý). Ràng buộc được bảo đảm cả ở DB bằng partial unique index `ux_task_handover_pending_work`, nên hai request đồng thời cũng chỉ một request thành công, request còn lại nhận 409.
 5. Khi tạo `PENDING`, **chỉ quản lý trực tiếp của người giao** được báo ("cần duyệt"); người nhận không được báo. Người giao không có quản lý thì không ai được báo và không ai duyệt được.
 
-### 3.1. Chuyển kỳ vọng KPI giữa hai target tháng
+### 3.1. Chuyển kỳ vọng KPI giữa hai target tháng (sẽ bỏ ở P4-2)
+
+> **Quyết định 28/12/2026 (W11): bàn giao không tự chuyển Target.** Sau P4-2, chuyển công việc không đổi target nào của hai người; phản hồi chỉ kèm
+> `targetSuggestion` để quản lý tự mở màn chỉ tiêu. Quy tắc đích, gồm phạm vi người duyệt và mốc hiệu lực, ở `WORK_LIFECYCLE_CONTRACT.md` mục 9.
+> Phần dưới mô tả code đang chạy cho tới khi P4-2 merge. Không viết thêm gì dựa vào nó.
 
 Khi công việc chuyển (chuyển ngay, duyệt hoặc đổi người nhận), trong cùng lần lưu, với `X = Work.targetValue` (bỏ qua khi `null` hoặc `<= 0`) và mỗi KPI `SUM` đang có hiệu lực của loại công việc (`WorkTypeKpi`), ở **tháng hiện tại** (giờ UTC+7) và **tháng sau**:
 

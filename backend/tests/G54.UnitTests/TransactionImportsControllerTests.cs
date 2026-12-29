@@ -297,6 +297,9 @@ public sealed class TransactionImportsControllerTests
 
     private sealed class StubWorkTransactionService : IWorkTransactionService
     {
+        public Task<WorkTransactionsDto> CorrectCustomerCifAsync(Guid workId, Guid userId, CorrectCustomerCifRequestDto request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
         public ReconcileSummaryDto ReconcileSummary { get; set; } = new(1, 0, 0);
 
         public Task<WorkTransactionsDto> ListAsync(Guid workId, Guid userId, CancellationToken ct = default) =>

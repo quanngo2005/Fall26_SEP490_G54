@@ -5,6 +5,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Dtos.Campaign;
 using G54.BLL.Dtos.CampaignCustomer;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -242,6 +243,40 @@ public sealed class CampaignTargetPostgresTests
                 Assert.Equal(("NEW1", WorkStatus.Submitted, "NEW1"), (winner.Work!.CustomerCif, winner.Work.Status, winner.Customer!.Cif));
                 Assert.Equal(CampaignContactStatus.NotContacted, (await db.CampaignCustomers.SingleAsync(c => c.CustomerCif == null)).ContactStatus);
                 Assert.Equal(1, await db.WorkTransactions.CountAsync());
+            }
+
+            // Two open works are corrected to the same CIF at the same time: one gets it, the other changes nothing.
+            List<(Guid Work, Guid Assignee)> open;
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var works = await db.CampaignCustomers.Where(c => c.WorkId != null && c.CustomerCif != null && c.CustomerCif != "NEW1")
+                    .OrderBy(c => c.CustomerCif).Select(c => new { c.WorkId, c.Work!.AssigneeEmployeeId }).Take(2).ToListAsync();
+                open = [.. works.Select(w => (w.WorkId!.Value, w.AssigneeEmployeeId))];
+                Assert.Equal(2, open.Count);
+            }
+
+            var corrected = await Task.WhenAll(open.Select(async w =>
+            {
+                await using var scope = provider.CreateAsyncScope();
+                var service = new WorkTransactionService(scope.ServiceProvider.GetRequiredService<AppDbContext>(), TimeProvider.System);
+                try
+                {
+                    return (await service.CorrectCustomerCifAsync(w.Work, w.Assignee, new CorrectCustomerCifRequestDto("NEW2", "Gõ nhầm"))).WorkId.ToString();
+                }
+                catch (ConflictException ex)
+                {
+                    return ex.ErrorCode;
+                }
+            }));
+            Assert.Single(corrected, ErrorCodes.CampaignCustomerCifTaken);
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var changed = await db.CampaignCustomers.Include(c => c.Work).SingleAsync(c => c.CustomerCif == "NEW2");
+                Assert.Equal("NEW2", changed.Work!.CustomerCif);
+                Assert.Equal(1, await db.Works.CountAsync(w => w.CustomerCif == "NEW2"));
+                Assert.Equal(1, await db.WorkActivities.CountAsync(a => a.Action == "CIF_CORRECTED"));
             }
 
             var blocked = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(provider, LostMigration));

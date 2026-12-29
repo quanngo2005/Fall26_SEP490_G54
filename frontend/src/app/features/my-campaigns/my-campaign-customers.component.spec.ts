@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { provideRouter, RouterLink } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { CampaignCustomer, MyCampaign } from '../../core/campaign-customer.models';
@@ -120,6 +120,8 @@ describe('MyCampaignCustomersComponent', () => {
     expect(rows[0].querySelector('button')?.textContent).toContain('Cập nhật');
     expect(rows[1].querySelector('button')).toBeNull();
     expect(rows[1].querySelector('a')?.textContent).toContain('Mở việc');
+    const link = harness.routeDebugElement!.query(By.css('tbody a')).injector.get(RouterLink);
+    expect(link.state).toEqual({ workId: 'w1' });
     expect(rows[2].querySelector('button')).toBeNull();
   });
 

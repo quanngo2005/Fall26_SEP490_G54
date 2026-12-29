@@ -19,6 +19,8 @@
   - **QA (`risk_event:reverse`, scope `All`)**: xử lý `RISK_EVENT` ở `FORWARDED_TO_QA` → **Xác nhận & Rút sự kiện rủi ro** (`ACCEPTED`, tự động reverse `RiskEvent`, gỡ `PerformanceContribution` phạt và tính lại điểm `PerformanceEvaluation`) HOẶC **Từ chối từng appeal** (`REJECTED`, bắt buộc lý do + file bằng chứng phản hồi tùy chọn).
   - **BM (`verification:decide`, scope `Branch`)**: xử lý `WORK` ở `FORWARDED_TO_BM` → **Gửi lên Hội sở** (batch xử lý đồng loạt các Work appeal đang chờ BM, tự động đồng bộ `ImportedTransaction` & `WorkTransaction` từ `Work`, ghi KPI qua `VerifiedResultRecorder`, chuyển `ACCEPTED` và tính lại `PerformanceEvaluation`) HOẶC **Từ chối từng appeal** (`REJECTED`, bắt buộc lý do + file bằng chứng phản hồi tùy chọn; **không** có nút từ chối hàng loạt).
 
+> Phase 2 (chưa code): chấp nhận khiếu nại không còn tạo hay sửa dòng Core và không sinh mã `HO-…`; xem `WORK_LIFECYCLE_CONTRACT.md` mục 5.
+
 ## 2. Routes
 
 | Method | Route | Quyền | Mô tả |

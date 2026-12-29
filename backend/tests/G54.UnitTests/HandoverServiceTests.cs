@@ -776,6 +776,83 @@ public sealed class HandoverServiceTests : IDisposable
             Notifier.Drafts.Select(d => (d.RecipientEmployeeId, d.Type)).ToArray());
     }
 
+    // W21 (T13) · department D (manager DM) has team T (lead); a member of T asks to hand a work over and DM decides.
+    [Fact]
+    public async Task WorkBaseline_T13_DepartmentManagerCannotDecideForATeamMember()
+    {
+        var manager = await AddEmployeeAsync("DM");
+        var lead = await AddEmployeeAsync("LEAD", managerId: manager.Id);
+        var member = await AddEmployeeAsync("MEMBER", managerId: lead.Id);
+        var to = await AddEmployeeAsync("TO");
+        var department = new Department
+        {
+            Id = manager.DepartmentId,
+            Code = "D",
+            Name = "D",
+            LevelType = DepartmentLevelType.Department,
+            Status = RecordStatus.Active,
+            UpdatedAt = Now,
+        };
+        var team = new Department
+        {
+            Id = lead.DepartmentId,
+            Code = "T",
+            Name = "T",
+            LevelType = DepartmentLevelType.Team,
+            ParentDepartmentId = department.Id,
+            Status = RecordStatus.Active,
+            UpdatedAt = Now,
+        };
+        _db.Departments.AddRange(department, team);
+        member.DepartmentId = team.Id;
+        to.DepartmentId = department.Id;
+        await _db.SaveChangesAsync();
+        var work = await AddWorkAsync(member);
+        var request = await ServiceWith().CreateHandoverAsync(work.Id, member.Id, Request(to.Id));
+        var service = new HandoverService(
+            _db,
+            new FakePermissionService(null, new UserPermissionDto("handover", "manage", "Dept")),
+            Notifier,
+            Options.Create(new SystemParametersOptions()),
+            NullLogger<HandoverService>.Instance,
+            new FixedTime());
+
+        var outcome = await Record.ExceptionAsync(() => service.ApproveByManagerAsync(request.Id, manager.Id)) switch
+        {
+            null => "ACCEPTED",
+            ForbiddenException => "403",
+            var other => other.GetType().Name,
+        };
+
+        WorkBaseline.Gap("T13", "403", "ACCEPTED", outcome);
+    }
+
+    // W13, X06 (T14) · customer K belongs to A; the manager gives only the campaign work of K to B.
+    [Fact]
+    public async Task WorkBaseline_T14_CampaignWorkCannotMoveWithoutItsCustomer()
+    {
+        var (manager, owner, processor, work) = await ArrangeTransferAsync();
+        _db.CampaignCustomers.Add(new CampaignCustomer
+        {
+            Id = Guid.NewGuid(),
+            BusinessCampaignId = Guid.NewGuid(),
+            CustomerCif = "CIF-K",
+            CustomerName = "K",
+            AssigneeEmployeeId = owner.Id,
+            ContactStatus = CampaignContactStatus.Called,
+            WorkId = work.Id,
+            UpdatedAt = Now,
+        });
+        await _db.SaveChangesAsync();
+
+        var error = await Record.ExceptionAsync(() =>
+            ServiceWith(canSetShare: true).CreateHandoverAsync(work.Id, manager.Id, Request(processor.Id)));
+
+        WorkBaseline.Gap("T14 error", ErrorCodes.CampaignWorkLocked, null, (error as BusinessRuleException)?.ErrorCode);
+        WorkBaseline.Gap("T14 processor", owner.Id, processor.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
+        Assert.Equal(owner.Id, (await _db.CampaignCustomers.SingleAsync()).AssigneeEmployeeId);
+    }
+
     private sealed class FixedTime : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => Now;

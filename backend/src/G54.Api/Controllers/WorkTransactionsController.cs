@@ -1,4 +1,5 @@
 using G54.Api.Authorization;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
@@ -30,6 +31,17 @@ public sealed class WorkTransactionsController(IWorkTransactionService service) 
         Guid workId, [FromBody] AddWorkTransactionsRequestDto request, CancellationToken cancellationToken)
     {
         var result = await service.AddAsync(workId, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPatch("~/works/{workId:guid}/customer-cif")]
+    [HasPermission("work", "update", PermissionScopes.Own)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<WorkTransactionsDto>>> CorrectCustomerCif(
+        Guid workId, [FromBody] CorrectCustomerCifRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await service.CorrectCustomerCifAsync(workId, User.GetRequiredUserId(), request, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

@@ -1,0 +1,91 @@
+@let text = localization.work.detail.cif;
+<div
+  animate.leave="g54-leave-fade"
+  class="dialog-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
+<form
+  class="dialog"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="cif-title"
+  novalidate
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (ngSubmit)="submit()"
+>
+  <header class="dialog-head">
+    <div>
+      <h2 id="cif-title">{{text.title}}</h2>
+      <p>{{work().code}}</p>
+    </div>
+    <button
+      type="button"
+      class="dialog-close"
+      [attr.aria-label]="localization.common.close"
+      [disabled]="saving()"
+      (click)="close()"
+    >
+      ×
+    </button>
+  </header>
+
+  <div class="dialog-body">
+    <div class="field">
+      <label for="cif-current">{{text.current}}</label>
+      <input id="cif-current" class="input" readonly [value]="work().customerCif ?? ''" />
+    </div>
+
+    <div class="field">
+      <label for="cif-new">{{text.correct}} *</label>
+      <input
+        id="cif-new"
+        name="cif"
+        class="input"
+        autocomplete="off"
+        cdkFocusInitial
+        [attr.maxlength]="maxCif"
+        [class.is-invalid]="cifError()"
+        [attr.aria-invalid]="!!cifError()"
+        aria-describedby="cif-new-error"
+        [(ngModel)]="cif"
+      />
+      <span id="cif-new-error" class="field-error" role="alert">{{cifError()}}</span>
+    </div>
+
+    <div class="field">
+      <label for="cif-reason">{{text.reason}} *</label>
+      <textarea
+        id="cif-reason"
+        name="reason"
+        class="input"
+        rows="3"
+        [attr.maxlength]="maxReason"
+        [placeholder]="text.reasonPlaceholder"
+        [class.is-invalid]="reasonError()"
+        [attr.aria-invalid]="!!reasonError()"
+        aria-describedby="cif-reason-error"
+        [(ngModel)]="reason"
+      ></textarea>
+      <span id="cif-reason-error" class="field-error" role="alert">{{reasonError()}}</span>
+    </div>
+
+    <p class="notice" role="note">{{text.info}}</p>
+
+    @if (errorText(); as message) {
+      <p class="form-error" role="alert">{{message}}</p>
+    }
+  </div>
+
+  <footer class="dialog-foot">
+    <div class="actions">
+      <button type="button" class="button button-secondary" [disabled]="saving()" (click)="close()">
+        {{text.cancel}}
+      </button>
+      <button type="submit" class="button button-primary" [disabled]="saving()">
+        {{saving() ? text.saving : text.save}}
+      </button>
+    </div>
+  </footer>
+</form>

@@ -99,6 +99,9 @@ public sealed class SidebarConfigurationServiceTests
         }
         Assert.Contains("dataImport", SidebarCatalog.ItemIds);
         Assert.Contains("/data-import", SidebarCatalog.Routes);
+        Assert.Contains("/work-monitor", SidebarCatalog.Routes);
+        Assert.Contains("/submissions", SidebarCatalog.Routes);
+        Assert.Contains("/my-campaigns", SidebarCatalog.Routes);
         Assert.Contains("/import-history", SidebarCatalog.Routes);
         Assert.Contains("/evaluations", SidebarCatalog.Routes);
         Assert.Contains("/branch-performance/evaluations", SidebarCatalog.Routes);
