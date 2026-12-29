@@ -26,7 +26,9 @@ public sealed record CampaignCustomerDto(
     Guid? WorkId,
     string? WorkStatus,
     DateTimeOffset UpdatedAt,
-    bool CanReopen = false);
+    bool CanReopen = false,
+    string? NextStepType = null,
+    DateTimeOffset? NextStepAt = null);
 
 public sealed record CampaignCustomerStatusCountDto(string Status, int Count);
 

@@ -145,6 +145,8 @@ public sealed partial class WorkService
                     .Where(c => c.WorkId == w.Work.Id)
                     .Select(c => (CampaignContactStatus?)c.ContactStatus)
                     .FirstOrDefault(),
+                HasResult = db.WorkTransactions.Any(t => t.WorkId == w.Work.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
+                    || w.Work.ResultSubmissions.Any(s => s.Status != SubmissionStatus.Withdrawn),
             })
             .ToListAsync(cancellationToken);
 
@@ -173,7 +175,7 @@ public sealed partial class WorkService
                 r.Deadline,
                 r.Outcome,
                 r.CompletedAt,
-                CanClose(r.Status, r.AssigneeEmployeeId, r.ManagerId, caller.EmployeeId, r.LeadStatus),
+                CanClose(r.Status, r.AssigneeEmployeeId, r.ManagerId, caller.EmployeeId, r.LeadStatus, r.HasResult),
                 CanReopen(r.Status, r.AssigneeEmployeeId, caller.EmployeeId, r.LeadStatus),
                 r.CreationSource,
                 r.ExclusionConfirmedAt))

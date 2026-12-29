@@ -212,7 +212,7 @@ public sealed partial class CampaignCustomerImportService(
         }
     }
 
-    private static bool IsValidPhone(string phone)
+    internal static bool IsValidPhone(string phone)
     {
         if (!PhoneCharacters().IsMatch(phone))
         {
@@ -231,7 +231,7 @@ public sealed partial class CampaignCustomerImportService(
         }
     }
 
-    private static string? NormalizePhone(string? value)
+    internal static string? NormalizePhone(string? value)
     {
         var phone = string.Concat((value ?? string.Empty).Where(ch => !char.IsWhiteSpace(ch)));
         return phone.Length == 0 ? null : phone.StartsWith("+84", StringComparison.Ordinal) ? $"0{phone[3..]}" : phone;
@@ -330,7 +330,9 @@ public sealed partial class CampaignCustomerImportService(
                 if (customer.Work is { } work)
                 {
                     (campaign, campaignWorkType) = await LoadCampaignAndWorkTypeAsync(campaignId, campaign, campaignWorkType, ct);
+                    work.CustomerId = customer.CustomerId;
                     work.CustomerCif = customer.CustomerCif;
+                    work.CustomerPhone = customer.Phone;
                     work.CustomerName = customer.CustomerName;
                     work.Title = $"[Chiến dịch {campaign.Code}] {customer.CustomerName}";
                     work.Description = campaignWorkType is null

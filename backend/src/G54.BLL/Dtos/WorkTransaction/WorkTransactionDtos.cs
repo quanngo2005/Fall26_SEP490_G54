@@ -1,7 +1,7 @@
 namespace G54.BLL.Dtos.WorkTransaction;
 
 // docs/api/WORK_TRANSACTION_CONTRACT.md
-public sealed record AddWorkTransactionsRequestDto(List<string>? TransactionCodes);
+public sealed record AddWorkTransactionsRequestDto(List<string>? TransactionCodes, string? CustomerCif = null);
 
 public sealed record CorrectCustomerCifRequestDto(string? CustomerCif, string? Reason);
 

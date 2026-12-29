@@ -36,7 +36,9 @@ public sealed partial class WorkService
         WorkKpiStatusDto Kpi,
         DateOnly? EffectiveDeadline,
         bool CanClose,
-        bool CanReopen);
+        bool CanReopen,
+        Guid? UndoableContactId,
+        DateTimeOffset? UndoUntil);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -60,7 +62,11 @@ public sealed partial class WorkService
                 a.Message,
                 a.ActorEmployeeId,
                 a.ActorEmployee != null ? a.ActorEmployee.FullName : null,
-                a.CreatedAt))
+                a.CreatedAt,
+                a.Channel,
+                a.ContactResult,
+                a.NextAppointmentAt,
+                a.UndoneAt))
             .ToListAsync(cancellationToken);
     }
 
@@ -415,15 +421,25 @@ public sealed partial class WorkService
             .Select(w => w.Deadline)
             .FirstOrDefaultAsync(cancellationToken);
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, cancellationToken);
-        var canClose = CanClose(work.Status, work.AssigneeEmployeeId, assignee?.ManagerId, viewerEmployeeId, leadStatus);
+        var hasResult = leadStatus == CampaignContactStatus.Closed && await CampaignLeadWork.HasResultAsync(db, work.Id, cancellationToken);
+        var canClose = CanClose(work.Status, work.AssigneeEmployeeId, assignee?.ManagerId, viewerEmployeeId, leadStatus, hasResult);
         var canReopen = CanReopen(work.Status, work.AssigneeEmployeeId, viewerEmployeeId, leadStatus);
+        var lastContact = await db.WorkActivities
+            .Where(a => a.WorkId == work.Id && a.ContactResult != null)
+            .OrderByDescending(a => a.CreatedAt)
+            .Select(a => new { a.Id, a.ActorEmployeeId, a.UndoneAt, UndoUntil = a.CreatedAt + WorkContactService.UndoWindow })
+            .FirstOrDefaultAsync(cancellationToken);
+        var isUndoable = lastContact is { UndoneAt: null } && lastContact.ActorEmployeeId == viewerEmployeeId
+            && work.AssigneeEmployeeId == viewerEmployeeId && lastContact.UndoUntil >= time.GetUtcNow();
         return MapToDetail(
             work,
             work.WorkType?.Name,
             work.BusinessCampaign?.Name,
             assignee?.FullName,
             assignee?.EmployeeCode,
-            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose, canReopen));
+            new DetailExtras(
+                checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose, canReopen,
+                isUndoable ? lastContact!.Id : null, isUndoable ? lastContact!.UndoUntil : null));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>

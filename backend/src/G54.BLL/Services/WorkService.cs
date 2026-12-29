@@ -63,6 +63,12 @@ public sealed partial class WorkService(
         var customerName = NormalizeOptional(request.CustomerName, 200, "Tên khách hàng");
         var customerCif = NormalizeOptional(request.CustomerCif, 50, "Mã CIF");
 
+        var customerPhone = CampaignCustomerImportService.NormalizePhone(request.CustomerPhone);
+        if (customerPhone is not null && !CampaignCustomerImportService.IsValidPhone(customerPhone))
+        {
+            throw new ValidationException("Số điện thoại khách hàng không hợp lệ.");
+        }
+
         var workType = await unitOfWork.WorkTypes.GetByIdAsync(request.WorkTypeId, cancellationToken);
         if (workType is null || workType.Status != RecordStatus.Active)
         {
@@ -168,6 +174,8 @@ public sealed partial class WorkService(
                 : WorkCreationSource.Assigned,
             CustomerName = customerName,
             CustomerCif = customerCif,
+            CustomerId = customerCif is null ? null : await FindCustomerIdAsync(customerCif, cancellationToken),
+            CustomerPhone = customerPhone,
         };
 
         await unitOfWork.Works.AddAsync(work, cancellationToken);
@@ -221,7 +229,8 @@ public sealed partial class WorkService(
         await EnsureCanChangeStatusAsync(work, actor, target, dto.Outcome is not null, cancellationToken);
 
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(unitOfWork.Repository<CampaignCustomer>().Query(), work.Id, cancellationToken);
-        if (!LeadAllows(leadStatus, work.Status, action, dto.Outcome))
+        var hasResult = leadStatus == CampaignContactStatus.Closed && await CampaignLeadWork.HasResultAsync(db, work.Id, cancellationToken);
+        if (!LeadAllows(leadStatus, hasResult, work.Status, action, dto.Outcome))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, null, StatusCodes.Status409Conflict);
         }
@@ -437,7 +446,12 @@ public sealed partial class WorkService(
             CreationSource: work.CreationSource,
             ExclusionConfirmedAt: work.ExclusionConfirmedAt,
             CanClose: extras?.CanClose ?? false,
-            CanReopen: extras?.CanReopen ?? false);
+            CanReopen: extras?.CanReopen ?? false,
+            CustomerPhone: work.CustomerPhone,
+            NextStepType: work.NextStepType,
+            NextStepAt: work.NextStepAt,
+            UndoableContactId: extras?.UndoableContactId,
+            UndoUntil: extras?.UndoUntil);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)
@@ -483,6 +497,13 @@ public sealed partial class WorkService(
         }
 
         return result;
+    }
+
+    // The work only points to a customer already on record; a new CIF is registered when a transaction or a CIF opening proves it.
+    private Task<Guid?> FindCustomerIdAsync(string cif, CancellationToken cancellationToken)
+    {
+        var normalized = cif.ToUpperInvariant();
+        return db.Customers.Where(c => c.Cif == normalized).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken);
     }
 
     private static string? NormalizeOptional(string? value, int maxLength, string field)

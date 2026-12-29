@@ -75,10 +75,6 @@ public sealed class DemoMonthReadings(IServiceProvider services, SeedClock clock
             await scope.ServiceProvider.GetRequiredService<IMyCampaignService>().UpdateContactAsync(
                 lead.CampaignId, lead.CustomerId, lead.AccountId,
                 new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, [$"TX-{lead.WorkCode}"]), cancellationToken);
-            // MyCampaignService stamps the customer with the machine time; put it at the simulated moment.
-            var at = closeAt.ToUniversalTime();
-            await scope.ServiceProvider.GetRequiredService<AppDbContext>().CampaignCustomers.Where(c => c.Id == lead.CustomerId)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UpdatedAt, at), cancellationToken);
             count++;
         }
 

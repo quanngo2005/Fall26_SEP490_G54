@@ -45,15 +45,58 @@ public sealed partial class WorkTransactionService(
     public async Task<WorkTransactionsDto> AddAsync(
         Guid workId, Guid userId, AddWorkTransactionsRequestDto request, CancellationToken ct = default)
     {
+        if (await db.CampaignCustomers.AnyAsync(c => c.WorkId == workId, ct))
+        {
+            return await AddForCustomerAsync(workId, userId, request, ct);
+        }
+
         var work = await LoadOwnWorkAsync(workId, userId, ct);
-        var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, ct);
-        if (leadStatus is not null && leadStatus != CampaignContactStatus.Closed)
+        await AddCoreAsync(work, request.TransactionCodes, ct);
+        return await ToDtoAsync(work, ct);
+    }
+
+    // The customer may have agreed without a CIF or a code, and may still be recorded as lost until the first code is in: the
+    // same locks, in the same order, as recording a contact.
+    private async Task<WorkTransactionsDto> AddForCustomerAsync(
+        Guid workId, Guid userId, AddWorkTransactionsRequestDto request, CancellationToken ct)
+    {
+        await using var transaction = await RowLock.BeginAsync(
+            db, $"SELECT 1 FROM campaign_customer WHERE work_id = {workId} FOR UPDATE", ct);
+        if (transaction is not null)
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {workId} FOR UPDATE", ct);
+        }
+
+        var work = await LoadOwnWorkAsync(workId, userId, ct);
+        var customer = await db.CampaignCustomers.FirstAsync(c => c.WorkId == workId, ct);
+        if (customer.ContactStatus != CampaignContactStatus.Closed)
         {
             throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
         }
 
+        if (customer.CustomerCif is null)
+        {
+            await CampaignLeadWork.AssignCifAsync(db, customer, work, request.CustomerCif, ct);
+            customer.UpdatedAt = time.GetUtcNow();
+            customer.UpdatedBy = userId;
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+            {
+                throw CampaignLeadWork.CifTaken();
+            }
+        }
+
         await AddCoreAsync(work, request.TransactionCodes, ct);
-        return await ToDtoAsync(work, ct);
+        var result = await ToDtoAsync(work, ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
+        return result;
     }
 
     /// <inheritdoc/>
@@ -154,13 +197,9 @@ public sealed partial class WorkTransactionService(
         }
 
         var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, ct);
-        if (leadStatus is not null)
+        if (leadStatus is not null && leadStatus != CampaignContactStatus.Closed)
         {
-            var isLastCode = await db.WorkTransactions.CountAsync(w => w.WorkId == workId && w.Reason != WorkTransactionReason.EnteredByMistake, ct) <= 1;
-            if (leadStatus != CampaignContactStatus.Closed || isLastCode)
-            {
-                throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
-            }
+            throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
         }
 
         db.WorkTransactions.Remove(item);

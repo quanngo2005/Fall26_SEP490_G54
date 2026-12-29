@@ -230,25 +230,26 @@ public sealed partial class WorkService
     }
 
     // The rules of closing with an outcome, except a submission still waiting: that one asks the user to withdraw it first.
-    private static bool CanClose(WorkStatus status, Guid assigneeId, Guid? managerId, Guid? viewerId, CampaignContactStatus? leadStatus) =>
-        LeadAllows(leadStatus, status, WorkAction.Complete, WorkOutcome.Success)
+    private static bool CanClose(WorkStatus status, Guid assigneeId, Guid? managerId, Guid? viewerId, CampaignContactStatus? leadStatus, bool hasResult) =>
+        LeadAllows(leadStatus, hasResult, status, WorkAction.Complete, WorkOutcome.Success)
         && viewerId is not null
         && (viewerId == assigneeId || viewerId == managerId)
         && WorkStateMachine.TryGetNextStatus(status, WorkAction.Close, out _);
 
     private static bool CanReopen(WorkStatus status, Guid assigneeId, Guid? viewerId, CampaignContactStatus? leadStatus) =>
         viewerId == assigneeId
-        && LeadAllows(leadStatus, status, WorkAction.Resume, null)
+        && LeadAllows(leadStatus, false, status, WorkAction.Resume, null)
         && WorkStateMachine.TryGetNextStatus(status, WorkAction.Resume, out _);
 
     // The Work of a campaign customer follows the customer. Once that customer has agreed, the only changes left here are
-    // to reopen the finished Work and to close it again as a success (it may have become overdue meanwhile).
-    private static bool LeadAllows(CampaignContactStatus? leadStatus, WorkStatus current, WorkAction action, string? outcome) => leadStatus switch
+    // to reopen the finished Work and to close it again as a success (it may have become overdue meanwhile),
+    // which needs a result: agreeing alone, without a code or a submission, is not one.
+    private static bool LeadAllows(CampaignContactStatus? leadStatus, bool hasResult, WorkStatus current, WorkAction action, string? outcome) => leadStatus switch
     {
         null => true,
         CampaignContactStatus.Closed when action == WorkAction.Resume => current is WorkStatus.Verified or WorkStatus.Done,
         CampaignContactStatus.Closed when action == WorkAction.Complete =>
-            outcome == WorkOutcome.Success && current is WorkStatus.InProgress or WorkStatus.Overdue,
+            hasResult && outcome == WorkOutcome.Success && current is WorkStatus.InProgress or WorkStatus.Overdue,
         _ => false,
     };
 

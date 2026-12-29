@@ -11,7 +11,7 @@ namespace G54.Api.Controllers;
 [ApiController]
 [Route("works")]
 [Authorize]
-public sealed class WorksController(IWorkService workService) : ControllerBase
+public sealed class WorksController(IWorkService workService, IWorkContactService contactService) : ControllerBase
 {
     /// <summary>Creates and assigns work; the assignee must be inside the caller's <c>work:create</c> scope.</summary>
     [HttpPost]
@@ -148,6 +148,37 @@ public sealed class WorksController(IWorkService workService) : ControllerBase
     {
         var result = await workService.ChangeStatusAsync(id, User.GetRequiredUserId(), dto, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Cập nhật trạng thái công việc thành công.", HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Records one contact with the customer of the caller's own work.</summary>
+    [HttpPost("{id:guid}/contacts")]
+    [HasPermission("work", "update", "Own")]
+    [ProducesResponseType<ApiResponse<WorkContactDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<WorkContactDto>>> RecordContact(
+        Guid id,
+        [FromBody] RecordWorkContactDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await contactService.RecordAsync(id, User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Đã ghi liên hệ.", HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Takes back the caller's own latest contact.</summary>
+    [HttpPost("{id:guid}/contacts/{contactId:guid}/undo")]
+    [HasPermission("work", "update", "Own")]
+    [ProducesResponseType<ApiResponse<WorkContactDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<WorkContactDto>>> UndoContact(
+        Guid id,
+        Guid contactId,
+        CancellationToken cancellationToken)
+    {
+        var result = await contactService.UndoAsync(id, contactId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Đã hoàn tác lần liên hệ.", HttpContext.TraceIdentifier));
     }
 
     /// <summary>A manager agrees that a stopped work does not count against its assignee's on-time rate.</summary>

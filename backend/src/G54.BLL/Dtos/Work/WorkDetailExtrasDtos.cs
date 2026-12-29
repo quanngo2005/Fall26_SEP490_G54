@@ -8,8 +8,21 @@ public sealed record WorkChecklistItemDto(Guid Id, string Title, bool IsDone, in
 /// <summary>A KPI the work's type feeds; <c>CreditRole</c> is <c>PROCESSOR</c> or <c>REFERRER</c>.</summary>
 public sealed record WorkKpiDto(string Code, string Name, string CreditRole);
 
-/// <summary>One entry of the activity log, newest first in the list. <c>ActorName</c> is null for system entries.</summary>
-public sealed record WorkActivityDto(Guid Id, string Action, string Message, Guid? ActorEmployeeId, string? ActorName, DateTimeOffset CreatedAt);
+/// <summary>
+/// One entry of the activity log, newest first in the list. <c>ActorName</c> is null for system entries; the fields after
+/// <c>CreatedAt</c> are set only on a contact with the customer (docs/api/WORK_CONTRACT.md §3.7).
+/// </summary>
+public sealed record WorkActivityDto(
+    Guid Id,
+    string Action,
+    string Message,
+    Guid? ActorEmployeeId,
+    string? ActorName,
+    DateTimeOffset CreatedAt,
+    string? Channel = null,
+    string? ContactResult = null,
+    DateTimeOffset? NextAppointmentAt = null,
+    DateTimeOffset? UndoneAt = null);
 
 /// <summary><c>PATCH /works/{id}/checklist-items/{itemId}</c> body.</summary>
 public sealed record WorkChecklistItemStateDto

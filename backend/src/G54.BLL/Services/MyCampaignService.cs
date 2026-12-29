@@ -18,23 +18,14 @@ namespace G54.BLL.Services;
 /// campaign, and update a customer's contact status. Contract: docs/api/CAMPAIGN_CONTRACT.md §5.
 /// Reuses <see cref="CampaignCustomerService.ToDto"/> / <see cref="CampaignCustomerResultText.Compute"/> so the
 /// employee view renders the same <c>resultText</c> as the manager list, and
-/// <see cref="IWorkTransactionService.AddForLeadCloseAsync"/> so closing a customer records its transaction codes
-/// through the same core as <c>WorkTransactionService.AddAsync</c>.
+/// <see cref="WorkContactService"/> so both routes that record a contact follow the same rules.
 /// </summary>
-public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService workTransactionService) : IMyCampaignService
+public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService workTransactionService, TimeProvider? time = null) : IMyCampaignService
 {
-    private const int MaxLostNoteLength = 1000;
-    private const int MaxReopenReasonLength = 500;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly WorkContactService _contacts = new(db, workTransactionService, time ?? TimeProvider.System);
 
-    // How the Work of a lost customer ends (WORK_LIFECYCLE_CONTRACT.md §6): done when the customer gave an answer, stopped otherwise.
-    private static readonly Dictionary<string, (WorkStatus Status, string Outcome)> LostOutcomes = new(StringComparer.Ordinal)
-    {
-        ["REFUSED"] = (WorkStatus.Done, WorkOutcome.Refused),
-        ["ALREADY_HAS_PRODUCT"] = (WorkStatus.Done, WorkOutcome.Refused),
-        ["UNREACHABLE"] = (WorkStatus.Cancelled, WorkOutcome.Unreachable),
-        ["NOT_ELIGIBLE"] = (WorkStatus.Cancelled, WorkOutcome.NotEligible),
-        ["OTHER"] = (WorkStatus.Cancelled, WorkOutcome.Discontinued),
-    };
+    private const int MaxReopenReasonLength = 500;
 
     public async Task<IReadOnlyList<MyCampaignSummaryDto>> GetMyCampaignsAsync(
         Guid currentUserId,
@@ -163,196 +154,42 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         UpdateCampaignCustomerContactRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var employee = await ResolveEmployeeAsync(currentUserId, cancellationToken)
-            ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
+        var entry = ToEntry(request);
+        var (customer, _, employee) = await _contacts.RecordForCustomerAsync(campaignId, customerId, currentUserId, entry, cancellationToken);
+        var closedWorkType = customer.ClosedWorkTypeId is null ? null : customer.Work?.WorkType;
+        return CampaignCustomerService.ToDto(customer, employee, closedWorkType, viewerCanReopen: true);
+    }
 
-        var campaign = await db.BusinessCampaigns.FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
-        if (campaign is null)
-        {
-            throw new NotFoundException("Chiến dịch", campaignId);
-        }
-
-        // Locked before it is read, so a reassignment or another update of the same customer is seen here, not overwritten.
-        await using var transaction = await CampaignCustomerService.LockAsync(db, customerId, cancellationToken);
-
-        // Filter on campaign id, customer id and assignee together: a row from another campaign, or another
-        // employee's row, must 404 rather than leak into this one (IDOR). Closing reconciles the codes, which reads
-        // the product and the KPIs of the Work's type.
-        var customer = await db.CampaignCustomers
-            .Include(c => c.Work!.WorkType!.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
-            .FirstOrDefaultAsync(
-                c => c.Id == customerId && c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == employee.Id,
-                cancellationToken);
-        if (customer is null)
-        {
-            throw new NotFoundException("Khách hàng chiến dịch", customerId);
-        }
-
-        if (campaign.Status != BusinessCampaignStatus.Running)
-        {
-            throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
-        }
-
-        if (CampaignCustomerService.IsFinal(customer.ContactStatus))
-        {
-            throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
-        }
-
-        await CampaignCustomerService.EnsureActiveParticipantAsync(db, campaignId, employee.Id, cancellationToken);
-
+    /// <summary>The older request names a contact status; the contact it stands for goes through the same rules as a new one.</summary>
+    private static WorkContactService.Entry ToEntry(UpdateCampaignCustomerContactRequestDto request)
+    {
         var status = CampaignCustomerService.TryParseStatus(request.Status)
             ?? throw new ValidationException("Trạng thái liên hệ không hợp lệ.");
-
         if (status != CampaignContactStatus.Lost && request.MistakenTransactionIds is { Count: > 0 })
         {
             throw new ValidationException("mistakenTransactionIds chỉ dùng khi trạng thái là LOST.");
         }
 
-        var now = DateTimeOffset.UtcNow;
-        WorkType? closedWorkType = null;
-
-        switch (status)
+        return status switch
         {
-            case CampaignContactStatus.Called:
-                if (request.CallAnswered is null)
-                {
-                    throw new ValidationException("Trường callAnswered là bắt buộc khi trạng thái là CALLED.");
-                }
-
-                customer.CallAnswered = request.CallAnswered;
-                if (request.CallAnswered == false)
-                {
-                    customer.MissedCallCount++;
-                }
-
-                break;
-
-            case CampaignContactStatus.AppointmentSet:
-                if (request.AppointmentAt is null)
-                {
-                    throw new ValidationException("Trường appointmentAt là bắt buộc khi trạng thái là APPOINTMENT_SET.");
-                }
-
-                customer.AppointmentAt = request.AppointmentAt;
-                break;
-
-            case CampaignContactStatus.Met:
-                if (request.MetAt is null)
-                {
-                    throw new ValidationException("Trường metAt là bắt buộc khi trạng thái là MET.");
-                }
-
-                customer.MetAt = request.MetAt;
-                break;
-
-            case CampaignContactStatus.Closed:
-                if (request.TransactionCodes is null || request.TransactionCodes.Count == 0)
-                {
-                    throw new ValidationException("Trường transactionCodes là bắt buộc khi trạng thái là CLOSED.");
-                }
-
-                closedWorkType = await CampaignCustomerService.LoadActiveWorkTypeAsync(db, campaignId, cancellationToken);
-
-                var work = customer.Work
-                    ?? throw new NotFoundException("Công việc của khách hàng chiến dịch", customer.Id);
-
-                if (customer.CustomerCif is null)
-                {
-                    await AssignCifAsync(customer, work, request.CustomerCif, cancellationToken);
-                }
-
-                customer.ClosedWorkTypeId = closedWorkType.Id;
-                work.Description = CampaignLeadWork.Description(campaign, customer, closedWorkType, request.Note);
-                work.UpdatedAt = now;
-
-                customer.ContactStatus = status;
-                customer.UpdatedAt = now;
-                customer.UpdatedBy = currentUserId;
-
-                try
-                {
-                    await db.SaveChangesAsync(cancellationToken);
-                    await workTransactionService.AddForLeadCloseAsync(work, request.TransactionCodes, cancellationToken);
-                }
-                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "uq_campaign_customer_cif" })
-                {
-                    throw CifTaken();
-                }
-                catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
-                {
-                    throw new ConflictException("Có một lượt tạo công việc khác đang chạy cho chiến dịch này, vui lòng thử lại.");
-                }
-
-                if (transaction is not null)
-                {
-                    await transaction.CommitAsync(cancellationToken);
-                }
-
-                return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
-
-            case CampaignContactStatus.Lost:
-                if (!CampaignCustomerService.LostReasons.Contains(request.LostReason ?? ""))
-                {
-                    throw new ValidationException("Trường lostReason là bắt buộc và phải hợp lệ khi trạng thái là LOST.");
-                }
-
-                var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-                if ((note is null && request.LostReason == "OTHER") || note?.Length > MaxLostNoteLength)
-                {
-                    throw new ValidationException(
-                        $"Trường note tối đa {MaxLostNoteLength} ký tự và là bắt buộc khi lostReason là OTHER.");
-                }
-
-                customer.LostReason = request.LostReason;
-                customer.LostNote = note;
-                break;
-        }
-
-        // Every status but CLOSED mirrors onto the lead Work's status (CAMPAIGN_CONTRACT.md §5.6), LOST ends it with
-        // an outcome: a WorkActivity is recorded only when the mirrored status actually changes.
-        if (customer.Work is { } leadWork)
-        {
-            var mirroredStatus = MirroredStatus(status);
-            if (status == CampaignContactStatus.Lost)
-            {
-                await EndLeadWorkAsync(leadWork, customer, employee.Id, request.MistakenTransactionIds ?? [], now, cancellationToken);
-            }
-            else if (leadWork.Status != mirroredStatus)
-            {
-                leadWork.Status = mirroredStatus;
-                leadWork.UpdatedAt = now;
-                db.WorkActivities.Add(new WorkActivity
-                {
-                    Id = Guid.NewGuid(),
-                    WorkId = leadWork.Id,
-                    ActorEmployeeId = employee.Id,
-                    Action = "STATUS_CHANGED",
-                    Message = "Cập nhật theo trạng thái liên hệ khách hàng.",
-                    CreatedAt = now,
-                });
-            }
-        }
-
-        customer.ContactStatus = status;
-        customer.UpdatedAt = now;
-        customer.UpdatedBy = currentUserId;
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
-        {
-            // A concurrent close took the same work-code sequence number; nothing was saved, so the caller can retry.
-            throw new ConflictException("Có một lượt tạo công việc khác đang chạy cho chiến dịch này, vui lòng thử lại.");
-        }
-
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        return CampaignCustomerService.ToDto(customer, employee, closedWorkType, viewerCanReopen: true);
+            CampaignContactStatus.Called when request.CallAnswered is { } answered =>
+                new(answered ? ContactResult.Talked : ContactResult.NoAnswer, ContactChannel.Call),
+            CampaignContactStatus.Called =>
+                throw new ValidationException("Trường callAnswered là bắt buộc khi trạng thái là CALLED."),
+            CampaignContactStatus.AppointmentSet when request.AppointmentAt is not null =>
+                new(ContactResult.Talked) { NextStepType = ContactNextStep.Appointment, NextStepAt = request.AppointmentAt },
+            CampaignContactStatus.AppointmentSet =>
+                throw new ValidationException("Trường appointmentAt là bắt buộc khi trạng thái là APPOINTMENT_SET."),
+            CampaignContactStatus.Met when request.MetAt is not null =>
+                new(ContactResult.Talked, ContactChannel.Meeting) { MetAt = request.MetAt },
+            CampaignContactStatus.Met =>
+                throw new ValidationException("Trường metAt là bắt buộc khi trạng thái là MET."),
+            CampaignContactStatus.Closed =>
+                new(ContactResult.Agreed, Note: request.Note) { TransactionCodes = request.TransactionCodes ?? [], CustomerCif = request.CustomerCif },
+            CampaignContactStatus.Lost =>
+                new(ContactResult.Lost, Note: request.Note) { LostReason = request.LostReason, MistakenTransactionIds = request.MistakenTransactionIds ?? [] },
+            _ => throw new ValidationException("Khách đã liên hệ thì không quay về chưa liên hệ."),
+        };
     }
 
     public async Task<CampaignCustomerDto> ReopenAsync(
@@ -396,7 +233,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         await CampaignCustomerService.EnsureActiveParticipantAsync(db, campaignId, employee.Id, cancellationToken);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _time.GetUtcNow();
         customer.ContactStatus = customer switch
         {
             { MetAt: not null } => CampaignContactStatus.Met,
@@ -418,7 +255,9 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 reason,
                 new { outcome = work.Outcome, reasonCode = request.ReasonCode, reason, lostReason = customer.LostReason, lostNote = customer.LostNote },
                 now));
-            work.Status = MirroredStatus(customer.ContactStatus);
+            work.Status = customer.ContactStatus == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
+            work.NextStepAt = customer.AppointmentAt > now ? customer.AppointmentAt : null;
+            work.NextStepType = work.NextStepAt is null ? null : ContactNextStep.Appointment;
             work.Outcome = null;
             work.ExclusionConfirmedBy = null;
             work.ExclusionConfirmedAt = null;
@@ -438,54 +277,6 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         return CampaignCustomerService.ToDto(customer, employee, null);
     }
-
-    private static WorkStatus MirroredStatus(CampaignContactStatus status) =>
-        status == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
-
-    private async Task EndLeadWorkAsync(
-        Work work,
-        CampaignCustomer customer,
-        Guid actorId,
-        IReadOnlyList<Guid> mistakenTransactionIds,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        // The rule of Cancel, not of Close or Stop: a submitted result has to be settled first.
-        if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Cancel, out _))
-        {
-            throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
-        }
-
-        await WorkService.MarkMistakenAsync(db, work.Id, mistakenTransactionIds, now, cancellationToken);
-        (work.Status, work.Outcome) = LostOutcomes[customer.LostReason!];
-        work.CompletedAt = now;
-        work.UpdatedAt = now;
-        db.WorkActivities.Add(WorkService.EndedActivity(work, actorId, customer.LostReason, customer.LostNote, mistakenTransactionIds, now));
-    }
-
-    // Set before reconciliation, which compares the Work's CIF with the imported transaction.
-    private async Task AssignCifAsync(CampaignCustomer customer, Work work, string? requestedCif, CancellationToken cancellationToken)
-    {
-        var cif = requestedCif?.Trim().ToUpperInvariant();
-        if (cif is null or { Length: 0 or > 50 })
-        {
-            throw new ValidationException("Trường customerCif là bắt buộc, tối đa 50 ký tự, khi chốt khách hàng chưa có CIF.");
-        }
-
-        if (await db.CampaignCustomers.AnyAsync(
-            c => c.BusinessCampaignId == customer.BusinessCampaignId && c.CustomerCif == cif, cancellationToken))
-        {
-            throw CifTaken();
-        }
-
-        var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, new() { [cif] = customer.CustomerName }, cancellationToken);
-        customer.CustomerId = identities[cif].Id;
-        customer.CustomerCif = cif;
-        work.CustomerCif = cif;
-    }
-
-    private static ConflictException CifTaken() => new(
-        ErrorCodes.GetDefaultMessage(ErrorCodes.CampaignCustomerCifTaken), ErrorCodes.CampaignCustomerCifTaken);
 
     private Task<Employee?> ResolveEmployeeAsync(Guid userId, CancellationToken cancellationToken) =>
         CampaignCustomerService.ResolveEmployeeAsync(db, userId, cancellationToken);

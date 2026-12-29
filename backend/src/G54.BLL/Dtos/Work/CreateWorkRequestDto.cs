@@ -33,4 +33,7 @@ public sealed record CreateWorkRequestDto(
     string? CustomerName = null,
 
     [StringLength(50)]
-    string? CustomerCif = null);
+    string? CustomerCif = null,
+
+    [StringLength(20)]
+    string? CustomerPhone = null);

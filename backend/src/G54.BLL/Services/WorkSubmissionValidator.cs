@@ -26,6 +26,14 @@ public sealed class WorkSubmissionValidator(IUnitOfWork unitOfWork, TimeProvider
         // Assignee (403) and work state (409) are enforced by ResultSubmissionService before payload validation.
         var errors = new List<string>();
 
+        if (request.Files is not { Count: > 0 }
+            && string.IsNullOrWhiteSpace(request.TransactionCode)
+            && !await unitOfWork.Repository<WorkTransaction>().Query().AnyAsync(
+                t => t.WorkId == work.Id && t.Reason != WorkTransactionReason.EnteredByMistake, cancellationToken))
+        {
+            errors.Add("Nộp kết quả cần ít nhất một mã giao dịch hoặc một tệp chứng từ.");
+        }
+
         // 1. Extract and parse metric items
         var metrics = request.MetricItems ?? new List<SubmissionMetricInputDto>();
         if (metrics.Count == 0 && !string.IsNullOrWhiteSpace(request.MetricItemsJson))

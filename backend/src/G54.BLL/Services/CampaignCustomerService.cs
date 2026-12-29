@@ -420,7 +420,9 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.WorkId,
             c.Work?.Status.ToEnumString(),
             c.UpdatedAt,
-            viewerCanReopen && c.ContactStatus == CampaignContactStatus.Lost);
+            viewerCanReopen && c.ContactStatus == CampaignContactStatus.Lost,
+            c.Work?.NextStepType,
+            c.Work?.NextStepAt);
     }
 
     private async Task<CampaignCustomerSummaryDto> BuildSummaryAsync(Guid campaignId, CancellationToken ct)

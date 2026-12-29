@@ -38,4 +38,9 @@ public sealed record WorkDetailDto(
     bool CanClose = false,
     bool CanReopen = false,
     string? CreationSource = null,
-    DateTimeOffset? ExclusionConfirmedAt = null);
+    DateTimeOffset? ExclusionConfirmedAt = null,
+    string? CustomerPhone = null,
+    string? NextStepType = null,
+    DateTimeOffset? NextStepAt = null,
+    Guid? UndoableContactId = null,
+    DateTimeOffset? UndoUntil = null);

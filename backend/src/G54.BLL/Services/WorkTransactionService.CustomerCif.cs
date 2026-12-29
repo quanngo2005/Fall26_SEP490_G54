@@ -71,6 +71,8 @@ public sealed partial class WorkTransactionService
         }
 
         work.CustomerCif = cif;
+        work.CustomerId = customer?.CustomerId
+            ?? await db.Customers.Where(c => c.Cif == cif).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
         work.UpdatedAt = now;
         db.WorkActivities.Add(new WorkActivity
         {

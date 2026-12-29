@@ -325,6 +325,9 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
                         MetricItems = plan.Metrics.Select(m => new SubmissionMetricInputDto(kpis[m.KpiCode], m.Value, null)).ToList(),
                         // P3R-01: the evidenced event is the day the RM reports it, never the approval day.
                         EvidenceDate = EvidenceDay(plan),
+                        // A result needs a code or a file; the code is only shown on the dossier.
+                        TransactionCode = $"SEED-{workId:N}",
+                        TransactionAmount = plan.Metrics[0].Value,
                     },
                     cancellationToken);
 
