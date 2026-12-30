@@ -2686,7 +2686,21 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ImportedTransaction>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("imported_transaction_pkey");
-            entity.ToTable("imported_transaction");
+            entity.ToTable("imported_transaction", table =>
+            {
+                table.HasCheckConstraint("ck_imported_transaction_review_reason", "review_reason IN ('LOCKED_PERIOD','FINAL_EVALUATION','WORK_CLOSED','EMPLOYEE_MISMATCH','HANDOVER_DAY')");
+                table.HasCheckConstraint("ck_imported_transaction_review_status", "review_status IN ('WAITING','CREDITED','DISMISSED')");
+                table.HasCheckConstraint("ck_imported_transaction_review", "(review_status IS NULL) = (review_reason IS NULL) AND (coalesce(review_status, 'WAITING') = 'WAITING') = (resolved_at IS NULL)");
+            });
+            entity.HasIndex(e => e.ReviewStatus, "ix_imported_transaction_review_waiting").HasFilter("review_status = 'WAITING'");
+            entity.HasIndex(e => e.ResolvedBy, "ix_imported_transaction_resolved_by");
+            entity.Property(e => e.ReviewReason).HasMaxLength(30).HasColumnName("review_reason");
+            entity.Property(e => e.ReviewStatus).HasMaxLength(20).HasColumnName("review_status");
+            entity.Property(e => e.ResolvedBy).HasColumnName("resolved_by");
+            entity.Property(e => e.ResolvedAt).HasColumnName("resolved_at");
+            entity.Property(e => e.ResolutionNote).HasMaxLength(500).HasColumnName("resolution_note");
+            entity.HasOne(e => e.ResolvedByNavigation).WithMany().HasForeignKey(e => e.ResolvedBy)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_imported_transaction_resolved_by");
             entity.HasIndex(e => e.TransactionCode, "uq_imported_transaction_code").IsUnique();
             entity.HasIndex(e => e.ImportBatchId, "ix_imported_transaction_batch");
             entity.HasIndex(e => e.EmployeeId, "ix_imported_transaction_employee");
@@ -2713,6 +2727,10 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.TransactionCode, "uq_work_transaction_code").IsUnique();
             entity.HasIndex(e => e.WorkId, "ix_work_transaction_work");
             entity.HasIndex(e => e.ImportedTransactionId, "uq_work_transaction_imported").IsUnique();
+            entity.HasIndex(e => e.SubmissionId, "ix_work_transaction_submission");
+            entity.Property(e => e.SubmissionId).HasColumnName("submission_id");
+            entity.HasOne<ResultSubmission>().WithMany().HasForeignKey(e => e.SubmissionId)
+                .OnDelete(DeleteBehavior.SetNull).HasConstraintName("fk_work_transaction_submission");
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.TransactionCode).HasMaxLength(100).HasColumnName("transaction_code");

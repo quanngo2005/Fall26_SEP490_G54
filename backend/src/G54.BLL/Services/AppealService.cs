@@ -25,7 +25,8 @@ public sealed partial class AppealService(
     TimeProvider time,
     IOptions<SystemParametersOptions> parameters,
     INotifier? notifier = null,
-    IPerformanceScoreCalculator? scoreCalculator = null) : IAppealService
+    IPerformanceScoreCalculator? scoreCalculator = null,
+    IWorkTransactionService? workTransactions = null) : IAppealService
 {
     private const int MaxReasonLength = 2000;
     private int MinReasonLength => Math.Max(1, parameters.Value.MinReasonLength);
@@ -922,23 +923,16 @@ public sealed partial class AppealService(
             ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
             : null;
 
-        ImportBatch? syntheticBatch = null;
         foreach (var appeal in appeals)
         {
             var work = appeal.Work!;
             var period = appeal.PerformanceEvaluation.EvaluationPeriod;
             // After the lock the acceptance is an exception only: nothing is synced into the locked period (contract section 6).
             var periodLocked = IsLocked(period);
-            if (!periodLocked)
+            if (!periodLocked && workTransactions is not null)
             {
-                syntheticBatch ??= CreateHeadOfficeSyncBatch(caller.Employee.Id, appeals.Count, now);
-                await SyncWorkToCoreBankingAsync(work, period, syntheticBatch, now, cancellationToken);
-
-                if (work.Status is not (WorkStatus.Verified or WorkStatus.Done))
-                {
-                    work.Status = WorkStatus.Verified;
-                    work.UpdatedAt = now;
-                }
+                // Accepting never invents or edits a Core row: the KPI waits for the real one (WORK_LIFECYCLE_CONTRACT.md §5).
+                await workTransactions.RetryNotMatchedAsync(work, cancellationToken);
             }
 
             appeal.Status = AppealStatus.Accepted;
@@ -948,7 +942,7 @@ public sealed partial class AppealService(
             appeal.Note = string.IsNullOrEmpty(note)
                 ? periodLocked
                     ? "Chấp nhận sau khi kỳ đã khóa: ghi nhận ngoại lệ, không đồng bộ vào kỳ đã khóa."
-                    : "Đã gửi lên Hội sở và đồng bộ kết quả trên Core Banking."
+                    : "Đã gửi lên Hội sở. KPI được ghi khi có giao dịch thật từ Core Banking."
                 : note;
             appeal.UpdatedAt = now;
 
@@ -1218,170 +1212,6 @@ public sealed partial class AppealService(
                 UploadedAt = now,
                 UpdatedAt = now,
             });
-        }
-    }
-
-    private ImportBatch CreateHeadOfficeSyncBatch(Guid actorId, int count, DateTimeOffset now)
-    {
-        var batch = new ImportBatch
-        {
-            Id = Guid.NewGuid(),
-            FileName = $"ho-appeal-sync-{now:yyyyMMddHHmmss}.xlsx",
-            TotalRows = count,
-            ImportedRows = count,
-            DuplicateRows = 0,
-            ErrorRows = 0,
-            ImportedBy = actorId,
-            ImportedAt = now,
-        };
-        db.ImportBatches.Add(batch);
-        return batch;
-    }
-
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates parameterless ToUpper() to SQL upper().")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons", Justification = "EF Core translates ToUpper() to SQL.")]
-    private async Task SyncWorkToCoreBankingAsync(
-        Work work,
-        EvaluationPeriod period,
-        ImportBatch batch,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        var workTxs = await db.WorkTransactions
-            .Include(t => t.ImportedTransaction)
-            .Where(t => t.WorkId == work.Id)
-            .OrderBy(t => t.CreatedAt)
-            .ToListAsync(cancellationToken);
-
-        var latestSub = await db.ResultSubmissions.AsNoTracking()
-            .Where(s => s.WorkId == work.Id && s.Status != SubmissionStatus.Draft)
-            .OrderByDescending(s => s.SubmissionNo)
-            .FirstOrDefaultAsync(cancellationToken);
-        decimal? submissionMetric = null;
-        if (latestSub is not null)
-        {
-            var parsed = ResultSubmissionService.ParseStoredComment(latestSub.Comment).Metrics;
-            if (parsed is { Count: > 0 })
-            {
-                submissionMetric = parsed.Sum(m => m.Value);
-            }
-        }
-
-        var expectedProduct = work.WorkType?.ProductCode;
-        var expectedAmount = work.TargetValue is > 0 ? work.TargetValue.Value
-            : submissionMetric is > 0 ? submissionMetric.Value
-            : 1m;
-        var txDate = period.EndDate;
-
-        if (workTxs.Count == 0)
-        {
-            var txCode = $"HO-{work.Code}-{Guid.NewGuid():N}"[..Math.Min(40, $"HO-{work.Code}-".Length + 8)].ToUpperInvariant();
-            var imported = new ImportedTransaction
-            {
-                Id = Guid.NewGuid(),
-                ImportBatchId = batch.Id,
-                TransactionCode = txCode,
-                CustomerCode = work.CustomerCif,
-                EmployeeId = work.AssigneeEmployeeId,
-                ProductCode = expectedProduct ?? "GENERAL",
-                TransactionDate = txDate,
-                Amount = expectedAmount,
-            };
-            db.ImportedTransactions.Add(imported);
-
-            var wt = new WorkTransaction
-            {
-                Id = Guid.NewGuid(),
-                WorkId = work.Id,
-                TransactionCode = txCode,
-                Status = WorkTransactionStatus.Matched,
-                Reason = null,
-                ImportedTransactionId = imported.Id,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            db.WorkTransactions.Add(wt);
-            await TryRecordImportedKpiAsync(wt, work, imported, now, cancellationToken);
-            return;
-        }
-
-        foreach (var wt in workTxs)
-        {
-            var imported = wt.ImportedTransaction;
-            if (imported is null)
-            {
-                var normalized = wt.TransactionCode.Trim().ToUpperInvariant();
-                imported = await db.ImportedTransactions
-                    .FirstOrDefaultAsync(i => i.TransactionCode.ToUpper() == normalized, cancellationToken);
-            }
-
-            if (imported is null)
-            {
-                imported = new ImportedTransaction
-                {
-                    Id = Guid.NewGuid(),
-                    ImportBatchId = batch.Id,
-                    TransactionCode = wt.TransactionCode.Trim().ToUpperInvariant(),
-                    CustomerCode = work.CustomerCif,
-                    EmployeeId = work.AssigneeEmployeeId,
-                    ProductCode = expectedProduct ?? "GENERAL",
-                    TransactionDate = txDate,
-                    Amount = expectedAmount,
-                };
-                db.ImportedTransactions.Add(imported);
-            }
-            else
-            {
-                imported.EmployeeId = work.AssigneeEmployeeId;
-                if (!string.IsNullOrWhiteSpace(work.CustomerCif))
-                {
-                    imported.CustomerCode = work.CustomerCif.Trim();
-                }
-
-                if (!string.IsNullOrWhiteSpace(expectedProduct))
-                {
-                    imported.ProductCode = expectedProduct;
-                }
-
-                if (imported.Amount <= 0)
-                {
-                    imported.Amount = expectedAmount;
-                }
-            }
-
-            var wasMatched = wt.Status == WorkTransactionStatus.Matched;
-            wt.ImportedTransactionId = imported.Id;
-            wt.Status = WorkTransactionStatus.Matched;
-            wt.Reason = null;
-            wt.UpdatedAt = now;
-
-            if (!wasMatched)
-            {
-                await TryRecordImportedKpiAsync(wt, work, imported, now, cancellationToken);
-            }
-        }
-    }
-
-    private async Task TryRecordImportedKpiAsync(
-        WorkTransaction wt,
-        Work work,
-        ImportedTransaction imported,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        if (work.WorkType is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, time, cancellationToken);
-        }
-        catch (AppException ex) when (ex.ErrorCode is ErrorCodes.KpiAlreadyContributed or ErrorCodes.KpiTargetNotAssigned or ErrorCodes.MetricTypeMismatch)
-        {
-            // Keep Core Banking sync idempotent when KPI was already credited or work has no active target.
         }
     }
 
@@ -1737,7 +1567,20 @@ public sealed partial class AppealService(
             canQaDecide,
             canBmAct,
             appeal.Work is not null ? MapWorkKpis(appeal.Work) : [],
-            IsPostLockException: IsPostLockException(appeal.DecidedAt, LockedAt(appeal.PerformanceEvaluation.EvaluationPeriod.RankingPolicySnapshotJson)));
+            IsPostLockException: IsPostLockException(appeal.DecidedAt, LockedAt(appeal.PerformanceEvaluation.EvaluationPeriod.RankingPolicySnapshotJson)),
+            CoreStatus: await CoreStatusAsync(appeal, cancellationToken));
+    }
+
+    /// <summary>Whether Core has confirmed the Work of an accepted appeal; <c>null</c> for any other appeal.</summary>
+    private async Task<string?> CoreStatusAsync(Appeal appeal, CancellationToken cancellationToken)
+    {
+        if (appeal is not { Status: AppealStatus.Accepted, WorkId: { } workId })
+        {
+            return null;
+        }
+
+        var kpi = await WorkKpiStatus.LoadAsync(db.Works, db.WorkTransactions, [workId], cancellationToken);
+        return kpi[workId].Status == WorkKpiStatus.Confirmed ? WorkKpiStatus.Confirmed : WorkKpiStatus.WaitingCore;
     }
 
     // Suspicion 8 (N27, X09): the manager of the department owning the evaluation decides the appeal, not the employee's

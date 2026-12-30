@@ -216,6 +216,13 @@ public sealed partial class ResultSubmissionService(
                     await unitOfWork.Evidences.AddAsync(evidence, ct);
                 }
 
+                // Codes sent before any result support this one.
+                foreach (var code in await unitOfWork.Repository<WorkTransaction>().Query(asNoTracking: false)
+                    .Where(t => t.WorkId == work.Id && t.SubmissionId == null).ToListAsync(ct))
+                {
+                    code.SubmissionId = newSubmission.Id;
+                }
+
                 var workToUpdate = await unitOfWork.Works.GetByIdAsync(work.Id, ct);
                 if (workToUpdate is not null)
                 {
@@ -309,6 +316,7 @@ public sealed partial class ResultSubmissionService(
             .Where(k => kpiIds.Contains(k.Id))
             .ToDictionaryAsync(k => k.Id, cancellationToken);
 
+        var managerApproved = await ManagerApprovedAsync(submissions.Select(s => s.Id).ToList(), cancellationToken);
         var result = new List<SubmissionDetailDto>();
         foreach (var (sub, cleanComment, metrics) in parsedList)
         {
@@ -346,7 +354,8 @@ public sealed partial class ResultSubmissionService(
                 SubmittedAt: sub.SubmittedAt,
                 UpdatedAt: sub.UpdatedAt,
                 Evidences: evidenceDtos,
-                Metrics: metricDtos));
+                Metrics: metricDtos,
+                ApprovedBy: ApprovedByOf(sub, managerApproved)));
         }
 
         return result;
@@ -399,6 +408,7 @@ public sealed partial class ResultSubmissionService(
                 Denominator: m.Denominator);
         }).ToList();
 
+        var managerApproved = await ManagerApprovedAsync([submission.Id], cancellationToken);
         return new SubmissionDetailDto(
             Id: submission.Id,
             WorkId: submission.WorkId,
@@ -413,8 +423,20 @@ public sealed partial class ResultSubmissionService(
             SubmittedAt: submission.SubmittedAt,
             UpdatedAt: submission.UpdatedAt,
             Evidences: evidenceDtos,
-            Metrics: metricDtos);
+            Metrics: metricDtos,
+            ApprovedBy: ApprovedByOf(submission, managerApproved));
     }
+
+    // Core Banking approves a submission by matching every code of its work, without a verification row.
+    private static string? ApprovedByOf(ResultSubmission submission, HashSet<Guid> managerApproved) =>
+        submission.Status != SubmissionStatus.Approved ? null
+            : managerApproved.Contains(submission.Id) ? SubmissionApprovedBy.Manager : SubmissionApprovedBy.Core;
+
+    private async Task<HashSet<Guid>> ManagerApprovedAsync(List<Guid> submissionIds, CancellationToken cancellationToken) =>
+        (await unitOfWork.Repository<Verification>().Query()
+            .Where(v => submissionIds.Contains(v.ResultSubmissionId) && v.Decision == VerificationDecision.Approved)
+            .Select(v => v.ResultSubmissionId)
+            .ToListAsync(cancellationToken)).ToHashSet();
 
     public async Task<SubmissionResultDto> WithdrawSubmissionAsync(
         Guid submissionId,

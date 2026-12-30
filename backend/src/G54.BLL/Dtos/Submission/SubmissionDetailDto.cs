@@ -14,7 +14,8 @@ public sealed record SubmissionDetailDto(
     DateTimeOffset SubmittedAt,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<SubmissionEvidenceDto> Evidences,
-    IReadOnlyList<SubmissionMetricItemDto> Metrics);
+    IReadOnlyList<SubmissionMetricItemDto> Metrics,
+    string? ApprovedBy);
 
 public sealed record SubmissionEvidenceDto(
     Guid Id,
@@ -31,3 +32,10 @@ public sealed record SubmissionMetricItemDto(
     string Unit,
     decimal Value,
     decimal? Denominator);
+
+/// <summary>Values of <see cref="SubmissionDetailDto.ApprovedBy"/>.</summary>
+public static class SubmissionApprovedBy
+{
+    public const string Manager = "MANAGER";
+    public const string Core = "CORE";
+}

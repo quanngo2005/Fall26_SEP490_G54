@@ -16,15 +16,10 @@ public static class ReferralPointSplit
     /// The referrer part is rounded to the stored scale and the processor receives the remainder,
     /// so the two parts always add up to <paramref name="totalPoints"/>.
     /// </summary>
-    /// <param name="totalPoints">Points to split; cannot be negative.</param>
+    /// <param name="totalPoints">Points to split; a decrease (CASA withdrawal) is negative and is shared the same way.</param>
     /// <param name="referrerSharePercent">Referrer share as a percentage between 0 and 100.</param>
     public static (decimal Referrer, decimal Processor) Split(decimal totalPoints, decimal referrerSharePercent)
     {
-        if (totalPoints < 0m)
-        {
-            throw new ArgumentOutOfRangeException(nameof(totalPoints), "Points to split cannot be negative.");
-        }
-
         if (referrerSharePercent is < 0m or > PercentBase)
         {
             throw new ArgumentOutOfRangeException(

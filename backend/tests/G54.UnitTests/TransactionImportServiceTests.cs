@@ -213,29 +213,52 @@ public sealed class TransactionImportServiceTests
         WorkBaseline.Gap("T12", 0, 1, await db.ImportedTransactions.CountAsync());
     }
 
-    // W22, X09 (T18) · sold on 31/12, the file arrives on 05/01 (December open) or after December is locked.
+    // W22, X09 (T18) · sold on 31/12, the file arrives on 05/01 (December open) or after December is locked, then again.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WorkBaseline_T18_LateRow_IsLostOnceItsPeriodIsLocked(bool locked)
+    public async Task WorkBaseline_T18_LateRow_IsKeptForReviewOnceItsPeriodIsLocked(bool locked)
     {
         var (db, service) = Create(new FixedTime(new(2027, 1, locked ? 13 : 5, 3, 0, 0, TimeSpan.Zero)));
         db.EvaluationPeriods.Add(Period(
             locked ? PeriodStatus.Locked : PeriodStatus.Open, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31)));
         await db.SaveChangesAsync();
-        using var file = Workbook(Header, ["T1", "E001", "CARD", new DateTime(2026, 12, 31), 10m, null, null]);
+        object?[] sale = ["T1", "E001", "CARD", new DateTime(2026, 12, 31), 10m, null, null];
+        using var file = Workbook(Header, sale);
+        using var again = Workbook(Header, sale);
 
-        await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
+        var first = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
+        var second = await service.ImportAsync("tx.xlsx", again, Guid.NewGuid());
 
-        var stored = await db.ImportedTransactions.CountAsync();
-        if (locked)
+        Assert.Equal((1, 0, locked ? 1 : 0), (first.ImportedRows, first.ErrorRows, first.ReviewRows));
+        Assert.Equal((0, 1, 0), (second.ImportedRows, second.DuplicateRows, second.ReviewRows));
+        var row = await db.ImportedTransactions.SingleAsync();
+        Assert.Equal(locked ? ("LOCKED_PERIOD", "WAITING") : (null, null), (row.ReviewReason, row.ReviewStatus));
+    }
+
+    // X05 · December is still open but the employee's evaluation is already FINAL.
+    [Fact]
+    public async Task Import_RowOfAFinalEvaluation_IsKeptForReview()
+    {
+        var (db, service) = Create(new FixedTime(new(2027, 1, 5, 3, 0, 0, TimeSpan.Zero)));
+        var december = Period(PeriodStatus.Open, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31));
+        db.EvaluationPeriods.Add(december);
+        db.PerformanceEvaluations.Add(new PerformanceEvaluation
         {
-            WorkBaseline.Gap("T18", 0, 1, stored);
-        }
-        else
-        {
-            Assert.Equal(1, stored);
-        }
+            Id = Guid.NewGuid(),
+            EmployeeId = (await db.Employees.SingleAsync(e => e.EmployeeCode == "E001")).Id,
+            EvaluationPeriodId = december.Id,
+            Status = PerformanceEvaluationStatus.Final,
+            UpdatedAt = Now,
+        });
+        await db.SaveChangesAsync();
+        using var file = Workbook(Header,
+            ["T1", "E001", "CARD", new DateTime(2026, 12, 31), 10m, null, null],
+            ["T2", "E002", "CARD", new DateTime(2026, 12, 31), 10m, null, null]);
+
+        Assert.Equal(1, (await service.ImportAsync("tx.xlsx", file, Guid.NewGuid())).ReviewRows);
+        Assert.Equal("FINAL_EVALUATION", (await db.ImportedTransactions.SingleAsync(t => t.TransactionCode == "T1")).ReviewReason);
+        Assert.Null((await db.ImportedTransactions.SingleAsync(t => t.TransactionCode == "T2")).ReviewReason);
     }
 
     private static EvaluationPeriod Period(PeriodStatus status, DateOnly start, DateOnly end) => new()
@@ -307,7 +330,7 @@ public sealed class TransactionImportServiceTests
     [InlineData(PeriodStatus.Closed, true)]
     [InlineData(PeriodStatus.Open, false)]
     [InlineData(PeriodStatus.InReview, false)]
-    public async Task Import_RejectsRowsInsideLockedOrClosedPeriodsOnly(PeriodStatus status, bool rejected)
+    public async Task Import_SendsRowsInsideLockedOrClosedPeriodsOnlyToReview(PeriodStatus status, bool review)
     {
         var (db, service) = Create();
         db.EvaluationPeriods.Add(Period(status, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)));
@@ -316,20 +339,12 @@ public sealed class TransactionImportServiceTests
 
         var result = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
 
-        Assert.Equal(rejected ? 0 : 1, result.ImportedRows);
-        Assert.Equal(rejected ? 1 : 0, result.ErrorRows);
-        if (rejected)
-        {
-            var error = Assert.Single(result.Errors!);
-            Assert.Equal("PERIOD_LOCKED", error.Code);
-            Assert.Equal("transaction_date", error.Field);
-            Assert.Equal(0, await db.ImportedTransactions.CountAsync());
-            Assert.Single((await service.ListErrorsAsync(result.Id, 1, 20)).Items);
-        }
+        Assert.Equal((1, 0, review ? 1 : 0), (result.ImportedRows, result.ErrorRows, result.ReviewRows));
+        Assert.Equal(review ? "WAITING" : null, (await db.ImportedTransactions.SingleAsync()).ReviewStatus);
     }
 
     [Fact]
-    public async Task Import_OnlyRejectsTheRowsInALockedPeriodAndKeepsTheRest()
+    public async Task Import_OnlyTheRowsInALockedPeriodWaitForReview()
     {
         var (db, service) = Create();
         db.EvaluationPeriods.Add(Period(PeriodStatus.Locked, new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31)));
@@ -340,9 +355,8 @@ public sealed class TransactionImportServiceTests
 
         var result = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
 
-        Assert.Equal(1, result.ImportedRows);
-        Assert.Equal("PERIOD_LOCKED", Assert.Single(result.Errors!).Code);
-        Assert.Equal("T2", (await db.ImportedTransactions.SingleAsync()).TransactionCode);
+        Assert.Equal((2, 0), (result.ImportedRows, result.ErrorRows));
+        Assert.Equal("T1", (await db.ImportedTransactions.SingleAsync(t => t.ReviewStatus != null)).TransactionCode);
     }
 
     [Theory]
@@ -350,7 +364,7 @@ public sealed class TransactionImportServiceTests
     [InlineData(PeriodType.Month, PeriodStatus.Closed, false)]
     [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false)]
     [InlineData(PeriodType.Year, PeriodStatus.Open, true)]
-    public async Task Import_MonthOrParentLock_RejectsOnlyTheAffectedRow(
+    public async Task Import_MonthOrParentLock_SendsOnlyTheAffectedRowToReview(
         PeriodType type, PeriodStatus status, bool hardLocked)
     {
         // The open row is dated 01/01/2027; pin the business date after it so P3D-03 does not reject it as future.
@@ -368,9 +382,9 @@ public sealed class TransactionImportServiceTests
 
         var result = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
 
-        Assert.Equal(1, result.ImportedRows);
-        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, Assert.Single(result.Errors!).Code);
-        Assert.Equal("OPEN", (await db.ImportedTransactions.SingleAsync()).TransactionCode);
+        Assert.Equal((2, 0), (result.ImportedRows, result.ErrorRows));
+        var waiting = await db.ImportedTransactions.SingleAsync(t => t.ReviewStatus != null);
+        Assert.Equal(("BLOCKED", "LOCKED_PERIOD"), (waiting.TransactionCode, waiting.ReviewReason));
     }
 
     [Fact]

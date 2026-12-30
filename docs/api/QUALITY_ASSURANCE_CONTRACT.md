@@ -42,7 +42,7 @@ qa_sample:     PENDING ──decision PASSED──▶ PASSED
 | Công việc ở trạng thái không thể mở lại (vd `CANCELLED`) | 409 `VERIFICATION_INVALID_STATE` |
 | Tiến độ KPI thuộc kỳ đã khoá | 409 `PERIOD_LOCKED` |
 
-Duyệt lại sau rework: kiểm tra `KPI_ALREADY_CONTRIBUTED` (BR-08) chỉ tính verified result `VALID`, nên kết quả đã bị rework không chặn lần duyệt mới.
+Duyệt lại sau rework chỉ xác nhận hồ sơ, không ghi KPI. Từ Work Phase 2, KPI đến từ dòng Core nên rework không trừ phần đã khớp Core; rework chỉ gỡ KPI do duyệt tay ghi trước đó. Bản nộp do Core duyệt (`approvedBy = CORE`) không có verified result nên trả 409 `VERIFICATION_INVALID_STATE`.
 
 ## 4. Quyền
 

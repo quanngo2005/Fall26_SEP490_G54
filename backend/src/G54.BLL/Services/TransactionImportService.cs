@@ -22,11 +22,6 @@ public sealed class TransactionImportService(
     IOptions<SystemParametersOptions> parameters,
     INotifier? notifier = null) : ITransactionImportService
 {
-    // MSG27 (SRS BR-29): the evaluation period of the transaction date is locked.
-    private const string PeriodLockedMessage =
-        "Kỳ đánh giá của ngày giao dịch đã bị khóa; mọi thay đổi phải thực hiện qua bút toán đảo (Reversal Entry) ở kỳ đang mở.";
-
-
     public async Task<ImportBatchDto> ImportAsync(
         string fileName, Stream excel, Guid userId, ImportCoverageDto? coverage = null, CancellationToken ct = default)
     {
@@ -38,7 +33,8 @@ public sealed class TransactionImportService(
         var dates = rows.Where(r => r.Date is not null).Select(r => r.Date!.Value).ToList();
         var productKpis = await LoadProductKpisAsync(dates, ct);
         var lockedPeriods = await ImportBatchSupport.LoadLockedPeriodsAsync(uow, dates, ct);
-        var hardLockedPeriods = await LoadHardLockedPeriodsAsync(dates, ct);
+        lockedPeriods.AddRange(await LoadHardLockedPeriodsAsync(dates, ct));
+        var finalPeriods = await LoadFinalPeriodsAsync(employees.Values.Select(e => e.Id).ToList(), dates, ct);
 
         // A concurrent import of the same codes can win the unique index between our read and our insert:
         // reload what exists and classify the rows again, once, instead of failing the whole request.
@@ -48,7 +44,7 @@ public sealed class TransactionImportService(
         for (var attempt = 0; ; attempt++)
         {
             var existing = await LoadExistingAsync(rows, ct);
-            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, coverage, rows, fields, employees, products, productKpis, lockedPeriods, hardLockedPeriods, existing);
+            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, coverage, rows, fields, employees, products, productKpis, lockedPeriods, finalPeriods, existing);
             await uow.ImportBatches.AddAsync(batch, ct);
             try
             {
@@ -60,7 +56,7 @@ public sealed class TransactionImportService(
                         ct);
                 }
 
-                return ImportBatchSupport.ToDto(batch, errors);
+                return ImportBatchSupport.ToDto(batch, errors) with { ReviewRows = batch.Transactions.Count(t => t.ReviewStatus is not null) };
             }
             catch (Exception ex) when (attempt < 4 && (PostgresConflict.IsUniqueViolation(ex) || PostgresConflict.IsDeadlock(ex)))
             {
@@ -139,7 +135,31 @@ public sealed class TransactionImportService(
         }).ToList();
     }
 
-    // Row order: required/format/employee/product/refer, then locked period (BR-29), then duplicates (BR-08).
+    // Employees whose evaluation is already FINAL, with the period it covers.
+    private async Task<ILookup<Guid, (DateOnly Start, DateOnly End)>> LoadFinalPeriodsAsync(
+        List<Guid> employeeIds, List<DateOnly> dates, CancellationToken ct)
+    {
+        var found = new List<(Guid EmployeeId, DateOnly Start, DateOnly End)>();
+        if (dates.Count > 0)
+        {
+            var min = dates.Min();
+            var max = dates.Max();
+            foreach (var chunk in employeeIds.Chunk(ImportBatchSupport.LookupChunk))
+            {
+                var rows = await uow.Repository<PerformanceEvaluation>().Query().AsNoTracking()
+                    .Where(e => chunk.Contains(e.EmployeeId) && e.Status == PerformanceEvaluationStatus.Final
+                        && e.EvaluationPeriod.StartDate <= max && e.EvaluationPeriod.EndDate >= min)
+                    .Select(e => new { e.EmployeeId, e.EvaluationPeriod.StartDate, e.EvaluationPeriod.EndDate })
+                    .ToListAsync(ct);
+                found.AddRange(rows.Select(r => (r.EmployeeId, r.StartDate, r.EndDate)));
+            }
+        }
+
+        return found.ToLookup(f => f.EmployeeId, f => (f.Start, f.End));
+    }
+
+    // Row order: required/format/employee/product/refer, then duplicates (BR-08). A new row of a locked period (BR-29) or a
+    // FINAL evaluation is kept for the review queue instead of being refused (WORK_LIFECYCLE_CONTRACT.md §4).
     private (ImportBatch Batch, List<ImportRowErrorDto> Errors) Build(
         string fileName,
         Guid userId,
@@ -150,7 +170,7 @@ public sealed class TransactionImportService(
         HashSet<string> products,
         ILookup<string, WorkTypeKpi> productKpis,
         List<(DateOnly Start, DateOnly End)> lockedPeriods,
-        List<(DateOnly Start, DateOnly End)> hardLockedPeriods,
+        ILookup<Guid, (DateOnly Start, DateOnly End)> finalPeriods,
         Dictionary<string, ImportedTransaction> existing)
     {
         var errors = new List<ImportRowErrorDto>();
@@ -175,14 +195,6 @@ public sealed class TransactionImportService(
             {
                 error = (fields.TransactionDate, ErrorCodes.FutureTransactionDate,
                     $"'{fields.TransactionDate}' ({row.Date.Value:dd/MM/yyyy}) sau ngày nghiệp vụ {businessToday:dd/MM/yyyy}; dòng này không được ghi nhận.");
-            }
-            else if (error is null && ImportBatchSupport.IsLocked(lockedPeriods, row.Date!.Value))
-            {
-                error = (fields.TransactionDate, ImportBatchSupport.PeriodLockedCode, PeriodLockedMessage);
-            }
-            else if (error is null && ImportBatchSupport.IsLocked(hardLockedPeriods, row.Date!.Value))
-            {
-                error = (fields.TransactionDate, ErrorCodes.MonthHardLocked, PeriodLockedMessage);
             }
 
             if (error is not null)
@@ -220,6 +232,9 @@ public sealed class TransactionImportService(
                 continue;
             }
 
+            var reviewReason = ImportBatchSupport.IsLocked(lockedPeriods, row.Date!.Value) ? TransactionReviewReason.LockedPeriod
+                : ImportBatchSupport.IsLocked(finalPeriods[employee.Id], row.Date.Value) ? TransactionReviewReason.FinalEvaluation
+                : null;
             batch.Transactions.Add(new ImportedTransaction
             {
                 Id = Guid.NewGuid(),
@@ -228,12 +243,14 @@ public sealed class TransactionImportService(
                 CustomerCode = row.CustomerCode,
                 EmployeeId = employee.Id,
                 ProductCode = products.TryGetValue(row.ProductCode, out var canonicalProduct) ? canonicalProduct : row.ProductCode,
-                TransactionDate = row.Date!.Value,
+                TransactionDate = row.Date.Value,
                 Amount = row.Amount!.Value,
                 Denominator = row.Denominator,
                 ReferEmployeeCode = row.ReferEmployeeCode is not null && employees.TryGetValue(row.ReferEmployeeCode, out var refer)
                     ? refer.Code
                     : row.ReferEmployeeCode,
+                ReviewReason = reviewReason,
+                ReviewStatus = reviewReason is null ? null : TransactionReviewStatus.Waiting,
             });
         }
 

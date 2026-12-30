@@ -32,6 +32,25 @@ public interface IWorkTransactionService
     Task<ReconcileSummaryDto> ReconcileBatchAsync(Guid batchId, CancellationToken ct = default);
 
     /// <summary>
+    /// Reconciles again the NOT_MATCHED codes of an appealed work whose Core row exists, in case the cause is gone. The
+    /// work needs <c>WorkType.WorkTypeKpis.KpiDefinition</c> loaded.
+    /// </summary>
+    Task RetryNotMatchedAsync(G54.DAL.Entities.Work work, CancellationToken ct = default);
+
+    /// <summary>
+    /// Credits <paramref name="beneficiaryId"/> for a Core row a manager accepted from the review queue and matches its code.
+    /// The caller owns the transaction and the row locks.
+    /// </summary>
+    Task CreditReviewedAsync(
+        G54.DAL.Entities.WorkTransaction item, G54.DAL.Entities.ImportedTransaction imported, Guid beneficiaryId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether <see cref="CreditReviewedAsync"/> could credit the Core employee or the assignee now: no lock on the day, no
+    /// FINAL evaluation, and the work still fits the Core row.
+    /// </summary>
+    Task<bool> CanCreditReviewedAsync(Guid workId, G54.DAL.Entities.ImportedTransaction imported, CancellationToken ct = default);
+
+    /// <summary>
     /// Moves IN_REVIEW codes with no imported row after <c>reconcilePendingDays</c> to NOT_MATCHED / NO_IMPORT_TIMEOUT
     /// and notifies the assignee and their manager. Returns how many codes timed out.
     /// </summary>

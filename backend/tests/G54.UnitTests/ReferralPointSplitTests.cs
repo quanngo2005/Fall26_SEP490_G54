@@ -75,9 +75,9 @@ public sealed class ReferralPointSplitTests
     }
 
     [Fact]
-    public void Split_NegativePoints_Throws()
+    public void Split_NegativePoints_SharesTheDecrease()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => ReferralPointSplit.Split(-1m, 30m));
+        Assert.Equal((-6m, -14m), ReferralPointSplit.Split(-20m, 30m));
     }
 
     [Theory]

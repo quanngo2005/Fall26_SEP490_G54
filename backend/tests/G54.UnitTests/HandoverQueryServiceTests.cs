@@ -255,6 +255,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
             VerifiedAt = now,
             UpdatedAt = now,
             Status = VerifiedResultStatus.Valid,
+            WorkResultItems = [new WorkResultItem { Id = Guid.NewGuid(), ActualProgressId = Guid.NewGuid(), EmployeeId = salesId, Value = 1m, RawValue = 1m, UpdatedAt = now }],
         });
 
         db.TaskHandovers.AddRange(

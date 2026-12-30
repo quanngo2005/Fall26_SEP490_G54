@@ -40,6 +40,9 @@ public sealed partial class ReconciliationService(
         "KPI_TARGET_NOT_ASSIGNED",
         "KPI_AGGREGATION_NOT_SUPPORTED",
         "PERIOD_LOCKED",
+        TransactionReviewReason.FinalEvaluation,
+        TransactionReviewReason.WorkClosed,
+        WorkTransactionService.ReasonReviewDismissed,
         "REFERRER_NOT_CREDITED",
         WorkTransactionService.ReasonNoImportTimeout,
     ];

@@ -9,6 +9,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
@@ -17,7 +18,8 @@ public sealed partial class WorkTransactionService(
     AppDbContext db,
     TimeProvider time,
     IOptions<SystemParametersOptions>? parameters = null,
-    INotifier? notifier = null) : IWorkTransactionService
+    INotifier? notifier = null,
+    ILogger<WorkTransactionService>? logger = null) : IWorkTransactionService
 {
     private const int DefaultMaxCodes = 10;
     private const int MaxCodeLength = 100;
@@ -26,6 +28,9 @@ public sealed partial class WorkTransactionService(
     private const string ReasonReferrerMismatch = "REFERRER_MISMATCH";
     private const string ReasonReferrerNotCredited = "REFERRER_NOT_CREDITED";
     private const int DefaultReconcilePendingDays = 7;
+
+    /// <summary>Reason of a code whose Core row a manager dismissed from the review queue.</summary>
+    public const string ReasonReviewDismissed = "REVIEW_DISMISSED";
 
     /// <summary>Reason of a code that waited longer than <c>reconcilePendingDays</c> without any imported Core Banking row.</summary>
     public const string ReasonNoImportTimeout = "NO_IMPORT_TIMEOUT";
@@ -76,7 +81,8 @@ public sealed partial class WorkTransactionService(
         var canSubmit = WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Submit, out var submitted);
 
         // KPI-CALC F1 (P3D-01/02): a DONE credit Work still takes later tranches; it stays DONE and keeps its SLA.
-        var keepsStatus = work.Status == WorkStatus.Done && IsCreditWork(work);
+        // A returned Work takes codes too, but only a new submission takes it out of REJECTED.
+        var keepsStatus = work.Status == WorkStatus.Rejected || (work.Status == WorkStatus.Done && IsCreditWork(work));
         if (work.Status != WorkStatus.Submitted && !canSubmit && !keepsStatus)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
@@ -92,11 +98,17 @@ public sealed partial class WorkTransactionService(
             throw new BusinessRuleException(ErrorCodes.WorkTransactionDuplicate, statusCode: StatusCodes.Status409Conflict);
         }
 
+        var openSubmissionId = await db.ResultSubmissions
+            .Where(s => s.WorkId == work.Id && (s.Status == SubmissionStatus.Submitted || s.Status == SubmissionStatus.UnderReview))
+            .OrderByDescending(s => s.SubmissionNo)
+            .Select(s => (Guid?)s.Id)
+            .FirstOrDefaultAsync(ct);
         var now = time.GetUtcNow();
         var added = codes.Select(c => new WorkTransaction
         {
             Id = Guid.NewGuid(),
             WorkId = work.Id,
+            SubmissionId = openSubmissionId,
             TransactionCode = c,
             Status = WorkTransactionStatus.InReview,
             CreatedAt = now,
@@ -111,10 +123,9 @@ public sealed partial class WorkTransactionService(
 
         await db.SaveChangesAsync(ct);
         var importedByCode = await LoadImportedByCodeAsync(codes, ct);
-        var carriedOver = await VerifiedResultRecorder.CarriedOverPeriodsAsync(db, [work.Id], ct);
         foreach (var item in added)
         {
-            await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(item.TransactionCode), carriedOver.GetValueOrDefault(work.Id), ct);
+            await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(item.TransactionCode), ct);
         }
 
         await CompleteIfAllMatchedAsync(work, ct);
@@ -123,6 +134,8 @@ public sealed partial class WorkTransactionService(
 
     public async Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default)
     {
+        // Read after the lock, so a code a running reconcile has just credited is seen as MATCHED and kept.
+        await using var transaction = await RowLock.BeginAsync(db, $"SELECT 1 FROM work WHERE id = {workId} FOR UPDATE", ct);
         var work = await LoadOwnWorkAsync(workId, userId, ct);
         var item = await db.WorkTransactions.FirstOrDefaultAsync(w => w.Id == transactionId && w.WorkId == workId, ct)
             ?? throw new NotFoundException("Work transaction not found.");
@@ -142,6 +155,18 @@ public sealed partial class WorkTransactionService(
         }
 
         db.WorkTransactions.Remove(item);
+
+        // A dispute about the work ends with the claim; a locked or FINAL row waits whether or not a work claims it.
+        var claimed = (await LoadImportedByCodeAsync([item.TransactionCode], ct)).Values.SingleOrDefault();
+        if (claimed is
+            {
+                ReviewStatus: TransactionReviewStatus.Waiting,
+                ReviewReason: TransactionReviewReason.EmployeeMismatch or TransactionReviewReason.WorkClosed,
+            })
+        {
+            claimed.ReviewStatus = claimed.ReviewReason = null;
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (work.Status == WorkStatus.Submitted && !await db.WorkTransactions.AnyAsync(w => w.WorkId == workId, ct)
@@ -154,6 +179,11 @@ public sealed partial class WorkTransactionService(
         else
         {
             await CompleteIfAllMatchedAsync(work, ct);
+        }
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
         }
 
         return await ToDtoAsync(work, ct);
@@ -187,16 +217,11 @@ public sealed partial class WorkTransactionService(
             .Where(w => workIds.Contains(w.Id))
             .ToDictionaryAsync(w => w.Id, ct);
         var importedByCode = await LoadImportedByCodeAsync(pending.Select(p => p.TransactionCode), ct);
-        var carriedOver = await VerifiedResultRecorder.CarriedOverPeriodsAsync(db, workIds, ct);
 
         foreach (var item in pending)
         {
             await ReconcileAndSaveAsync(
-                item,
-                works[item.WorkId],
-                importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)),
-                carriedOver.GetValueOrDefault(item.WorkId),
-                ct);
+                item, works[item.WorkId], importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)), ct);
         }
 
         foreach (var workId in workIds)
@@ -212,6 +237,27 @@ public sealed partial class WorkTransactionService(
             pending.Count(i => i.Status == WorkTransactionStatus.Matched),
             pending.Count(i => i.Status == WorkTransactionStatus.NotMatched),
             pending.Count(i => i.Status == WorkTransactionStatus.InReview));
+    }
+
+    /// <inheritdoc/>
+    public async Task RetryNotMatchedAsync(Work work, CancellationToken ct = default)
+    {
+        // A code already recorded elsewhere or in conflict is settled through its conflict, not by trying again.
+        var refused = await db.WorkTransactions
+            .Where(t => t.WorkId == work.Id && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != ErrorCodes.TransactionAlreadyRecorded && t.Reason != ErrorCodes.TransactionConflict)
+            .OrderBy(t => t.CreatedAt)
+            .ToListAsync(ct);
+        var importedByCode = await LoadImportedByCodeAsync(refused.Select(t => t.TransactionCode), ct);
+        foreach (var item in refused)
+        {
+            if (importedByCode.TryGetValue(NormalizeCode(item.TransactionCode), out var imported))
+            {
+                await ReconcileAndSaveAsync(item, work, imported, ct);
+            }
+        }
+
+        await CompleteIfAllMatchedAsync(work, ct);
     }
 
     /// <summary>
@@ -277,37 +323,89 @@ public sealed partial class WorkTransactionService(
     }
 
     // KPI-CALC F7: each code is reconciled and saved in its own transaction, so the ledger row lock taken by the
-    // recorder holds until the credit is committed and two writers on the same target and day both count.
+    // recorder holds until the credit is committed and two writers on the same target and day both count. Work row before
+    // Core row (the order of the review queue), both read again after the lock: a CIF, assignee or status changed since
+    // they were loaded decides, not the old one. An unexpected failure costs only this code; the next import retries it.
     private async Task ReconcileAndSaveAsync(
-        WorkTransaction item, Work work, ImportedTransaction? imported, EvaluationPeriod? carriedOverToPeriod, CancellationToken ct)
+        WorkTransaction item, Work work, ImportedTransaction? imported, CancellationToken ct)
     {
         await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(ct)
             : null;
-        await ReconcileAsync(item, work, imported, carriedOverToPeriod, ct);
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
+        try
         {
-            await transaction.CommitAsync(ct);
+            if (db.Database.IsRelational())
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {work.Id} FOR UPDATE", ct);
+                await db.Entry(work).ReloadAsync(ct);
+                await db.Entry(item).ReloadAsync(ct);
+                if (db.Entry(item).State == EntityState.Detached || item.Status == WorkTransactionStatus.Matched)
+                {
+                    return; // removed or credited by another request meanwhile
+                }
+
+                if (imported is not null)
+                {
+                    await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imported_transaction WHERE id = {imported.Id} FOR UPDATE", ct);
+                    await db.Entry(imported).ReloadAsync(ct);
+                }
+            }
+
+            await ReconcileAsync(item, work, imported, ct);
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+        }
+        catch (Exception ex) when (transaction is not null && ex is not OperationCanceledException)
+        {
+            await transaction.RollbackAsync(ct);
+            foreach (var entry in db.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).ToList())
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    entry.State = EntityState.Detached;
+                }
+                else
+                {
+                    await entry.ReloadAsync(ct);
+                }
+            }
+
+            if (logger is not null)
+            {
+                LogReconcileFailed(logger, ex, item.Id);
+            }
         }
     }
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Work transaction {WorkTransactionId} could not be reconciled; it stays as it was and the next import retries it")]
+    private static partial void LogReconcileFailed(ILogger logger, Exception exception, Guid workTransactionId);
+
     // A code with no imported row yet, or one that cannot be credited yet (no target, locked period), stays IN_REVIEW
-    // with the error code as reason so it is retried by the next import; a mismatch is final.
-    private async Task ReconcileAsync(
-        WorkTransaction item, Work work, ImportedTransaction? imported, EvaluationPeriod? carriedOverToPeriod, CancellationToken ct)
+    // with the error code as reason so it is retried by the next import; a mismatch is final. What only a person can
+    // decide also puts the Core row in the review queue (WORK_LIFECYCLE_CONTRACT.md §4).
+    private async Task ReconcileAsync(WorkTransaction item, Work work, ImportedTransaction? imported, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         if (imported is null)
         {
             Set(item, WorkTransactionStatus.InReview, null, now);
         }
+        else if (imported.ReviewStatus == TransactionReviewStatus.Dismissed)
+        {
+            Set(item, WorkTransactionStatus.NotMatched, ReasonReviewDismissed, now);
+        }
         else if (imported.EmployeeId != work.AssigneeEmployeeId)
         {
-            Set(item, WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", now);
+            Set(item, WorkTransactionStatus.NotMatched, TransactionReviewReason.EmployeeMismatch, now);
+            if (IsSameProduct(work, imported) && !IsCustomerMismatch(work, imported))
+            {
+                SendToReview(imported, TransactionReviewReason.EmployeeMismatch);
+            }
         }
-        else if (work.WorkType?.ProductCode is not { } product
-            || !string.Equals(product, imported.ProductCode, StringComparison.OrdinalIgnoreCase))
+        else if (!IsSameProduct(work, imported))
         {
             Set(item, WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH", now);
         }
@@ -319,13 +417,29 @@ public sealed partial class WorkTransactionService(
         {
             Set(item, WorkTransactionStatus.NotMatched, mismatch, now);
         }
+        else if (work.Status == WorkStatus.Cancelled)
+        {
+            Set(item, WorkTransactionStatus.InReview, TransactionReviewReason.WorkClosed, now);
+            SendToReview(imported, TransactionReviewReason.WorkClosed);
+        }
+        else if (await HasFinalEvaluationAsync(imported.TransactionDate, work.AssigneeEmployeeId, referral, ct))
+        {
+            Set(item, WorkTransactionStatus.InReview, TransactionReviewReason.FinalEvaluation, now);
+            SendToReview(imported, TransactionReviewReason.FinalEvaluation);
+        }
         else
         {
             try
             {
-                var referrerCredited = await VerifiedResultRecorder.RecordImportedAsync(db, item, work, imported, carriedOverToPeriod, referral, now, time, ct);
+                var referrerCredited = await VerifiedResultRecorder.RecordImportedAsync(db, item, work, imported, referral, now, time, ct);
                 item.ImportedTransactionId = imported.Id;
                 Set(item, WorkTransactionStatus.Matched, referrerCredited ? null : ReasonReferrerNotCredited, now);
+                if (imported.ReviewStatus == TransactionReviewStatus.Waiting)
+                {
+                    // The cause is gone (period reopened, work handed to the right employee): nobody has to decide any more.
+                    imported.ReviewStatus = TransactionReviewStatus.Credited;
+                    imported.ResolvedAt = now;
+                }
             }
             catch (AppException ex) when (ex.ErrorCode is ErrorCodes.MetricTypeMismatch
                 or ErrorCodes.TransactionAlreadyRecorded or ErrorCodes.TransactionConflict)
@@ -337,9 +451,40 @@ public sealed partial class WorkTransactionService(
             catch (AppException ex)
             {
                 Set(item, WorkTransactionStatus.InReview, ex.ErrorCode, now);
+                if (ex.ErrorCode is ErrorCodes.PeriodLocked or ErrorCodes.MonthHardLocked)
+                {
+                    SendToReview(imported, TransactionReviewReason.LockedPeriod);
+                }
             }
         }
     }
+
+    // A lock or a FINAL evaluation outranks a dispute about the work, because it is what rules out crediting.
+    private static void SendToReview(ImportedTransaction imported, string reason)
+    {
+        if (imported.ReviewReason is not (TransactionReviewReason.LockedPeriod or TransactionReviewReason.FinalEvaluation))
+        {
+            imported.ReviewReason = reason;
+        }
+
+        imported.ReviewStatus = TransactionReviewStatus.Waiting;
+    }
+
+    /// <summary>Whether a FINAL evaluation already covers the day for the employee credited or their referrer.</summary>
+    private Task<bool> HasFinalEvaluationAsync(
+        DateOnly date, Guid employeeId, VerifiedResultRecorder.ImportedReferral? referral, CancellationToken ct)
+    {
+        var referrerId = referral?.ReferrerEmployeeId ?? employeeId;
+        return db.PerformanceEvaluations.AnyAsync(
+            e => (e.EmployeeId == employeeId || e.EmployeeId == referrerId)
+                && e.Status == PerformanceEvaluationStatus.Final
+                && e.EvaluationPeriod.StartDate <= date && e.EvaluationPeriod.EndDate >= date,
+            ct);
+    }
+
+    private static bool IsSameProduct(Work work, ImportedTransaction imported) =>
+        work.WorkType?.ProductCode is { } product
+        && string.Equals(product, imported.ProductCode, StringComparison.OrdinalIgnoreCase);
 
     // The work's customer (CIF), when set, must be the customer of the Core Banking transaction.
     private static bool IsCustomerMismatch(Work work, ImportedTransaction imported) =>
@@ -437,21 +582,54 @@ public sealed partial class WorkTransactionService(
         await notifier.TryPublishAsync(drafts, ct);
     }
 
+    /// <summary>
+    /// Every code MATCHED: a SUBMITTED or VERIFIED Work becomes DONE. For a SUBMITTED Work, Core decides instead of the
+    /// manager, so every submission still open is APPROVED too, whether or not a code points to it: nobody can decide a
+    /// submission of a DONE Work any more.
+    /// </summary>
     private async Task CompleteIfAllMatchedAsync(Work work, CancellationToken ct)
     {
-        if (work.Status != WorkStatus.Submitted)
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        if (db.Database.IsRelational())
+        {
+            // A Work cancelled or returned since it was loaded must not become DONE.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {work.Id} FOR UPDATE", ct);
+            await db.Entry(work).ReloadAsync(ct);
+        }
+
+        if (work.Status is not (WorkStatus.Submitted or WorkStatus.Verified))
         {
             return;
         }
 
-        var statuses = await db.WorkTransactions.Where(w => w.WorkId == work.Id).Select(w => w.Status).ToListAsync(ct);
-        if (statuses.Count > 0 && statuses.All(s => s == WorkTransactionStatus.Matched)
-            && WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Verify, out var verified)
-            && WorkStateMachine.TryGetNextStatus(verified, WorkAction.Complete, out var done))
+        var codes = await db.WorkTransactions.Where(w => w.WorkId == work.Id)
+            .Select(w => w.Status).ToListAsync(ct);
+        if (codes.Count == 0 || codes.Any(status => status != WorkTransactionStatus.Matched))
         {
-            work.Status = done;
-            work.UpdatedAt = time.GetUtcNow();
-            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        if (work.Status == WorkStatus.Submitted)
+        {
+            foreach (var submission in await db.ResultSubmissions.Where(s => s.WorkId == work.Id).ToListAsync(ct))
+            {
+                if (SubmissionStateMachine.TryGetNextStatus(submission.Status, SubmissionAction.Approve, out var approved))
+                {
+                    submission.Status = approved;
+                    submission.UpdatedAt = now;
+                }
+            }
+        }
+
+        work.Status = WorkStatus.Done;
+        work.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
         }
     }
 
@@ -468,7 +646,8 @@ public sealed partial class WorkTransactionService(
             .OrderBy(w => w.CreatedAt).ThenBy(w => w.TransactionCode)
             .Select(w => new WorkTransactionDto(w.Id, w.TransactionCode, w.Status, w.Reason, w.UpdatedAt))
             .ToListAsync(ct);
-        return new WorkTransactionsDto(work.Id, work.Status.ToEnumString(), items);
+        var kpi = await WorkKpiStatus.LoadAsync(db.Works, db.WorkTransactions, [work.Id], ct);
+        return new WorkTransactionsDto(work.Id, work.Status.ToEnumString(), items, kpi[work.Id]);
     }
 
     private async Task<Work> LoadWorkAsync(Guid workId, CancellationToken ct) =>

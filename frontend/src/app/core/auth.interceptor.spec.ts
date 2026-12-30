@@ -90,6 +90,10 @@ describe('authInterceptor', () => {
     '/customer-cif-events',
     '/customer-cif-events/credits/c1/reversal',
     '/verified-results',
+    '/transaction-reviews',
+    '/transaction-reviews/t1/resolve',
+    '/transaction-conflicts',
+    '/transaction-conflicts/t1/resolve',
     '/verified-results/r1/adjustments',
   ]) {
     it(`sends the bearer token to the credit and ledger endpoint ${path}`, () => {

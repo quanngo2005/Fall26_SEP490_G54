@@ -372,7 +372,8 @@ public sealed partial class WorkService(
             ProgressPercent: ProgressOf(work, extras),
             RelatedKpis: extras?.Kpis,
             CanEditPlan: extras?.CanEditPlan ?? false,
-            CanUpdateChecklist: extras?.CanUpdateChecklist ?? false);
+            CanUpdateChecklist: extras?.CanUpdateChecklist ?? false,
+            Kpi: extras?.Kpi);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)

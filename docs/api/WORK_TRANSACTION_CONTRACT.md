@@ -17,8 +17,9 @@ Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTR
 | `MATCHED` | Imported code, the imported employee is the work's assignee, `product_code` equals `WorkType.ProductCode` and the customer / referral checks below pass. KPI is credited immediately. `reason` is `null`, or `REFERRER_NOT_CREDITED` when the referrer's share was skipped (see Referral). |
 | `NOT_MATCHED` | Final. `reason` is `EMPLOYEE_MISMATCH`, `PRODUCT_MISMATCH`, `CUSTOMER_MISMATCH`, `TRANSACTION_BEFORE_HANDOVER`, `REFERRER_MISMATCH`, `METRIC_TYPE_MISMATCH` or `NO_IMPORT_TIMEOUT`. Only `NO_IMPORT_TIMEOUT` is retried by a later import; `CUSTOMER_MISMATCH` is retried when the CIF is corrected (see below). |
 
-- Adding a code moves the work to `SUBMITTED` (from `NEW`, `IN_PROGRESS`, `REJECTED`, `OVERDUE`). The work becomes `DONE` only when **all** its codes are `MATCHED`; otherwise it stays `SUBMITTED`. No new work status.
-  Planned for P2-1, **not in the code yet**: a `REJECTED` work keeps `REJECTED` when a code is added or matched (`WORK_LIFECYCLE_CONTRACT.md` §3.7).
+- Adding a code moves the work to `SUBMITTED` (from `NEW`, `IN_PROGRESS`, `OVERDUE`). The work becomes `DONE` only when **all** its codes are `MATCHED`; otherwise it stays `SUBMITTED`. No new work status.
+  A `REJECTED` work keeps `REJECTED` when a code is added or matched, and the KPI is still credited (`WORK_LIFECYCLE_CONTRACT.md` §3.7). A `VERIFIED` work also becomes `DONE` once all its codes match.
+- A code points to the work's open submission (`submission_id`); when all codes match and the work becomes `DONE`, **every** open submission of the work becomes `APPROVED`, also one no code points to (`WORK_LIFECYCLE_CONTRACT.md` §3.4–3.5).
 - A matched code credits **every** KPI mapped to the work type, each with its own value: `work_type_kpi.value_source` = `COUNT` (default, credits 1) or `AMOUNT` (credits the file's `amount`). The multiplier is applied only when the KPI is scored. SUM, RATIO (uses the file's `denominator`) and AVG are supported; `NO_AGGREGATION` is never credited (code stays `IN_REVIEW`, reason `KPI_AGGREGATION_NOT_SUPPORTED`).
 - Reconcile runs when a code is added and after every `POST /transaction-imports`. After an import it retries **every** `IN_REVIEW` code that has an imported row in any batch, not only codes of the new batch, so a code left `IN_REVIEW` (locked period, missing target) is matched by the next import once the cause is fixed. It is idempotent: one matched code writes one ledger entry.
 - Timeout: a code that is `IN_REVIEW` with no imported row in any batch for `reconcilePendingDays` (system parameter, default 7, counted from when the code was added) becomes `NOT_MATCHED` / `NO_IMPORT_TIMEOUT`; the assignee and their manager get a `TRANSACTION_MISMATCH` notification. The check runs in the work-overdue sweep. Codes of cancelled work and codes waiting with an imported row (`reason` set) never time out. A later import that contains the code still reconciles it as usual; the employee may also remove the code and enter another one.
@@ -38,16 +39,10 @@ Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTR
 - Amount and date are never declared by the employee (only the code is entered): an `AMOUNT` KPI is credited with the
   Core Banking `amount` and the progress date is the Core Banking date. Not supported: a negative contribution (e.g.
   `KPI_CASA` = deposits − withdrawals) and per-customer counting (`KPI_NEW_CUST`, `KPI_CROSS_SELL`).
-- The manual verification and the ACCEPT appeal decision (`VerifiedResultRecorder.RecordAsync`) apply the same referrer
-  rule: a handover referrer without a target loses only their share (`SUBMISSION_VERIFICATION_KPI_RESULT_CONTRACT.md`).
-- **Late import of a carried-over result** (see `EVALUATION_PERIOD_CONTRACT.md` §7): when the work's latest
-  `result_submission` has `carried_over_to_period_id` set (its original period locked while the result was still
-  `SUBMITTED`/`UNDER_REVIEW`), the credit uses the carried-over period's `StartDate` as the progress/target-lookup
-  date instead of the imported transaction's own date, whenever the transaction date falls before that period's
-  start. This lets the ledger post into the period the result now belongs to instead of its original (now locked)
-  period, so matching a code for such a work does **not** fail with 409 `PERIOD_LOCKED`. A transaction for a work
-  with no carried-over result is unaffected: still credited (or blocked) against its own transaction date, and
-  still 409 `PERIOD_LOCKED` when that period is `LOCKED`/`CLOSED`.
+- A matched code is the only way to credit these KPIs: the manual verification only confirms the dossier (`WORK_LIFECYCLE_CONTRACT.md` §3).
+- A transaction always belongs to the period of its own date. A locked or hard-locked period, a `FINAL` evaluation, a
+  cancelled work and a Core employee other than the assignee send the Core row to the review queue
+  (`WORK_LIFECYCLE_CONTRACT.md` §4). A result carried over to a later period no longer moves its transactions there.
 
 ## Endpoints (authenticated; only the work's assignee, otherwise 403)
 
@@ -61,6 +56,7 @@ All three return `ApiResponse<WorkTransactionsDto>`:
 
 ```json
 { "workId": "guid", "workStatus": "SUBMITTED",
+  "kpi": { "status": "CONFIRMED", "matchedCount": 1, "totalCount": 1, "reason": null },
   "items": [ { "id": "guid", "transactionCode": "TX1", "status": "MATCHED", "reason": null, "updatedAt": "..." } ] }
 ```
 

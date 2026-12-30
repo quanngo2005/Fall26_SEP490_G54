@@ -17,9 +17,10 @@
   - **Nhân viên (`Own`)**: tạo khiếu nại (`OPEN`), tự rút khi còn `OPEN` (`WITHDRAWN`), xem khiếu nại của mình.
   - **DM (`verification:decide`, scope `Dept`)**: kiểm tra khiếu nại `OPEN` thuộc phòng mình → **Trả về Employee** (`RETURNED`, bắt buộc lý do ≥ `MinReasonLength`) HOẶC **Chuyển tiếp** (`FORWARDED_TO_BM` cho `WORK`, `FORWARDED_TO_QA` cho `RISK_EVENT`).
   - **QA (`risk_event:reverse`, scope `All`)**: xử lý `RISK_EVENT` ở `FORWARDED_TO_QA` → **Xác nhận & Rút sự kiện rủi ro** (`ACCEPTED`, tự động reverse `RiskEvent`, gỡ `PerformanceContribution` phạt và tính lại điểm `PerformanceEvaluation`) HOẶC **Từ chối từng appeal** (`REJECTED`, bắt buộc lý do + file bằng chứng phản hồi tùy chọn).
-  - **BM (`verification:decide`, scope `Branch`)**: xử lý `WORK` ở `FORWARDED_TO_BM` → **Gửi lên Hội sở** (batch xử lý đồng loạt các Work appeal đang chờ BM, tự động đồng bộ `ImportedTransaction` & `WorkTransaction` từ `Work`, ghi KPI qua `VerifiedResultRecorder`, chuyển `ACCEPTED` và tính lại `PerformanceEvaluation`) HOẶC **Từ chối từng appeal** (`REJECTED`, bắt buộc lý do + file bằng chứng phản hồi tùy chọn; **không** có nút từ chối hàng loạt).
+  - **BM (`verification:decide`, scope `Branch`)**: xử lý `WORK` ở `FORWARDED_TO_BM` → **Gửi lên Hội sở** (batch xử lý đồng loạt các Work appeal đang chờ BM, chuyển `ACCEPTED`, đối soát lại mã `NOT_MATCHED` đã hết nguyên nhân và tính lại `PerformanceEvaluation`; không tạo hay sửa dòng Core) HOẶC **Từ chối từng appeal** (`REJECTED`, bắt buộc lý do + file bằng chứng phản hồi tùy chọn; **không** có nút từ chối hàng loạt).
 
-> Phase 2 (chưa code): chấp nhận khiếu nại không còn tạo hay sửa dòng Core và không sinh mã `HO-…`; xem `WORK_LIFECYCLE_CONTRACT.md` mục 5.
+> Từ Work Phase 2 (28/12/2026), chấp nhận khiếu nại không sinh mã `HO-…` và không tự cộng KPI: KPI chờ dòng Core thật. `AppealDetailDto.coreStatus` là
+> `CONFIRMED`, `WAITING_CORE` hoặc `null` (chưa `ACCEPTED`, hoặc không phải khiếu nại công việc); xem `WORK_LIFECYCLE_CONTRACT.md` mục 5.
 
 ## 2. Routes
 
@@ -32,7 +33,7 @@
 | POST | `/appeals/{id}/dm-review` | `verification:decide` (`Dept`) | DM Trả về Employee (`RETURN`) hoặc Chuyển tiếp lên BM / QA (`FORWARD`) |
 | POST | `/appeals/{id}/qa-decision` | `risk_event:reverse` (`All`) | QA Xác nhận & tự động rút RiskEvent (`ACCEPT`) hoặc Từ chối từng appeal (`REJECT`, kèm lý do + `files[]` tùy chọn) |
 | POST | `/appeals/{id}/bm-reject` | `verification:decide` (`Branch`) | BM Từ chối từng Work appeal (`multipart/form-data`: `note`, `files[]` tùy chọn) |
-| POST | `/appeals/work/submit-to-head-office` | `verification:decide` (`Branch`) | BM bấm **Gửi lên Hội sở** — đồng loạt cập nhật Core Banking & tính lại eval cho các Work appeal `FORWARDED_TO_BM` |
+| POST | `/appeals/work/submit-to-head-office` | `verification:decide` (`Branch`) | BM bấm **Gửi lên Hội sở** — chấp nhận đồng loạt các Work appeal `FORWARDED_TO_BM`, đối soát lại mã và tính lại eval |
 | GET | `/appeals` | Authenticated | Danh sách khiếu nại (filter: `status`, `appealType`, `scope`, `periodId`, `jobPositionId`, `page`, `pageSize`) |
 | GET | `/appeals/{id}` | Authenticated | Chi tiết khiếu nại kèm đối chiếu Work/CoreBanking hoặc chi tiết RiskEvent, ghi chú DM/QA/BM, bằng chứng nhân viên & bằng chứng phản hồi |
 

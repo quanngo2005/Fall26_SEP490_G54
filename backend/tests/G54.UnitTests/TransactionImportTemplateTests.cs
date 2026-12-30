@@ -332,6 +332,12 @@ public sealed class TransactionImportTemplateTests
 
     private sealed class FakeWorkTransactionService : IWorkTransactionService
     {
+        public Task RetryNotMatchedAsync(Work work, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task CreditReviewedAsync(WorkTransaction item, ImportedTransaction imported, Guid beneficiaryId, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> CanCreditReviewedAsync(Guid workId, ImportedTransaction imported, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<WorkTransactionsDto> CorrectCustomerCifAsync(Guid workId, Guid userId, CorrectCustomerCifRequestDto request, CancellationToken ct = default) =>
             throw new NotSupportedException();
 

@@ -95,6 +95,8 @@ public static class ErrorCodes
     public const string CalibrationNotAllowed = "CALIBRATION_NOT_ALLOWED";
     public const string TransactionAlreadyRecorded = "TRANSACTION_ALREADY_RECORDED";
     public const string TransactionConflict = "TRANSACTION_CONFLICT";
+    public const string TransactionReviewResolved = "TRANSACTION_REVIEW_RESOLVED";
+    public const string TransactionConflictResolved = "TRANSACTION_CONFLICT_RESOLVED";
     public const string CreditApprovalMissing = "CREDIT_APPROVAL_MISSING";
     public const string CreditDossierClosed = "CREDIT_DOSSIER_CLOSED";
     public const string CreditLimitExceeded = "CREDIT_LIMIT_EXCEEDED";
@@ -266,6 +268,8 @@ public static class ErrorCodes
         [EvaluationPeriodInvalidState] = ("Trạng thái hiện tại của kỳ đánh giá không cho phép thao tác này.", "The current state of the evaluation period does not allow this action."),
         [PeriodLocked] = ("Kỳ đánh giá đã bị khóa nên không thể thay đổi hoặc nhập dữ liệu KPI.", "The evaluation period is locked, so KPI data cannot be changed or imported."),
         [EvidenceDateInFuture] = ("Ngày bằng chứng không được sau ngày nghiệp vụ hiện tại.", "The evidence date cannot be after the current business date."),
+        [TransactionReviewResolved] = ("Giao dịch này đã được xử lý.", "This transaction has already been resolved."),
+        [TransactionConflictResolved] = ("Tranh chấp này đã được xử lý.", "This transaction conflict has already been resolved."),
         [EvidenceDateRequired] = ("Kết quả chưa có ngày bằng chứng nên chưa thể phê duyệt và ghi nhận Actual. Hãy trả về để nhân sự bổ sung ngày.", "The result has no evidence date, so it cannot be approved into Actual. Send it back so the employee adds the date."),
         [CalibrationNotAllowed] = ("Hạng hiệu chỉnh không hợp lệ: chỉ được lệch tối đa một bậc so với hạng hệ thống, không vượt trần và phải có lý do.", "The calibrated tier is not allowed: it must stay within one step of the system tier, not exceed the cap and have a reason."),
         [EvaluationStale] = ("Kết quả đánh giá đã cũ vì Actual thay đổi sau lần tính gần nhất. Hãy tính lại trước khi chốt hoặc công bố.", "The evaluation is stale because Actual changed after it was last calculated. Recalculate before approving or publishing."),

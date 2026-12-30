@@ -9,9 +9,10 @@
 
 | Mục | PR | Phụ thuộc migration | Trạng thái |
 |---|---|---|---|
-| 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Chưa làm |
-| 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | Chưa làm |
-| 5. Khiếu nại công việc | P2-2 | Không | Chưa làm |
+| 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Đã làm |
+| 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | API đã làm, màn hình chờ duyệt mockup |
+| 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
+| Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
@@ -58,8 +59,9 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    khác mã trên một Work vẫn là 800 triệu.
 4. Mã mới gắn `submission_id` là bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) mới nhất của Work. Nộp sau khi gửi mã thì các mã chưa gắn được gắn vào
    bản nộp đó.
-5. Khi mọi mã đều `MATCHED` và Work đang `SUBMITTED`: Work sang `DONE`, các bản nộp đang mở được mã đó trỏ tới sang `APPROVED`. Bản nộp mới hơn không được mã nào trỏ tới thì
-   giữ nguyên. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
+5. Khi mọi mã đều `MATCHED` và Work đang `SUBMITTED`: Work sang `DONE`, mọi bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) của Work sang
+   `APPROVED`, kể cả bản không mã nào trỏ tới (người dùng chốt "Tự duyệt theo Core", 28/12/2026). Bản đã `REJECTED` hoặc `WITHDRAWN` giữ nguyên.
+   Ví dụ: nộp bản 1 và gửi mã, bị yêu cầu bổ sung, nộp bản 2, file về khớp đủ thì cả hai bản `APPROVED`. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
    (chưa `APPROVED`).
 6. DM duyệt trước, mã khớp đủ sau: Work `VERIFIED` cũng sang `DONE`. Lúc DM duyệt mà mọi mã đã `MATCHED` thì Work sang `DONE` ngay.
 7. **Work `REJECTED` có mã khớp Core** (người dùng chọn A, 28/12/2026): ghi KPI như thường, không vào hàng kiểm tra. Work giữ `REJECTED` kể cả khi
@@ -68,9 +70,9 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    file, việc vẫn chờ bổ sung.
    **Gửi thêm mã khi đang `REJECTED`** (người dùng chốt "Giữ bị trả lại", 28/12/2026): vẫn nhận mã, đối soát và cộng KPI như thường, nhưng Work giữ
    `REJECTED` cho tới khi Sales nộp lại hồ sơ; khớp đủ mã không đưa Work sang `DONE`. Ví dụ: bị trả lại ngày 10, gửi thêm mã 20 triệu ngày 11 và
-   khớp ngay thì KPI +20 triệu, việc vẫn chờ bổ sung. Code hiện chưa đổi: gửi mã vẫn đưa Work sang `SUBMITTED`.
+   khớp ngay thì KPI +20 triệu, việc vẫn chờ bổ sung.
 
-| Kịch bản | Hiện tại | Sau P2 |
+| Kịch bản | Trước P2 | Sau P2 |
 |---|---|---|
 | T01 · Actual 33, duyệt 50, import đúng 50 | 83, rồi 133 | 33, rồi 83 |
 | T02 · 3 mã 50, khớp 2, duyệt bản nộp 150, khớp mã 3 | 100, 250, 300 | 100, 100, 150 |
@@ -82,17 +84,30 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
 
 Một dòng Core là một yêu cầu. Mã giao dịch đã duy nhất, nên import lại không sinh yêu cầu thứ hai.
 
-| `reviewReason` | Khi nào | Cho `CREDIT` |
+| `reviewReason` | Khi nào | Cho `CREDIT` (khi nguyên nhân còn) |
 |---|---|---|
 | `LOCKED_PERIOD` | Ngày giao dịch thuộc kỳ `LOCKED`/`CLOSED` hoặc tháng đã khóa cứng | Không. Kỳ gốc, điểm và tháng sau đều không đổi |
 | `FINAL_EVALUATION` | Kỳ còn mở nhưng bản đánh giá của người hưởng đã `FINAL` | Không |
 | `WORK_CLOSED` | Mã khớp về Work `CANCELLED`. Work không tự mở lại. Work `REJECTED` không vào đây, xem mục 3.7 | Có |
-| `EMPLOYEE_MISMATCH` | Người trên Core khác người phụ trách Work tại ngày giao dịch | Có |
-| `HANDOVER_DAY` | Giao dịch cùng ngày duyệt bàn giao, file không có giờ | Có |
+| `EMPLOYEE_MISMATCH` | Người trên Core khác người phụ trách Work, còn sản phẩm và CIF đều khớp. P2 so với người phụ trách hiện tại; so theo ngày giao dịch là P4-4 | Có |
+| `HANDOVER_DAY` | Giao dịch cùng ngày duyệt bàn giao, file không có giờ (P4-4, hiện chưa sinh) | Có |
 
 `reviewStatus`: `WAITING` → `CREDITED` hoặc `DISMISSED`. Hai trạng thái sau là cuối. Cùng mã khác số tiền hoặc ngày vẫn vào `transaction_conflict`.
 Dòng `LOCKED_PERIOD`/`FINAL_EVALUATION` được **lưu** vào `imported_transaction` và tính vào `importedRows`; không còn là lỗi của file.
-`TransactionImportResultDto` thêm `reviewRows`. Không xóa được lô còn dòng có `reviewStatus`: 409 `TRANSACTION_REVIEW_EXISTS`.
+`ImportBatchDto` thêm `reviewRows`, chỉ có trong phản hồi của lần import.
+
+Mã trên Work theo trạng thái dòng Core:
+
+| Dòng Core | Mã trên Work |
+|---|---|
+| `WAITING`, `LOCKED_PERIOD` | `IN_REVIEW`, lý do `PERIOD_LOCKED` hoặc `MONTH_HARD_LOCKED` |
+| `WAITING`, `FINAL_EVALUATION` hoặc `WORK_CLOSED` | `IN_REVIEW`, lý do cùng tên |
+| `WAITING`, `EMPLOYEE_MISMATCH` | `NOT_MATCHED`, lý do cùng tên |
+| `CREDITED` | `MATCHED` |
+| `DISMISSED` | `NOT_MATCHED`, lý do `REVIEW_DISMISSED` |
+
+- Nguyên nhân tự hết (kỳ được mở lại, Work về đúng người) thì lần đối soát sau tự ghi KPI và chuyển dòng sang `CREDITED`, `resolvedByName` là `null`.
+- Nhân viên gỡ mã khỏi Work thì yêu cầu `EMPLOYEE_MISMATCH`/`WORK_CLOSED` đang chờ kết thúc theo. Yêu cầu của kỳ khóa và `FINAL` vẫn ở lại.
 
 | Method | Route | Quyền | Thành công |
 |---|---|---|---|
@@ -126,12 +141,20 @@ Phạm vi xét theo phòng của nhân viên trên Core **và** của người p
 | Ngoài phạm vi, hoặc người xử lý chính là người hưởng | 403 | `FORBIDDEN` |
 | Dòng không tồn tại hoặc không có yêu cầu kiểm tra | 404 | `NOT_FOUND` |
 | Đã xử lý (kể cả hai người bấm cùng lúc) | 409 | `TRANSACTION_REVIEW_RESOLVED` |
-| `CREDIT` khi kỳ khóa hoặc đánh giá `FINAL` | 409 | `PERIOD_LOCKED` |
+| `CREDIT` khi kỳ đang khóa hoặc đánh giá đang `FINAL`, hoặc chưa Work nào nhận mã | 409 | `PERIOD_LOCKED`; tháng khóa cứng trong kỳ còn mở: `MONTH_HARD_LOCKED` |
 | `CREDIT` khi người hưởng chưa có chỉ tiêu | 409 | `KPI_TARGET_NOT_ASSIGNED` |
+| `CREDIT` khi sản phẩm/CIF của Work không còn khớp | 409 | `WORK_INVALID_STATE` |
 
 `CREDIT` đi qua cùng `transaction_event` như đối soát, nên một giao dịch không được cộng hai lần. FE hiển thị tổng `LOCKED_PERIOD`/`FINAL_EVALUATION`
 riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
-Đối soát một mã lỗi không được dừng các mã còn lại (P0-10c), và số trong ngày phải cộng đủ khi nhiều người ghi song song (P0-10b).
+
+`canCredit` và `CREDIT` xét tình trạng **hiện tại** của kỳ và đánh giá; `reviewReason` chỉ cho biết vì sao dòng vào hàng. Ví dụ: dòng vào hàng vì đánh giá
+`FINAL`, sau đó khiếu nại đưa đánh giá sang `DISPUTED` thì `CREDIT` được; đánh giá `FINAL` lại thì bị chặn lại. `canCredit = true` khi ghi được cho ít nhất
+một trong hai người (nhân viên trên Core, người phụ trách) và sản phẩm, CIF của Work còn khớp. Chưa Work nào nhận mã thì luôn `false`.
+
+**Ghi song song và lỗi từng mã (P2-4, đã làm).** Mỗi mã đối soát trong giao dịch riêng, khóa theo thứ tự dòng Work, dòng Core, số trong ngày,
+rồi đọc lại cả ba. Vì vậy số trong ngày cộng đủ khi nhiều người ghi (P0-10b), và CIF, người phụ trách, trạng thái Work vừa đổi được dùng thay cho bản cũ.
+CASA giảm có người giới thiệu chia theo cùng tỷ lệ như khi tăng (P0-10c). Mã gặp lỗi ngoài dự kiến giữ nguyên trạng thái, được ghi log và thử lại ở lần import sau; các mã khác vẫn chạy.
 
 ## 5. Khiếu nại công việc (P2-2; W16)
 
@@ -142,7 +165,7 @@ riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
 - Core chưa có dòng: `AppealDetailDto.coreStatus = WAITING_CORE`, KPI +0. Khi dòng thật về, đối soát ghi một lần dù có mấy khiếu nại cho cùng Work.
 - `coreStatus` (suy khi đọc, chỉ khi `ACCEPTED` và loại `WORK`): `CONFIRMED` khi `kpi.status = CONFIRMED`, ngược lại `WAITING_CORE`.
 
-P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi một lượt. Hiện tại cộng 400 triệu; sau P2 là 0 cho tới khi có dòng Core, rồi 200 triệu.
+P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi một lượt. Trước P2 cộng 400 triệu; sau P2 là 0 cho tới khi có dòng Core, rồi 200 triệu.
 
 ## 6. Đóng, ngừng, mở lại (P3-2; W04, W06, W08, W18, W24, X01)
 
@@ -233,9 +256,9 @@ Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 ch�
 | `errorCode` | HTTP | PR |
 |---|---|---|
 | `TRANSACTION_REVIEW_RESOLVED` | 409 | P2-3 |
-| `TRANSACTION_REVIEW_EXISTS` | 409 | P2-3 |
+| `TRANSACTION_CONFLICT_RESOLVED` | 409 | P2-5 |
 
-Route gốc mới: `/transaction-reviews`. P2-3 kiểm route này với `auth.interceptor.ts` và cấu hình nginx.
+Route gốc mới: `/transaction-reviews`, `/transaction-conflicts`. Cả hai đã có trong `auth.interceptor.ts`; nginx định tuyến theo host nên không đổi.
 
 ## 12. Kiểm chứng
 

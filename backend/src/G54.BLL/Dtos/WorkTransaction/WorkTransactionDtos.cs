@@ -7,4 +7,7 @@ public sealed record CorrectCustomerCifRequestDto(string? CustomerCif, string? R
 
 public sealed record WorkTransactionDto(Guid Id, string TransactionCode, string Status, string? Reason, DateTimeOffset UpdatedAt);
 
-public sealed record WorkTransactionsDto(Guid WorkId, string WorkStatus, List<WorkTransactionDto> Items);
+public sealed record WorkTransactionsDto(Guid WorkId, string WorkStatus, List<WorkTransactionDto> Items, WorkKpiStatusDto Kpi);
+
+/// <summary>Whether Core Banking has confirmed the KPI of a work. Derived when read (docs/api/WORK_LIFECYCLE_CONTRACT.md §2).</summary>
+public sealed record WorkKpiStatusDto(string Status, int MatchedCount, int TotalCount, string? Reason);

@@ -64,31 +64,11 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
     {
         await using var scope = fixture.Provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var (rm, kpi, period, target) = await SeedAsync(db, "KPI_CSAT", KpiAggregationType.Avg, KpiValueSource.Count, "star");
-        var checker = EmployeeFor("CSAT-CHECKER", rm.DepartmentId, rm.JobPositionId);
-        var type = new WorkType { Id = Guid.NewGuid(), Code = "CSAT", Name = "CSAT", Status = RecordStatus.Active, UpdatedAt = Now };
-        db.AddRange(checker, type, new WorkTypeKpi
-        {
-            Id = Guid.NewGuid(),
-            WorkTypeId = type.Id,
-            KpiDefinitionId = kpi.Id,
-            IsRequired = true,
-            EffectiveFrom = period.StartDate,
-            Multiplier = 1m,
-            UpdatedAt = Now,
-        });
-        await db.SaveChangesAsync();
+        var (rm, kpi, period, _) = await SeedAsync(db, "KPI_CSAT", KpiAggregationType.Avg, KpiValueSource.Count, "star");
+        kpi.DataSource = KpiDataSource.ServiceRating;
 
         // Distinct observations on unequal-volume days. An average of daily averages would be 4.5.
-        await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, "CSAT-1", FirstDay, 4m);
-        await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, "CSAT-2", SecondDay, 5m);
-        await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, "CSAT-3", SecondDay, 5m);
-
-        Assert.Collection(await ReadProgressAsync(db, target.Id),
-            row => Assert.Equal((FirstDay, 4m, (decimal?)1m), (row.ProgressDate, row.Value, row.Denominator)),
-            row => Assert.Equal((SecondDay, 10m, (decimal?)2m), (row.ProgressDate, row.Value, row.Denominator)));
-
-        // KPI-CALC P3D-08: a SERVICE_RATING AVG KPI scores from the imported ratings behind those readings, Σscore / count.
+        // KPI-CALC P3D-08: a SERVICE_RATING AVG KPI scores from the imported ratings, Σscore / count.
         var batch = new ImportBatch
         {
             Id = Guid.NewGuid(),
@@ -131,10 +111,10 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         var (rm, kpi, period, target) = await SeedAsync(db, "SIGNED-" + Guid.NewGuid().ToString("N")[..8],
             KpiAggregationType.Sum, KpiValueSource.Amount, "VND");
         kpi.AllowsNegativeActual = true;
-        var (checker, type) = await AddMappingAsync(db, rm, kpi);
-        var debit = await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, type.Code + "-D", FirstDay, decrease);
+        var (_, type) = await AddMappingAsync(db, rm, kpi);
+        var debit = await RecordImportedAsync(db, rm.Id, type, type.Code + "-D", FirstDay, decrease);
         Assert.Equal(decrease, Assert.Single(await ReadProgressAsync(db, target.Id)).Value);
-        var credit = await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, type.Code + "-C", FirstDay, increase);
+        var credit = await RecordImportedAsync(db, rm.Id, type, type.Code + "-C", FirstDay, increase);
         Assert.Equal(net, Assert.Single(await ReadProgressAsync(db, target.Id)).Value);
         Assert.Equal((decimal)net, await ScoreActualAsync(db, rm, kpi, period));
         var entries = await db.WorkResultItems.AsNoTracking()
@@ -171,14 +151,14 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         await using var scope = fixture.Provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var (rm, kpi, _, target) = await SeedAsync(db, "RULE-" + Guid.NewGuid().ToString("N")[..8], aggregation, basis, "unit");
-        var (checker, type) = await AddMappingAsync(db, rm, kpi);
+        var (_, type) = await AddMappingAsync(db, rm, kpi);
         var sqlError = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO actual_progress (target_assignment_id, progress_date, value, denominator, status, updated_at)
             VALUES ({target.Id}, {FirstDay}, {value}, {denominator}, 'VALID', {Now})
             """));
         Assert.Contains(postgresMessage, sqlError.Message);
         await Assert.ThrowsAsync<ValidationException>(() =>
-            RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, type.Code, FirstDay, value, denominator));
+            RecordImportedAsync(db, rm.Id, type, type.Code, FirstDay, value, denominator));
         Assert.Empty(await ReadProgressAsync(db, target.Id));
     }
 
@@ -192,8 +172,8 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var (rm, kpi, _, target) = await SeedAsync(db, "OBS-" + Guid.NewGuid().ToString("N")[..8],
             aggregation, KpiValueSource.Amount, "unit");
-        var (checker, type) = await AddMappingAsync(db, rm, kpi);
-        await RecordRatingAsync(db, rm.Id, checker.Id, type, kpi.Id, type.Code, FirstDay, 4m, denominator);
+        var (_, type) = await AddMappingAsync(db, rm, kpi);
+        await RecordImportedAsync(db, rm.Id, type, type.Code, FirstDay, 4m, denominator);
         Assert.Equal((decimal)expected, Assert.Single(await ReadProgressAsync(db, target.Id)).Denominator);
     }
 
@@ -415,7 +395,7 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
             AggregationType = aggregation,
             ConversionBasis = conversion,
             Direction = KpiDirection.HigherBetter,
-            DataSource = aggregation == KpiAggregationType.Avg ? KpiDataSource.ServiceRating : KpiDataSource.Transaction,
+            DataSource = KpiDataSource.Transaction,
             Status = KpiStatus.Active,
             AllowsNegativeActual = code == "KPI_CASA",
         };
@@ -450,8 +430,9 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         return (rm, kpi, period, target);
     }
 
-    private static async Task<Guid> RecordRatingAsync(
-        AppDbContext db, Guid rm, Guid checker, WorkType type, Guid kpi, string code, DateOnly date, decimal stars, decimal? denominator = null)
+    // Work Phase 2: only a Core row credits the ledger, so the entries go through the import recorder.
+    private static async Task<Guid> RecordImportedAsync(
+        AppDbContext db, Guid rm, WorkType type, string code, DateOnly date, decimal value, decimal? denominator = null)
     {
         var now = At(date);
         var work = new Work
@@ -467,32 +448,31 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
             AssignedAt = now,
             UpdatedAt = now,
         };
-        var submission = new ResultSubmission
+        var imported = new ImportedTransaction
         {
             Id = Guid.NewGuid(),
-            WorkId = work.Id,
-            SubmitterEmployeeId = rm,
-            SubmissionNo = 1,
-            Status = SubmissionStatus.Submitted,
-            SubmittedAt = now,
-            UpdatedAt = now,
-            EvidenceDate = DateOnly.FromDateTime(now.UtcDateTime),
+            ImportBatch = new ImportBatch { Id = Guid.NewGuid(), FileName = "core.xlsx", ImportedBy = rm, ImportedAt = now },
+            TransactionCode = code.ToUpperInvariant(),
+            EmployeeId = rm,
+            ProductCode = "PRODUCT",
+            TransactionDate = date,
+            Amount = value,
+            Denominator = denominator,
         };
-        var verification = new Verification
+        var transaction = new WorkTransaction
         {
             Id = Guid.NewGuid(),
-            ResultSubmissionId = submission.Id,
-            VerifierEmployeeId = checker,
-            RoundNo = 1,
-            Decision = VerificationDecision.Approved,
-            VerifiedAt = now,
+            Work = work,
+            TransactionCode = imported.TransactionCode,
+            CreatedAt = now,
             UpdatedAt = now,
         };
-        db.AddRange(work, submission, verification);
-        await VerifiedResultRecorder.RecordAsync(db, new FixedClock(now), verification, work, rm,
-            [new SubmissionMetricInputDto(kpi, stars, denominator)], submission, now, CancellationToken.None);
+        db.AddRange(work, imported, transaction);
         await db.SaveChangesAsync();
-        return await db.VerifiedWorkResults.Where(r => r.VerificationId == verification.Id).Select(r => r.Id).SingleAsync();
+        await VerifiedResultRecorder.RecordImportedAsync(
+            db, transaction, work, imported, null, now, new FixedClock(now), CancellationToken.None);
+        await db.SaveChangesAsync();
+        return await db.VerifiedWorkResults.Where(r => r.WorkTransactionId == transaction.Id).Select(r => r.Id).SingleAsync();
     }
 
     private static async Task<decimal?> ScoreActualAsync(

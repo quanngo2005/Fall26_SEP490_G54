@@ -7,6 +7,7 @@ using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetAssignment;
 using G54.BLL.Dtos.Verification;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -126,7 +127,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             Status = KpiStatus.Active,
             UpdatedAt = now,
         };
-        var workType = new WorkType { Id = Guid.NewGuid(), Code = "LK-WT", Name = "WT", Status = RecordStatus.Active, UpdatedAt = now };
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = "LK-WT", Name = "WT", ProductCode = "TX", Status = RecordStatus.Active, UpdatedAt = now };
         db.KpiDefinitions.Add(kpi);
         db.WorkTypes.Add(workType);
         await db.SaveChangesAsync();
@@ -221,7 +222,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
 
     // ----- verification: approved result into a locked period ----------------------------------------------
 
-    private async Task<Guid> SeedSubmittedWorkAsync(PeriodStatus periodStatus, decimal value = 10m)
+    private async Task<Guid> SeedSubmittedWorkAsync(PeriodStatus periodStatus)
     {
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -275,10 +276,8 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             WorkId = work.Id,
             SubmitterEmployeeId = _makerId,
             SubmissionNo = 1,
-            Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(_kpiId, value, null)]),
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
-            EvidenceDate = TimeProvider.System.GetBusinessToday(), // KPI-CALC F2 (P3R-01)
             UpdatedAt = now,
         };
         db.ResultSubmissions.Add(submission);
@@ -286,44 +285,45 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         return submission.Id;
     }
 
-    private Task<VerificationDecisionResultDto> ApproveAsync(Guid submissionId, decimal _) =>
+    private Task<VerificationDecisionResultDto> ApproveAsync(Guid submissionId) =>
         RunAsync(sp => sp.GetRequiredService<VerificationService>().SubmitDecisionAsync(
             submissionId,
             _checkerAccount,
             new SubmitVerificationDecisionDto { Decision = "APPROVED" }));
 
-    [PostgresFact]
-    public async Task Approve_IntoALockedPeriod_Throws409_RollsBackTheSerializableTransaction_AndStaysApprovableAfterReopening()
+    /// <summary>Sends a code of the submission's work whose Core Banking row (dated today, COUNT KPI) is already imported.</summary>
+    private Task<WorkTransactionDto> ImportAsync(Guid submissionId) => RunAsync(async sp =>
     {
-        var submissionId = await SeedSubmittedWorkAsync(PeriodStatus.Locked, 25m);
+        var db = sp.GetRequiredService<AppDbContext>();
+        var workId = await db.ResultSubmissions.Where(s => s.Id == submissionId).Select(s => s.WorkId).SingleAsync();
+        var code = $"LK-{Guid.NewGuid():N}".ToUpperInvariant();
+        db.ImportedTransactions.Add(new ImportedTransaction
+        {
+            Id = Guid.NewGuid(),
+            ImportBatch = new ImportBatch { Id = Guid.NewGuid(), FileName = "tx.xlsx", ImportedBy = _makerId, ImportedAt = DateTimeOffset.UtcNow, TotalRows = 1, ImportedRows = 1 },
+            TransactionCode = code,
+            EmployeeId = _makerId,
+            ProductCode = "TX",
+            TransactionDate = Today,
+            Amount = 10m,
+        });
+        await db.SaveChangesAsync();
+        var result = await new WorkTransactionService(db, TimeProvider.System).AddAsync(workId, _makerId, new AddWorkTransactionsRequestDto([code]));
+        return result.Items.Single(i => i.TransactionCode == code);
+    });
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => ApproveAsync(submissionId, 25m));
+    // W01: approval confirms the dossier, so a locked period neither blocks it nor receives anything.
+    [PostgresFact]
+    public async Task Approve_InALockedPeriod_ConfirmsTheDossierAndWritesNoProgress()
+    {
+        var submissionId = await SeedSubmittedWorkAsync(PeriodStatus.Locked);
 
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(0, await CountAsync(db => db.Verifications));
-        Assert.Equal(0, await CountAsync(db => db.VerifiedWorkResults));
+        var approved = await ApproveAsync(submissionId);
+
+        Assert.Equal("APPROVED", approved.SubmissionStatus);
+        Assert.Equal(1, await CountAsync(db => db.VerifiedWorkResults));
         Assert.Equal(0, await CountAsync(db => db.WorkResultItems));
         Assert.Equal(0, await CountAsync(db => db.ActualProgresses));
-        await using (var scope = _provider.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            Assert.Equal(SubmissionStatus.Submitted, (await db.ResultSubmissions.SingleAsync()).Status);
-            Assert.Equal(WorkStatus.Submitted, (await db.Works.SingleAsync()).Status);
-        }
-
-        // The rejection left no half-committed state behind: after the period reopens, the same submission is approvable.
-        await using (var scope = _provider.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            (await db.EvaluationPeriods.SingleAsync(p => p.Status == PeriodStatus.Locked)).Status = PeriodStatus.Open;
-            await db.SaveChangesAsync();
-        }
-
-        var approved = await ApproveAsync(submissionId, 25m);
-        Assert.NotEqual(Guid.Empty, approved.VerificationId);
-        Assert.Equal(1, await CountAsync(db => db.WorkResultItems));
-        await using var verify = _provider.CreateAsyncScope();
-        Assert.Equal(25m, (await verify.ServiceProvider.GetRequiredService<AppDbContext>().ActualProgresses.SingleAsync()).Value);
     }
 
     // Refactor 1.4: a write refused because the period is overdue gives its row lock back at once, not when the context goes.
@@ -356,14 +356,12 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task Approve_IntoAnOpenOrInReviewPeriod_StillWritesProgress()
+    public async Task Import_IntoAnOpenOrInReviewPeriod_WritesProgress()
     {
-        var open = await SeedSubmittedWorkAsync(PeriodStatus.Open);
-        await ApproveAsync(open, 10m);
-        var inReview = await SeedSubmittedWorkAsync(PeriodStatus.InReview);
-        await ApproveAsync(inReview, 5m);
+        Assert.Equal(WorkTransactionStatus.Matched, (await ImportAsync(await SeedSubmittedWorkAsync(PeriodStatus.Open))).Status);
+        Assert.Equal(WorkTransactionStatus.Matched, (await ImportAsync(await SeedSubmittedWorkAsync(PeriodStatus.InReview))).Status);
 
-        // Two different periods cover today; the one ending first wins, so both approvals land on the same open target row set.
+        // Two different periods cover today; the one ending first wins, so both credits land on the same open target row set.
         Assert.Equal(2, await CountAsync(db => db.WorkResultItems));
     }
 
@@ -372,7 +370,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
     [InlineData(PeriodType.Month, PeriodStatus.Closed, false)]
     [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false)]
     [InlineData(PeriodType.Year, PeriodStatus.Open, true)]
-    public async Task Approve_BlockedByBusinessMonthOrParent_WritesNothing(
+    public async Task Import_BlockedByBusinessMonthOrParent_WritesNothing(
         PeriodType type, PeriodStatus status, bool hardLocked)
     {
         var submissionId = await SeedSubmittedWorkAsync(PeriodStatus.Open);
@@ -383,10 +381,10 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         period.HardLockedThrough = hardLocked ? new DateOnly(Today.Year, Today.Month, 1) : null;
         await db.SaveChangesAsync();
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() => ApproveAsync(submissionId, 10m));
+        var code = await ImportAsync(submissionId);
 
-        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, error.ErrorCode);
-        Assert.Equal(0, await CountAsync(x => x.Verifications));
+        Assert.Equal(WorkTransactionStatus.InReview, code.Status);
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, code.Reason);
         Assert.Equal(0, await CountAsync(x => x.VerifiedWorkResults));
         Assert.Equal(0, await CountAsync(x => x.WorkResultItems));
         Assert.Equal(0, await CountAsync(x => x.ActualProgresses));

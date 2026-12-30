@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.WorkTransaction;
+
 namespace G54.BLL.Dtos.Work;
 
 public sealed class WorkFilterDto
@@ -56,4 +58,5 @@ public sealed record WorkListItemDto(
     string Status,
     DateOnly? PlannedStartDate,
     DateOnly? PlannedEndDate,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    WorkKpiStatusDto Kpi);

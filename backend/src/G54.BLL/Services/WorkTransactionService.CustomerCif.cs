@@ -96,11 +96,9 @@ public sealed partial class WorkTransactionService
             .Where(t => t.Status == WorkTransactionStatus.InReview || t.Reason == ReasonCustomerMismatch)
             .ToList();
         var importedByCode = await LoadImportedByCodeAsync(retried.Select(t => t.TransactionCode), ct);
-        var carriedOver = await VerifiedResultRecorder.CarriedOverPeriodsAsync(db, [workId], ct);
         foreach (var item in retried)
         {
-            await ReconcileAndSaveAsync(
-                item, work, importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)), carriedOver.GetValueOrDefault(workId), ct);
+            await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)), ct);
         }
 
         await CompleteIfAllMatchedAsync(work, ct);

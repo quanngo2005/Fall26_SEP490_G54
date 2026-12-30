@@ -51,8 +51,7 @@ public sealed class LedgerAdjustmentService(AppDbContext db, TimeProvider time, 
         if (matches.Count != 1 || !(transfer || cancel || correction)
             || transfer != request.ToEmployeeId.HasValue || correction != request.NewValue.HasValue
             || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500
-            || request.ConfirmedByEmployeeId == actor.Id || request.ConfirmedByEmployeeId == Guid.Empty
-            || !await db.Employees.AsNoTracking().AnyAsync(e => e.Id == request.ConfirmedByEmployeeId, ct))
+            || request.ConfirmedByEmployeeId == actor.Id)
         {
             throw new BusinessRuleException(ErrorCodes.LedgerAdjustmentInvalid);
         }
@@ -82,15 +81,13 @@ public sealed class LedgerAdjustmentService(AppDbContext db, TimeProvider time, 
             }
             affected.Add(recipient);
         }
-        if (level < AccessScope.AllLevel)
+        if (!await CoversAsync(level, actor.DepartmentId, affected, ct))
         {
-            var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), ct);
-            var covered = AccessScope.DepartmentsInScope(level, actor.DepartmentId, hierarchy);
-            if (covered is null || await db.Employees.AsNoTracking()
-                .AnyAsync(e => affected.Contains(e.Id) && !covered.Contains(e.DepartmentId), ct))
-            {
-                throw new ForbiddenException("Nhân sự nằm ngoài phạm vi điều chỉnh của bạn.");
-            }
+            throw new ForbiddenException("Nhân sự nằm ngoài phạm vi điều chỉnh của bạn.");
+        }
+        if (!await CanConfirmAsync(request.ConfirmedByEmployeeId, affected, ct))
+        {
+            throw new BusinessRuleException(ErrorCodes.LedgerAdjustmentInvalid, "Người xác nhận không có quyền duyệt với các nhân sự liên quan.");
         }
         foreach (var item in items)
         {
@@ -162,5 +159,33 @@ public sealed class LedgerAdjustmentService(AppDbContext db, TimeProvider time, 
         return new LedgerAdjustmentDto(audit.Id, audit.Kind, audit.OriginalResultId, audit.ReplacementResultId,
             audit.KpiDefinitionId, audit.FromEmployeeId, audit.ToEmployeeId, audit.ValueBefore, audit.ValueAfter,
             audit.Reason, audit.RequestedBy, audit.ConfirmedBy, audit.BusinessDate, audit.CreatedAt);
+    }
+
+    private async Task<bool> CoversAsync(int level, Guid departmentId, HashSet<Guid> employeeIds, CancellationToken ct)
+    {
+        if (level >= AccessScope.AllLevel)
+        {
+            return true;
+        }
+
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), ct);
+        return AccessScope.DepartmentsInScope(level, departmentId, hierarchy) is { } covered
+            && !await db.Employees.AsNoTracking().AnyAsync(e => employeeIds.Contains(e.Id) && !covered.Contains(e.DepartmentId), ct);
+    }
+
+    // The confirmer could have made the same adjustment: an active account whose verification:decide covers everyone affected.
+    private async Task<bool> CanConfirmAsync(Guid employeeId, HashSet<Guid> affected, CancellationToken ct)
+    {
+        var confirmer = await db.Accounts.AsNoTracking()
+            .Where(a => a.EmployeeId == employeeId && !a.IsLocked && a.Employee.Status == EmployeeStatus.Active)
+            .Select(a => new { a.Id, a.Employee.DepartmentId })
+            .SingleOrDefaultAsync(ct);
+        if (confirmer is null)
+        {
+            return false;
+        }
+
+        var level = AccessScope.LevelFor(await permissions.GetEffectivePermissionsAsync(confirmer.Id, ct), "verification", "decide");
+        return level >= AccessScope.DeptLevel && await CoversAsync(level, confirmer.DepartmentId, affected, ct);
     }
 }

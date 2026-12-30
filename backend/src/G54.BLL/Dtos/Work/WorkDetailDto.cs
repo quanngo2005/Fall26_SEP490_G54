@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.WorkTransaction;
+
 namespace G54.BLL.Dtos.Work;
 
 public sealed record WorkDetailDto(
@@ -28,4 +30,5 @@ public sealed record WorkDetailDto(
     int? ProgressPercent = null,
     IReadOnlyList<WorkKpiDto>? RelatedKpis = null,
     bool CanEditPlan = false,
-    bool CanUpdateChecklist = false);
+    bool CanUpdateChecklist = false,
+    WorkKpiStatusDto? Kpi = null);

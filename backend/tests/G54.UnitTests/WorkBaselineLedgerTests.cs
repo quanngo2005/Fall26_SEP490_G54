@@ -4,6 +4,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Appeal;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.Verification;
 using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
@@ -20,31 +21,45 @@ namespace G54.UnitTests;
 /// <summary>Work Phase 1: how one result reaches the KPI ledger through approval, Core import and appeal.</summary>
 public sealed class WorkBaselineLedgerTests
 {
-    private static readonly TimeProvider Clock = new BusinessClockTimeProvider(new(2027, 1, 5));
+    internal static readonly TimeProvider Clock = new BusinessClockTimeProvider(new(2027, 1, 5));
 
-    private static AppDbContext CreateDb() => new(new DbContextOptionsBuilder<AppDbContext>()
+    internal static AppDbContext CreateDb() => new(new DbContextOptionsBuilder<AppDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
-    private static async Task<decimal> ActualAsync(AppDbContext db, Guid employeeId) =>
+    internal static async Task<decimal> ActualAsync(AppDbContext db, Guid employeeId) =>
         await db.ActualProgresses.Where(p => p.TargetAssignment.EmployeeId == employeeId).SumAsync(p => p.Value) / Million;
 
-    private static async Task ReconcileFileAsync(AppDbContext db)
+    internal static async Task ReconcileFileAsync(AppDbContext db)
     {
         db.ChangeTracker.Clear();
         await new WorkTransactionService(db, Clock).ReconcileBatchAsync(Guid.NewGuid());
         db.ChangeTracker.Clear();
     }
 
-    private static Task<WorkTransactionsDto> AddCodesAsync(AppDbContext db, Work work, params string[] codes)
+    internal static Task<WorkTransactionsDto> AddCodesAsync(AppDbContext db, Work work, params string[] codes)
     {
         db.ChangeTracker.Clear();
         return new WorkTransactionService(db, Clock)
             .AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto([.. codes]));
     }
 
+    private static async Task DecideAsync(AppDbContext db, Guid submissionId, string decision)
+    {
+        var permissions = new FakePermissionService(null, new UserPermissionDto("verification", "decide", "All"));
+        await new VerificationService(db, NullLogger<VerificationService>.Instance, Clock, permissions).SubmitDecisionAsync(
+            submissionId,
+            await db.Accounts.Select(a => a.Id).SingleAsync(),
+            new SubmitVerificationDecisionDto
+            {
+                Decision = decision,
+                Feedback = "Bổ sung chứng từ gốc.",
+                ResubmitDeadline = DateTimeOffset.UtcNow.AddDays(2),
+            });
+    }
+
     // A second Sales with the same monthly target and one open Work of the same type.
-    private static async Task<Work> AddSecondSalesAsync(AppDbContext db, Work like)
+    internal static async Task<Work> AddSecondSalesAsync(AppDbContext db, Work like)
     {
         var first = await db.Employees.AsNoTracking().SingleAsync(e => e.Id == like.AssigneeEmployeeId);
         first.Id = Guid.NewGuid();
@@ -70,7 +85,7 @@ public sealed class WorkBaselineLedgerTests
 
     // W01, W03 · Actual 33; the form sends the result and then the code, the manager approves 50, the file brings the same 50.
     [Fact]
-    public async Task T01_ResultWithoutCode_ApprovedThenImported_CountsTwice()
+    public async Task T01_ResultWithoutCode_ApprovedThenImported_CountsOnce()
     {
         await using var db = CreateDb();
         var (work, other) = await SeedAsync(db);
@@ -81,16 +96,16 @@ public sealed class WorkBaselineLedgerTests
         var submission = await SubmitAsync(db, work, Day, amount: 50 * Million);
         await AddCodesAsync(db, work, "GN001");
         await ApproveAsync(db, submission);
-        WorkBaseline.Gap("T01 after approval", 83m, 33m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Equal(33m, await ActualAsync(db, work.AssigneeEmployeeId));
 
         await ImportAsync(db, work, "GN001", 50 * Million, Day);
         await ReconcileFileAsync(db);
-        WorkBaseline.Gap("T01 after import", 133m, 83m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Equal(83m, await ActualAsync(db, work.AssigneeEmployeeId));
     }
 
     // W01, W05 · three codes of 50 and a result of 150; two codes match before the manager approves.
     [Fact]
-    public async Task T02_TwoOfThreeCodesMatched_ThenApproved_AddsTheWholeResult()
+    public async Task T02_TwoOfThreeCodesMatched_ThenApproved_AddsOnlyCoreAmounts()
     {
         await using var db = CreateDb();
         var (work, _) = await SeedAsync(db);
@@ -102,16 +117,16 @@ public sealed class WorkBaselineLedgerTests
         Assert.Equal(100m, await ActualAsync(db, work.AssigneeEmployeeId));
 
         await ApproveAsync(db, submission);
-        WorkBaseline.Gap("T02 after approval", 250m, 100m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Equal(100m, await ActualAsync(db, work.AssigneeEmployeeId));
 
         await ImportAsync(db, work, "GN003", 50 * Million, Day);
         await ReconcileFileAsync(db);
-        WorkBaseline.Gap("T02 after the third code", 300m, 150m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Equal(150m, await ActualAsync(db, work.AssigneeEmployeeId));
     }
 
-    // W03 · the code is refused on the second Work, but the result submitted before it still earns the KPI.
+    // W03 · the code is refused on the second Work, and the result submitted before it earns no KPI.
     [Fact]
-    public async Task T04_CodeHeldByAnotherWork_TheResultIsStillCredited()
+    public async Task T04_CodeHeldByAnotherWork_TheResultIsNotCredited()
     {
         await using var db = CreateDb();
         var (second, first) = await SeedAsync(db);
@@ -125,12 +140,12 @@ public sealed class WorkBaselineLedgerTests
         await ApproveAsync(db, submission);
 
         Assert.Equal(SubmissionStatus.Approved, (await db.ResultSubmissions.AsNoTracking().SingleAsync()).Status);
-        WorkBaseline.Gap("T04", 100m, 50m, await ActualAsync(db, second.AssigneeEmployeeId));
+        Assert.Equal(50m, await ActualAsync(db, second.AssigneeEmployeeId));
     }
 
     // W03, W17 · two Sales claim one transaction; Core names the first one.
     [Fact]
-    public async Task T05_TwoSalesClaimOneTransaction_BothAreCredited()
+    public async Task T05_TwoSalesClaimOneTransaction_OnlyTheOneCoreNamesIsCredited()
     {
         await using var db = CreateDb();
         var (_, workA) = await SeedAsync(db);
@@ -141,12 +156,12 @@ public sealed class WorkBaselineLedgerTests
         await ApproveAsync(db, await SubmitAsync(db, workB, Day, amount: 50 * Million));
 
         Assert.Equal(50m, await ActualAsync(db, workA.AssigneeEmployeeId));
-        WorkBaseline.Gap("T05 second Sales", 50m, 0m, await ActualAsync(db, workB.AssigneeEmployeeId));
+        Assert.Equal(0m, await ActualAsync(db, workB.AssigneeEmployeeId));
     }
 
-    // W05 · every code matches and the Work closes, but its submission stays open and nobody can decide it any more.
+    // W05 · every code matches, so the Work and its submission close without a manager decision.
     [Fact]
-    public async Task T07_AllCodesMatched_TheSubmissionStaysOpen()
+    public async Task T07_AllCodesMatched_CoreApprovesTheSubmission()
     {
         await using var db = CreateDb();
         var (work, _) = await SeedAsync(db);
@@ -162,18 +177,197 @@ public sealed class WorkBaselineLedgerTests
 
         Assert.Equal(150m, await ActualAsync(db, work.AssigneeEmployeeId));
         Assert.Equal(WorkStatus.Done, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
-        WorkBaseline.Gap("T07", SubmissionStatus.Submitted, SubmissionStatus.Approved,
-            (await db.ResultSubmissions.AsNoTracking().SingleAsync(s => s.Id == submission)).Status);
-        var stuck = await Assert.ThrowsAsync<ConflictException>(() => ApproveAsync(db, submission));
-        Assert.Equal(ErrorCodes.VerificationInvalidState, stuck.ErrorCode);
+        Assert.Equal(SubmissionStatus.Approved, (await db.ResultSubmissions.AsNoTracking().SingleAsync(s => s.Id == submission)).Status);
+        Assert.False(await db.Verifications.AnyAsync());
+        var closed = await Assert.ThrowsAsync<BusinessRuleException>(() => ApproveAsync(db, submission));
+        Assert.Equal(ErrorCodes.EvidenceLocked, closed.ErrorCode);
     }
 
-    // P0-2b, W16 · one Work of 200 appealed for December and for the fourth quarter, accepted in one call.
+    // Contract §3.7 · returned on the 10th, 20 million sent and matched on the 11th: KPI +20, the Work still waits for a new dossier.
     [Fact]
-    public async Task P0_2b_MonthAndQuarterAppealsAcceptedTogether_CountTwice()
+    public async Task RejectedWork_TakesACodeAndKpi_ButStaysRejected_UntilANewSubmissionIsApproved()
     {
         await using var db = CreateDb();
         var (work, _) = await SeedAsync(db);
+        var returned = await SubmitAsync(db, work, Day);
+        await DecideAsync(db, returned, "REJECTED");
+        await ImportAsync(db, work, "GN001", 20 * Million, Day);
+
+        var sent = await AddCodesAsync(db, work, "GN001");
+
+        Assert.Equal("REJECTED", sent.WorkStatus);
+        Assert.Equal(new WorkKpiStatusDto("CONFIRMED", 1, 1, null), sent.Kpi);
+        Assert.Equal(20m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Equal(SubmissionStatus.Rejected, (await db.ResultSubmissions.AsNoTracking().SingleAsync()).Status);
+
+        db.ChangeTracker.Clear();
+        var second = await SubmitAsync(db, work, Day);
+        await ReconcileFileAsync(db);
+        Assert.Equal(second, (await db.WorkTransactions.AsNoTracking().SingleAsync()).SubmissionId);
+        Assert.Equal(WorkStatus.Submitted, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+
+        await ApproveAsync(db, second);
+        Assert.Equal(WorkStatus.Done, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+        Assert.Equal(20m, await ActualAsync(db, work.AssigneeEmployeeId));
+    }
+
+    // W05, contract §3.5 · Core closes the Work, so no open submission is left waiting, also one no code points to.
+    [Fact]
+    public async Task AllCodesMatched_CoreApprovesEveryOpenSubmission()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        var first = await SubmitAsync(db, work, Day);
+        await AddCodesAsync(db, work, "GN001");
+        await DecideAsync(db, first, "REVISION_REQUIRED");
+        db.ChangeTracker.Clear();
+        var (withdrawn, rejected) = (Guid.NewGuid(), Guid.NewGuid());
+        foreach (var (id, no, status) in new[] { (withdrawn, 2, SubmissionStatus.Withdrawn), (rejected, 3, SubmissionStatus.Rejected) })
+        {
+            db.ResultSubmissions.Add(new ResultSubmission
+            {
+                Id = id,
+                WorkId = work.Id,
+                SubmitterEmployeeId = work.AssigneeEmployeeId,
+                SubmissionNo = no,
+                Status = status,
+                SubmittedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var newest = await SubmitAsync(db, work, Day);
+        Assert.Equal(first, (await db.WorkTransactions.AsNoTracking().SingleAsync()).SubmissionId);
+
+        await ImportAsync(db, work, "GN001", 50 * Million, Day);
+        await ReconcileFileAsync(db);
+
+        Assert.Equal(WorkStatus.Done, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+        var statuses = await db.ResultSubmissions.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Status);
+        Assert.Equal(
+            (SubmissionStatus.Approved, SubmissionStatus.Withdrawn, SubmissionStatus.Rejected, SubmissionStatus.Approved),
+            (statuses[first], statuses[withdrawn], statuses[rejected], statuses[newest]));
+        Assert.Equal(VerificationDecision.NeedMoreInfo, (await db.Verifications.AsNoTracking().SingleAsync()).Decision);
+    }
+
+    // W05, contract §3.6 · approved first, matched later.
+    [Fact]
+    public async Task ApprovedFirst_ThenEveryCodeMatches_TheWorkIsDone()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        var submission = await SubmitAsync(db, work, Day);
+        await AddCodesAsync(db, work, "GN001");
+        await ApproveAsync(db, submission);
+        Assert.Equal(WorkStatus.Verified, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+
+        await ImportAsync(db, work, "GN001", 50 * Million, Day);
+        await ReconcileFileAsync(db);
+
+        Assert.Equal(WorkStatus.Done, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
+        Assert.Equal(50m, await ActualAsync(db, work.AssigneeEmployeeId));
+    }
+
+    // Contract §2 · the first matching line decides kpi.status.
+    [Theory]
+    [InlineData("WAITING_CORE", null)]
+    [InlineData("WAITING_CORE", null, "IN_REVIEW")]
+    [InlineData("WAITING_CORE", "NO_IMPORT_TIMEOUT", "IN_REVIEW", "NOT_MATCHED:NO_IMPORT_TIMEOUT")]
+    [InlineData("PARTIAL", null, "MATCHED", "IN_REVIEW")]
+    [InlineData("CONFIRMED", null, "MATCHED", "MATCHED")]
+    [InlineData("NEEDS_REVIEW", "PRODUCT_MISMATCH", "MATCHED", "NOT_MATCHED:PRODUCT_MISMATCH")]
+    public async Task KpiStatus_IsDerivedFromTheCodes(string status, string? reason, params string[] codes)
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        foreach (var (code, index) in codes.Select((c, i) => (c.Split(':'), i)))
+        {
+            db.WorkTransactions.Add(new WorkTransaction
+            {
+                Id = Guid.NewGuid(),
+                WorkId = work.Id,
+                TransactionCode = $"GN{index}",
+                Status = code[0],
+                Reason = code.ElementAtOrDefault(1),
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        var kpi = (await new WorkTransactionService(db, Clock).ListAsync(work.Id, work.AssigneeEmployeeId)).Kpi;
+
+        Assert.Equal(new WorkKpiStatusDto(status, codes.Count(c => c == "MATCHED"), codes.Length, reason), kpi);
+    }
+
+    [Fact]
+    public async Task KpiStatus_IsNotApplicable_WhenCoreFeedsNoKpiOfTheWorkType()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        (await db.KpiDefinitions.SingleAsync()).DataSource = KpiDataSource.ServiceRating;
+        await db.SaveChangesAsync();
+
+        Assert.Equal("NOT_APPLICABLE", (await new WorkTransactionService(db, Clock).ListAsync(work.Id, work.AssigneeEmployeeId)).Kpi.Status);
+    }
+
+    // P0-2b, W16 · one Work of 200 appealed for December and for the fourth quarter, accepted in one call: nothing until
+    // Core sends the real row, then 200 once.
+    [Fact]
+    public async Task P0_2b_MonthAndQuarterAppealsAcceptedTogether_WaitForTheCoreRowAndCountOnce()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+
+        var result = await AcceptMonthAndQuarterAppealsAsync(db, work);
+
+        Assert.All(result.Appeals, a => Assert.Equal(("ACCEPTED", "WAITING_CORE", "IN_PROGRESS"), (a.Status, a.CoreStatus, a.WorkStatus)));
+        Assert.Empty(await db.ImportedTransactions.ToListAsync());
+        Assert.Empty(await db.WorkTransactions.ToListAsync());
+        Assert.Equal(0m, await ActualAsync(db, work.AssigneeEmployeeId));
+
+        await AddCodesAsync(db, work, "GN001");
+        await ImportAsync(db, work, "GN001", 200 * Million, Day);
+        await ReconcileFileAsync(db);
+        Assert.Equal(200m, await ActualAsync(db, work.AssigneeEmployeeId));
+    }
+
+    // W16 · the code was refused for a wrong CIF that has been corrected since: accepting two appeals credits it once and
+    // leaves the Core row as imported.
+    [Fact]
+    public async Task AcceptingAppeals_RetriesARefusedCodeOnce_AndNeverEditsTheCoreRow()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        await SetCifAsync("CIF-WRONG");
+        await AddCodesAsync(db, work, "GN001");
+        await ImportAsync(db, work, "GN001", 200 * Million, Day);
+        (await db.ImportedTransactions.SingleAsync()).CustomerCode = "CIF-CORE";
+        await db.SaveChangesAsync();
+        await ReconcileFileAsync(db);
+        Assert.Equal("CUSTOMER_MISMATCH", (await db.WorkTransactions.AsNoTracking().SingleAsync()).Reason);
+        await SetCifAsync("CIF-CORE");
+
+        var result = await AcceptMonthAndQuarterAppealsAsync(db, work);
+
+        Assert.All(result.Appeals, a => Assert.Equal("CONFIRMED", a.CoreStatus));
+        Assert.Equal(200m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Single(await db.TransactionEvents.ToListAsync());
+        var core = await db.ImportedTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal(("GN001", "CIF-CORE", 200 * Million, Day), (core.TransactionCode, core.CustomerCode, core.Amount, core.TransactionDate));
+
+        async Task SetCifAsync(string cif)
+        {
+            db.ChangeTracker.Clear();
+            (await db.Works.SingleAsync(w => w.Id == work.Id)).CustomerCif = cif;
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private static async Task<HeadOfficeSyncResultDto> AcceptMonthAndQuarterAppealsAsync(AppDbContext db, Work work)
+    {
         var maker = await db.Employees.AsNoTracking().SingleAsync(e => e.Id == work.AssigneeEmployeeId);
         var checkerAccount = await db.Accounts.Select(a => a.Id).SingleAsync();
         (await db.Works.SingleAsync(w => w.Id == work.Id)).TargetValue = 200 * Million;
@@ -212,7 +406,8 @@ public sealed class WorkBaselineLedgerTests
             new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
             NullLogger<AppealService>.Instance,
             Clock,
-            Options.Create(new SystemParametersOptions()));
+            Options.Create(new SystemParametersOptions()),
+            workTransactions: new WorkTransactionService(db, Clock));
         foreach (var evaluation in evaluations)
         {
             var appeal = await service.CreateEvaluationAppealAsync(evaluation.Id, makerAccount.Id,
@@ -224,13 +419,13 @@ public sealed class WorkBaselineLedgerTests
         var result = await service.SubmitWorkAppealsToHeadOfficeAsync(checkerAccount, new SubmitWorkAppealsToHeadOfficeRequestDto());
 
         Assert.Equal(2, result.ProcessedCount);
-        WorkBaseline.Gap("P0-2b invented Core rows", 2, 0, await db.ImportedTransactions.CountAsync(t => t.TransactionCode.StartsWith("HO-")));
-        WorkBaseline.Gap("P0-2b", 400m, 0m, await ActualAsync(db, maker.Id));
+        db.ChangeTracker.Clear();
+        return result;
     }
 
-    // P0-10c · a CASA decrease with a referrer throws outside AppException, so the valid code after it is never reconciled.
+    // P0-10c · a CASA decrease with a referrer is split like an increase and does not stop the codes after it.
     [Fact]
-    public async Task P0_10c_NegativeCasaWithReferrer_StopsTheWholeBatch()
+    public async Task P0_10c_NegativeCasaWithReferrer_IsSharedAndTheBatchGoesOn()
     {
         await using var db = CreateDb();
         var (casa, other) = await SeedAsync(db);
@@ -243,11 +438,10 @@ public sealed class WorkBaselineLedgerTests
         await db.SaveChangesAsync();
         await ImportAsync(db, other, "GN002", 50 * Million, Day);
 
-        var error = await Record.ExceptionAsync(() => ReconcileFileAsync(db));
+        await ReconcileFileAsync(db);
 
-        WorkBaseline.Gap("P0-10c exception", typeof(ArgumentOutOfRangeException), null, error?.GetType());
         db.ChangeTracker.Clear();
         // The processor keeps 70 % of -20; the referrer has no target, so the other 30 % is not credited: -14 + 50.
-        WorkBaseline.Gap("P0-10c", 0m, 36m, await ActualAsync(db, casa.AssigneeEmployeeId));
+        Assert.Equal(36m, await ActualAsync(db, casa.AssigneeEmployeeId));
     }
 }

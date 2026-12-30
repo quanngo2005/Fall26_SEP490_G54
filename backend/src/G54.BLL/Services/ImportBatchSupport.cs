@@ -110,7 +110,7 @@ internal static class ImportBatchSupport
         return periods.Select(p => (p.StartDate, p.EndDate)).ToList();
     }
 
-    public static bool IsLocked(List<(DateOnly Start, DateOnly End)> lockedPeriods, DateOnly date) =>
+    public static bool IsLocked(IEnumerable<(DateOnly Start, DateOnly End)> lockedPeriods, DateOnly date) =>
         lockedPeriods.Any(p => p.Start <= date && date <= p.End);
 
     public static ImportRowErrorDto RowError(int row, string field, string code, string message) =>
