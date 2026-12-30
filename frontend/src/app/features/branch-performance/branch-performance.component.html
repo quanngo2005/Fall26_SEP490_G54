@@ -1,101 +1,98 @@
 @let shared = localization.departmentPerformance;
 @let text = localization.branchPerformance;
-<div class="workspace-layout">
+<div class="workspace-layout bp-workspace">
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
+    <main class="workspace-content bp-content" [attr.aria-busy]="loading()">
       @if (loading() && overview()) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
+
       <nav class="breadcrumb-trail" aria-label="Breadcrumb">
-        <span class="breadcrumb-item">{{text.breadcrumb}}</span>
+        <span class="crumb-muted">{{text.breadcrumb}}</span>
         @if (overview(); as data) {
-          <span class="breadcrumb-separator">/</span>
-          <span class="breadcrumb-current">{{data.department.name}}</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current">{{data.department.name}}</span>
         }
       </nav>
 
-      <header class="ui-page-header">
-        <div class="ui-page-heading">
+      <header class="bp-header">
+        <div class="bp-heading">
           @if (overview(); as data) {
-            <h1 class="ui-page-title">{{data.department.name}}</h1>
-            <p class="ui-page-subtitle">
+            <h1 class="bp-title">{{data.department.name}}</h1>
+            <p class="bp-sub num">
               {{data.childUnits.length}} {{text.departmentsUnit}} ·
               {{data.metrics.employeeCount}} {{shared.employeesUnit}} · {{text.director}}
               {{data.department.manager?.fullName ?? '—'}}
             </p>
           } @else {
-            <h1 class="ui-page-title">{{text.title}}</h1>
+            <h1 class="bp-title">{{text.title}}</h1>
           }
         </div>
-        <div class="ui-page-actions filters">
-          @if (branches().length > 1) {
-            <app-ui-select
-              [options]="branchOptions()"
-              [value]="branchId"
-              [ariaLabel]="text.selectBranch"
-              (valueChange)="onBranchChange($event)"
-            />
-          }
-          @if (overview(); as data) {
-            <app-ui-select
-              [options]="periodOptions()"
-              [value]="periodId"
-              [ariaLabel]="shared.period"
-              (valueChange)="onPeriodChange($event)"
-            />
-            <app-compare-slider [mode]="compare" (modeChange)="onCompareChange($event)" />
+
+        @if (overview(); as data) {
+          <div class="bp-actions">
             <button
               type="button"
-              class="button button-secondary"
+              class="btn-outline"
               [disabled]="exporting()"
               (click)="exportExcel(data)"
             >
-              {{exporting() ? shared.exporting : shared.exportExcel}}
+              <app-action-icon name="excel" />
+              <span>{{exporting() ? shared.exporting : shared.exportExcel}}</span>
             </button>
-            <button
-              type="button"
-              class="button button-primary"
-              (click)="openBranchRankingApproval()"
-            >
-              Xếp hạng chi nhánh
+            <button type="button" class="btn-navy" (click)="openBranchRankingApproval()">
+              {{text.branchRanking}}
             </button>
-          }
-        </div>
+          </div>
+        }
       </header>
+
+      @if (overview(); as data) {
+        <div class="bp-filter-row">
+          <app-perf-period-filter
+            [periods]="data.availablePeriods"
+            [selectedPeriodId]="periodId"
+            [showCompare]="true"
+            [compareMode]="compare"
+            (periodChange)="onPeriodChange($event)"
+            (compareChange)="onCompareChange($event)"
+          />
+        </div>
+      }
+
       @if (exportFailed()) {
         <div class="alert-banner" role="alert">
           <span>{{shared.exportError}}</span>
         </div>
       }
+
       @if (loading() && !overview()) {
-        <div class="state-card" role="status">
+        <div class="loading-banner" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{shared.loading}}</p>
+          <span>{{shared.loading}}</span>
         </div>
       } @else if (failed()) {
         <div class="alert-banner" role="alert">
           <span>{{shared.loadError}}</span>
-          <button type="button" class="button button-secondary" (click)="load()">
-            {{shared.retry}}
-          </button>
+          <button type="button" class="btn-outline" (click)="load()">{{shared.retry}}</button>
         </div>
       } @else if (overview(); as data) {
         @if (!data.comparePeriod) {
-          <p class="note">{{shared.noComparePeriod}}</p>
+          <div class="warn-banner" role="status">{{shared.noComparePeriod}}</div>
         }
-        <section class="metrics" [attr.aria-label]="shared.summary">
+
+        <section class="metric-cards-grid bp-metrics" [attr.aria-label]="shared.summary">
           <app-perf-metric-card
             [label]="shared.averagePerformance"
             [value]="score(data.performance.average)"
-            [delta]="delta(data.performance.changeFromPrevious)"
+            [delta]="deltaPill(data.performance.changeFromPrevious)"
             [deltaTone]="tone(data.performance.changeFromPrevious)"
           />
           <app-perf-metric-card
             [label]="shared.kpiOnPlan"
             [value]="ratio(kpiCount().onPlan, kpiCount().total)"
-            [valueTone]="kpiCount().onPlan < kpiCount().total ? 'down' : null"
             [clickable]="true"
             (activate)="scrollTo('kpi-groups')"
           />
@@ -108,15 +105,13 @@
           />
           <app-perf-metric-card
             [label]="text.slowCampaigns"
-            [value]="
-              ratio(campaigns()?.metrics?.slowCampaignCount, campaigns()?.campaigns?.totalCount)
-            "
-            [valueTone]="campaigns()?.metrics?.slowCampaignCount ? 'down' : null"
+            [value]="campaignCountDisplay()"
             [clickable]="true"
-            (activate)="open('/campaigns')"
+            (activate)="scrollTo('branch-campaigns')"
           />
         </section>
-        <div class="grid">
+
+        <section class="bp-charts-grid">
           <app-perf-child-units
             [units]="data.childUnits"
             [periodName]="data.period?.name ?? null"
@@ -127,21 +122,30 @@
           <app-perf-branch-line-chart
             [trend]="data.performance.yearlyTrend"
             [title]="text.trendTitle"
+            [periodType]="data.period?.periodType ?? 'MONTH'"
+            [activePeriodIndex]="activePeriodIndex()"
           />
+        </section>
+
+        <div class="bp-section-gap">
           <app-perf-campaign-pace
-            class="full-row"
             [campaigns]="campaigns()?.campaigns?.items ?? []"
+            [title]="text.campaignsTitle"
             [failed]="campaignsFailed()"
             (retry)="loadCampaigns()"
           />
         </div>
+
         <app-perf-kpi-group-table
-          [groups]="data.performance.kpiGroups"
+          [groups]="kpiGroups()"
+          [title]="text.kpiBranchTitle"
+          [focusKpiIds]="focusKpiIds()"
           [compareName]="compareName()"
           [showCampaign]="true"
+          [showScore]="false"
         />
       } @else {
-        <div class="state-card">
+        <div class="empty-card">
           <p>{{text.noBranch}}</p>
         </div>
       }

@@ -1,21 +1,22 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
+import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { canViewBranchEvaluations } from '../../core/branch-evaluation.guard';
-import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
-import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { LocalizedComponent } from '../../core/i18n/localized.component';
-import { CampaignService } from '../../core/campaign.service';
 import { CampaignListOverview } from '../../core/campaign.models';
-import { DepartmentService } from '../../core/department.service';
+import { CampaignService } from '../../core/campaign.service';
 import {
-  COMPARE_MODES,
   DepartmentOverview,
   DepartmentSummary,
   PerformanceCompareMode,
 } from '../../core/department.models';
-import { CompareSliderComponent, SelectOption, UiSelectComponent } from '../../shared/ui';
+import { DepartmentService } from '../../core/department.service';
+import { EvaluationService } from '../../core/evaluation.service';
+import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { ActionIconComponent } from '../../shared/ui';
+import { PerfBranchLineChartComponent } from '../performance-dashboard/performance-branch-line-chart.component';
 import { PerfCampaignPaceComponent } from '../performance-dashboard/performance-campaign-pace.component';
 import { PerfChildUnitsComponent } from '../performance-dashboard/performance-child-units.component';
 import {
@@ -24,58 +25,60 @@ import {
   NOT_AVAILABLE,
   toneOf,
 } from '../performance-dashboard/performance-display';
-import { PerfKpiGroupTableComponent } from '../performance-dashboard/performance-kpi-group-table.component';
+import {
+  PerfKpiGroup,
+  PerfKpiGroupTableComponent,
+} from '../performance-dashboard/performance-kpi-group-table.component';
 import { PerfMetricCardComponent } from '../performance-dashboard/performance-metric-card.component';
 import { kpiOnPlan, saveFile } from '../performance-dashboard/performance-page';
-import { PerfBranchLineChartComponent } from '../performance-dashboard/performance-branch-line-chart.component';
+import { PerfPeriodFilterComponent } from '../performance-dashboard/performance-period-filter.component';
 
-/** Display size of the running-campaign card; the full list is one click away at /campaigns. */
-const CAMPAIGN_CARD_SIZE = 5;
+const CAMPAIGN_LIST_PAGE_SIZE = 100;
 
 /**
- * SCR-PRF-03 Branch performance (branch manager): the branch overview (`GET /departments/{branchId}/overview`) and
- * running campaigns (`GET /campaigns`), see docs/api/BRANCH_DASHBOARD_CONTRACT.md. A failing side card shows its own
- * retry; nothing is ever filled with samples.
+ * Redesigned SCR-PRF-03 Branch Performance dashboard matching
+ * `Screen Design/Branch Performance Screen/branch-performance-{main,variation01..03,messages}.svg`.
+ * Every figure comes from live APIs (`GET /departments/{id}/overview`, `GET /campaigns`,
+ * `GET /evaluation-periods/{id}/focus-kpis`); never substitutes sample data on failure.
  */
 @Component({
   selector: 'app-branch-performance',
   imports: [
-    UiSelectComponent,
-    CompareSliderComponent,
     HeaderComponent,
     SidebarComponent,
+    ActionIconComponent,
+    PerfPeriodFilterComponent,
     PerfMetricCardComponent,
     PerfChildUnitsComponent,
+    PerfBranchLineChartComponent,
     PerfCampaignPaceComponent,
     PerfKpiGroupTableComponent,
-    PerfBranchLineChartComponent,
   ],
   templateUrl: './branch-performance.component.html',
-  styleUrls: [
-    '../../shared/ui/workspace-page.scss',
-    '../../shared/ui/ui-controls.scss',
-    './branch-performance.component.scss',
-  ],
+  styleUrls: ['./branch-performance.component.scss'],
 })
 export class BranchPerformanceComponent extends LocalizedComponent {
   private readonly departments = inject(DepartmentService);
   private readonly auth = inject(AuthService);
-  protected readonly canOpenBranchRanking = computed(() =>
-    canViewBranchEvaluations(this.auth.currentUser()?.permissions),
-  );
   private readonly campaignApi = inject(CampaignService);
+  private readonly evaluationApi = inject(EvaluationService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly reload = new Subject<void>();
+
+  protected readonly canOpenBranchRanking = computed(() =>
+    canViewBranchEvaluations(this.auth.currentUser()?.permissions),
+  );
   protected readonly branches = signal<DepartmentSummary[]>([]);
   protected readonly overview = signal<DepartmentOverview | null>(null);
+  protected readonly focusKpiIds = signal<ReadonlySet<string>>(new Set());
   protected readonly campaigns = signal<CampaignListOverview | null>(null);
   protected readonly campaignsFailed = signal(false);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly exporting = signal(false);
   protected readonly exportFailed = signal(false);
-  protected readonly compareModes = COMPARE_MODES;
+
   protected branchId = '';
   protected periodId = '';
   protected compare: PerformanceCompareMode = 'PREVIOUS';
@@ -83,26 +86,33 @@ export class BranchPerformanceComponent extends LocalizedComponent {
   protected readonly compareName = computed(() => this.overview()?.comparePeriod?.name ?? null);
   protected readonly kpiCount = computed(() => kpiOnPlan(this.overview()));
 
-  protected readonly branchOptions = computed<SelectOption[]>(() =>
-    this.branches().map((branch) => ({
-      value: branch.id,
-      label: `${branch.code} · ${branch.name}`,
+  protected readonly activePeriodIndex = computed<number | null>(() => {
+    const p = this.overview()?.period;
+    if (!p) return null;
+    if (p.periodType === 'QUARTER') {
+      const m = /-Q(\d)$/.exec(p.code);
+      return m ? Number(m[1]) : Math.floor((Number(p.startDate.slice(5, 7)) - 1) / 3) + 1;
+    }
+    if (p.periodType === 'MONTH') {
+      const m = /-M?0?(\d{1,2})$/.exec(p.code);
+      return m ? Number(m[1]) : Number(p.startDate.slice(5, 7));
+    }
+    return null;
+  });
+
+  protected readonly kpiGroups = computed<PerfKpiGroup[]>(() =>
+    (this.overview()?.performance.kpiGroups ?? []).map((g) => ({
+      name: g.name,
+      displayOrder: g.displayOrder,
+      weights: g.weights,
+      kpis: g.kpis,
     })),
   );
 
-  protected readonly periodOptions = computed<SelectOption[]>(() =>
-    (this.overview()?.availablePeriods ?? []).map((period) => ({
-      value: period.id,
-      label: period.name,
-    })),
-  );
-
-  protected readonly compareOptions = computed<SelectOption[]>(() => {
-    const shared = this.localization.departmentPerformance;
-    return this.compareModes.map((mode) => ({
-      value: mode,
-      label: `${shared.compare}: ${this.compareLabel(mode)}`,
-    }));
+  protected readonly campaignCountDisplay = computed(() => {
+    const list = this.campaigns();
+    if (!list || this.campaignsFailed()) return NOT_AVAILABLE;
+    return String(list.campaigns.totalCount);
   });
 
   constructor() {
@@ -115,6 +125,13 @@ export class BranchPerformanceComponent extends LocalizedComponent {
           return this.departments
             .overview(this.branchId, this.periodId || undefined, this.compare)
             .pipe(
+              switchMap((overview) => {
+                const pid = overview.period?.id;
+                const focus$ = pid
+                  ? this.evaluationApi.getPeriodFocusKpis(pid).pipe(catchError(() => of(null)))
+                  : of(null);
+                return forkJoin({ overview: of(overview), focus: focus$ });
+              }),
               catchError(() => {
                 this.failed.set(true);
                 return EMPTY;
@@ -124,9 +141,10 @@ export class BranchPerformanceComponent extends LocalizedComponent {
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((overview) => {
+      .subscribe(({ overview, focus }) => {
         this.overview.set(overview);
         this.periodId = overview.period?.id ?? '';
+        this.focusKpiIds.set(new Set((focus?.focusKpis ?? []).map((k) => k.id)));
       });
     this.load();
   }
@@ -159,34 +177,22 @@ export class BranchPerformanceComponent extends LocalizedComponent {
     this.reload.next();
   }
 
-  protected changeBranch(): void {
-    this.periodId = '';
-    this.refresh();
-  }
-
-  protected onBranchChange(id: string): void {
-    if (this.branchId === id) return;
-    this.branchId = id;
-    this.changeBranch();
-  }
-
   protected onPeriodChange(id: string): void {
     if (this.periodId === id) return;
     this.periodId = id;
     this.refresh();
   }
 
-  protected onCompareChange(mode: string): void {
-    const compareMode = mode as PerformanceCompareMode;
-    if (this.compare === compareMode) return;
-    this.compare = compareMode;
+  protected onCompareChange(mode: PerformanceCompareMode): void {
+    if (this.compare === mode) return;
+    this.compare = mode;
     this.refresh();
   }
 
   protected loadCampaigns(): void {
     this.campaignsFailed.set(false);
     this.campaignApi
-      .list({ status: 'RUNNING', page: 1, pageSize: CAMPAIGN_CARD_SIZE })
+      .list({ page: 1, pageSize: CAMPAIGN_LIST_PAGE_SIZE })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => this.campaigns.set(result),
@@ -196,10 +202,6 @@ export class BranchPerformanceComponent extends LocalizedComponent {
 
   protected scrollTo(id: string): void {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  protected open(route: string): void {
-    void this.router.navigateByUrl(route);
   }
 
   protected openBranchRankingApproval(): void {
@@ -228,14 +230,13 @@ export class BranchPerformanceComponent extends LocalizedComponent {
   }
 
   protected score(value: number | null | undefined): string {
-    return formatValue(this.i18n.currentLanguage(), value);
+    return formatValue(this.i18n.currentLanguage(), value, 2);
   }
 
-  protected delta(value: number | null): string | null {
-    const name = this.compareName();
-    return name == null || value == null
+  protected deltaPill(value: number | null): string | null {
+    return this.compareName() == null || value == null
       ? null
-      : `${formatSigned(this.i18n.currentLanguage(), value)} ${this.localization.departmentPerformance.vs} ${name}`;
+      : formatSigned(this.i18n.currentLanguage(), value, 2);
   }
 
   protected tone(value: number | null) {
@@ -243,11 +244,6 @@ export class BranchPerformanceComponent extends LocalizedComponent {
   }
 
   protected ratio(part: number | null | undefined, whole: number | null | undefined): string {
-    return part == null || whole == null || whole === 0 ? NOT_AVAILABLE : `${part}/${whole}`;
-  }
-
-  protected compareLabel(mode: PerformanceCompareMode): string {
-    const text = this.localization.departmentPerformance;
-    return mode === 'SAME_LAST_YEAR' ? text.compareSameLastYear : text.comparePrevious;
+    return part == null || whole == null || whole === 0 ? NOT_AVAILABLE : `${part} / ${whole}`;
   }
 }

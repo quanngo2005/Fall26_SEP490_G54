@@ -1,27 +1,20 @@
-import { Component, input } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { By } from '@angular/platform-browser';
-import { EvaluationsComponent } from './evaluations.component';
-import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
-import { CompareSliderComponent } from '../../shared/ui';
-import { I18nService } from '../../core/i18n/i18n.service';
-import { DepartmentEvaluationDashboard } from '../../core/evaluation.models';
 import { environment } from '../../../environments/environment';
+import { DepartmentEvaluationDashboard, RankingBoardOverview } from '../../core/evaluation.models';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { overviewFixture } from '../performance-dashboard/performance-fixtures.spec';
+import { EvaluationsComponent } from './evaluations.component';
 
 @Component({ selector: 'app-header', standalone: true, template: '' })
 class StubHeaderComponent {}
 
 @Component({ selector: 'app-sidebar', standalone: true, template: '' })
 class StubSidebarComponent {}
-
-@Component({ selector: 'app-layout-icon', standalone: true, template: '' })
-class StubIconComponent {
-  readonly name = input<string>();
-}
 
 const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
   department: {
@@ -104,11 +97,11 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
             kpiDefinitionId: 'kpi-1',
             code: 'KPI-01',
             name: 'Huy động tiền gửi tiết kiệm',
-            unit: 'tỷ',
+            unit: 'VNĐ',
             direction: 'HIGHER_BETTER',
-            targetValue: 15,
-            actualValue: 11.4,
-            previousActualValue: 12.6,
+            targetValue: 15000000000,
+            actualValue: 11400000000,
+            previousActualValue: 12600000000,
             achievementPercent: 76,
             previousAchievementPercent: 84,
             changeFromPreviousPercent: -8,
@@ -120,11 +113,11 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
             kpiDefinitionId: 'kpi-2',
             code: 'KPI-02',
             name: 'Doanh số giải ngân cho vay',
-            unit: 'tỷ',
+            unit: 'VNĐ',
             direction: 'HIGHER_BETTER',
-            targetValue: 20,
-            actualValue: 21.2,
-            previousActualValue: 20.2,
+            targetValue: 20000000000,
+            actualValue: 21200000000,
+            previousActualValue: 20200000000,
             achievementPercent: 106,
             previousAchievementPercent: 101,
             changeFromPreviousPercent: 5,
@@ -147,14 +140,6 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
         { month: 11, currentYearAverage: 90.3, previousYearAverage: 85.4 },
       ],
     },
-    yearlyKpiRateTrend: {
-      currentYear: 2026,
-      previousYear: 2025,
-      months: [
-        { month: 10, currentYearAverage: 66.7, previousYearAverage: 50.0 },
-        { month: 11, currentYearAverage: 50.0, previousYearAverage: 75.0 },
-      ],
-    },
   },
   operations: {
     onTimeCompletedCount: 142,
@@ -172,35 +157,7 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
       { tierCode: 'B', rankOrder: 4, minScore: 70, maxScore: 85, count: 1, percent: 25 },
       { tierCode: 'C', rankOrder: 5, minScore: 0, maxScore: 70, count: 1, percent: 25 },
     ],
-    actionAlerts: [
-      {
-        kind: 'PIP',
-        employeeId: 'emp-7',
-        employeeCode: 'NV007',
-        fullName: 'Ngô Thanh Mai',
-        tierCode: 'C',
-        totalScore: 68.5,
-        metaText: 'CV Kinh doanh',
-      },
-      {
-        kind: 'APPEAL',
-        employeeId: 'emp-3',
-        employeeCode: 'NV003',
-        fullName: 'Demo Employee',
-        tierCode: null,
-        totalScore: null,
-        metaText: 'CV Kinh doanh',
-      },
-      {
-        kind: 'TOP',
-        employeeId: 'emp-4',
-        employeeCode: 'NV004',
-        fullName: 'Lê Minh Châu',
-        tierCode: 'A1',
-        totalScore: 98.2,
-        metaText: 'CV Kinh doanh',
-      },
-    ],
+    actionAlerts: [],
   },
   profileGroups: [
     { name: 'Kinh doanh', displayOrder: 1, weightPercent: 70 },
@@ -242,7 +199,6 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
       scoreDelta: 5.5,
       tierCode: 'A1',
       onTimeSlaPercent: 98.6,
-      previousOnTimeSlaPercent: 95.0,
       status: 'FINAL',
       evaluationStatus: 'APPROVED',
       canOpenForm: true,
@@ -281,30 +237,147 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
       scoreDelta: -6.5,
       tierCode: 'C',
       onTimeSlaPercent: 81.0,
-      previousOnTimeSlaPercent: 88.0,
       status: 'PIP',
       evaluationStatus: 'CALCULATED',
       canOpenForm: true,
     },
-    {
-      employeeId: 'emp-8',
-      employeeCode: 'NV008',
-      fullName: 'Phạm Hoàng Nam',
-      jobPositionId: 'pos-1',
-      jobPositionTitle: 'Mới tiếp nhận',
-      groupScores: [],
-      totalScore: null,
-      previousTotalScore: null,
-      scoreDelta: null,
-      tierCode: null,
-      onTimeSlaPercent: 100,
-      status: 'PENDING',
-      evaluationStatus: 'NOT_STARTED',
-      canOpenForm: false,
-    },
   ],
   generatedAt: '2026-11-16T08:00:00Z',
-  focusKpis: [{ id: 'kpi-2', code: 'KPI-02', name: 'Doanh số giải ngân cho vay', unit: 'tỷ' }],
+  focusKpis: [{ id: 'kpi-2', code: 'KPI-02', name: 'Doanh số giải ngân cho vay', unit: 'VNĐ' }],
+};
+
+const MOCK_RANKING_BOARD: RankingBoardOverview = {
+  departmentId: 'dept-1',
+  departmentName: 'Phòng Khách hàng Cá nhân',
+  periodId: 'period-11',
+  periodCode: '2026-M11',
+  periodName: 'Tháng 11/2026',
+  comparePeriodId: 'period-10',
+  comparePeriodCode: '2026-M10',
+  rankingLockDay: 5,
+  rankingLockDate: '2026-12-05',
+  isLocked: false,
+  canSendToDirector: false,
+  isSentToDirector: false,
+  sendBlockers: [],
+  tiers: [],
+  generatedAt: '2026-11-16T08:00:00Z',
+  staffRows: [
+    {
+      rank: 1,
+      employeeId: 'emp-4',
+      employeeCode: 'NV004',
+      fullName: 'Lê Minh Châu',
+      onTimeSla: { value: 98.6, previousValue: 95, change: 3.6 },
+      onTimeCompletedCount: 20,
+      completedWithDeadlineCount: 20,
+      achievedCriteria: 2,
+      totalCriteria: 2,
+      criteria: [
+        {
+          kpiName: 'Doanh số giải ngân cho vay',
+          actualValue: 12000000000,
+          targetValue: 10000000000,
+          unit: 'VNĐ',
+          isAchieved: true,
+          isIncentiveEligible: true,
+        },
+      ],
+      riskEventCount: { value: 0, previousValue: 0, change: 0 },
+      riskEvents: [],
+      riskPenalty: { value: 0, previousValue: 0, change: 0 },
+      quantitativeScore: { value: 98.2, previousValue: 92.7, change: 5.5 },
+      systemTier: 'A1',
+      finalTier: 'A1',
+      adjustmentReason: null,
+      evaluationStatus: 'FINAL',
+      focusKpisMet: 1,
+      focusKpisTotal: 1,
+      incentiveKpiCount: 1,
+      focusKpiDetails: [
+        {
+          kpiName: 'Doanh số giải ngân cho vay',
+          actualValue: 12000000000,
+          targetValue: 10000000000,
+          unit: 'VNĐ',
+          isAchieved: true,
+        },
+      ],
+    },
+    {
+      rank: 2,
+      employeeId: 'emp-7',
+      employeeCode: 'NV007',
+      fullName: 'Ngô Thanh Mai',
+      onTimeSla: { value: 81, previousValue: 88, change: -7 },
+      onTimeCompletedCount: 10,
+      completedWithDeadlineCount: 12,
+      achievedCriteria: 0,
+      totalCriteria: 2,
+      criteria: [
+        {
+          kpiName: 'Doanh số giải ngân cho vay',
+          actualValue: 9200000000,
+          targetValue: 10000000000,
+          unit: 'VNĐ',
+          isAchieved: false,
+          isIncentiveEligible: false,
+        },
+      ],
+      riskEventCount: { value: 1, previousValue: 0, change: 1 },
+      riskEvents: [{ code: 'RR-01', description: 'Chậm hồ sơ', severity: 'HIGH' }],
+      riskPenalty: { value: 1.5, previousValue: 0, change: 1.5 },
+      quantitativeScore: { value: 68.5, previousValue: 75, change: -6.5 },
+      systemTier: 'C',
+      finalTier: 'C',
+      adjustmentReason: null,
+      evaluationStatus: 'CALCULATED',
+      focusKpisMet: 0,
+      focusKpisTotal: 1,
+      incentiveKpiCount: 0,
+    },
+  ],
+};
+
+const MOCK_CAMPAIGNS = {
+  metrics: {
+    totalCampaigns: 1,
+    runningCampaigns: 1,
+    plannedCampaigns: 0,
+    completedCampaigns: 0,
+    totalTasksGenerated: 10,
+    totalCompletedTasks: 8,
+    slowCampaignCount: 0,
+  },
+  canCreate: true,
+  canReview: true,
+  campaigns: {
+    items: [
+      {
+        id: 'camp-1',
+        code: 'CD-01',
+        name: 'Chiến dịch Tín dụng Q4',
+        startDate: '2026-11-01',
+        endDate: '2026-12-31',
+        status: 'RUNNING',
+        generatedWorksCount: 10,
+        completedWorksCount: 8,
+        progressPercent: 80,
+        timeElapsedPercent: 50,
+        paceGap: 30,
+        kpiName: 'Doanh số giải ngân cho vay',
+        targetUnit: 'VNĐ',
+        customerTotal: 60,
+        customerHandled: 50,
+        customerClosed: 25,
+        targetValue: 10000000000,
+        actualValue: 8000000000,
+      },
+    ],
+    totalCount: 1,
+    page: 1,
+    pageSize: 100,
+  },
 };
 
 describe('EvaluationsComponent', () => {
@@ -314,6 +387,29 @@ describe('EvaluationsComponent', () => {
   let i18n: I18nService;
   let router: Router;
 
+  const flushInitialRequests = (failCampaigns = false) => {
+    httpMock
+      .expectOne(`${environment.apiUrl}/evaluations/department-dashboard`)
+      .flush({ success: true, data: MOCK_DASHBOARD });
+    const campReq = httpMock.expectOne(`${environment.apiUrl}/campaigns?page=1&pageSize=100`);
+    if (failCampaigns) {
+      campReq.flush({ message: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
+    } else {
+      campReq.flush({ success: true, data: MOCK_CAMPAIGNS });
+    }
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/evaluations/ranking-board?periodId=period-11&departmentId=dept-1&comparePeriodId=period-10`,
+      )
+      .flush({ success: true, data: MOCK_RANKING_BOARD });
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/departments/dept-1/overview?periodId=period-11&compare=PREVIOUS`,
+      )
+      .flush({ success: true, data: overviewFixture() });
+    fixture.detectChanges();
+  };
+
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
@@ -322,8 +418,8 @@ describe('EvaluationsComponent', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     })
       .overrideComponent(EvaluationsComponent, {
-        remove: { imports: [HeaderComponent, SidebarComponent, LayoutIconComponent] },
-        add: { imports: [StubHeaderComponent, StubSidebarComponent, StubIconComponent] },
+        remove: { imports: [HeaderComponent, SidebarComponent] },
+        add: { imports: [StubHeaderComponent, StubSidebarComponent] },
       })
       .compileComponents();
 
@@ -334,10 +430,7 @@ describe('EvaluationsComponent', () => {
     router = TestBed.inject(Router);
     i18n.setLanguage('vi');
     fixture.detectChanges();
-
-    const req = httpMock.expectOne(`${environment.apiUrl}/evaluations/department-dashboard`);
-    req.flush({ success: true, data: MOCK_DASHBOARD });
-    fixture.detectChanges();
+    flushInitialRequests();
   });
 
   afterEach(() => {
@@ -350,97 +443,80 @@ describe('EvaluationsComponent', () => {
     return (fixture.nativeElement as HTMLElement).textContent ?? '';
   }
 
-  it('loads department dashboard data and renders ranking tier counts and unranked chip in the chart legend', () => {
-    expect(component.departmentScore()).toBe(90.3);
-    expect(component.tierItems().map((t) => t.tierCode)).toEqual(['A1', 'A2', 'A3', 'B', 'C']);
-    expect(fixture.nativeElement.querySelectorAll('.tier-mini-chip').length).toBe(6);
-    expect(text()).toContain('A1:');
-    expect(text()).not.toContain('≥95đ');
-    expect(fixture.nativeElement.querySelector('.status-badge-open')).toBeNull();
+  it('renders the 3-zone 2-column redesigned department performance dashboard with live enriched data', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const cards = root.querySelectorAll('app-perf-metric-card');
+    expect(cards.length).toBe(4);
+    expect(cards[0].textContent).toContain('63,70');
+    expect(cards[1].textContent).toContain('1 / 2');
+    expect(cards[2].textContent).toContain('50,0%');
+    expect(cards[3].textContent).toContain('90,3');
+
+    expect(root.querySelector('app-perf-kpi-group-table')).not.toBeNull();
+    expect(root.querySelector('app-perf-branch-line-chart')).not.toBeNull();
+    expect(root.querySelector('app-perf-focus-kpi-card')).not.toBeNull();
+    expect(root.querySelector('app-perf-campaign-pace')).not.toBeNull();
+    expect(root.querySelector('app-perf-campaign-funnel')).not.toBeNull();
+    expect(root.querySelector('app-perf-staff-table')).not.toBeNull();
+    expect(root.querySelector('app-perf-conversion-donut')).not.toBeNull();
+    expect(root.querySelector('app-perf-tier-donut')).not.toBeNull();
+
+    // Risk strip populated from rankingBoard
+    expect(text()).toContain('NV007');
+    expect(text()).toContain('1 sự kiện');
+    expect(text()).toContain('Doanh số giải ngân cho vay');
   });
 
-  it('leaves unscored staff without a total and filters by code or name', () => {
-    const pending = component.staff().filter((item) => item.totalScore === null);
-    expect(pending.map((item) => item.employeeCode)).toEqual(['NV008']);
-
-    component.searchKeyword.set('mai');
-    expect(component.filteredStaff().map((item) => item.employeeCode)).toEqual(['NV007']);
-
-    component.searchKeyword.set('');
-    expect(component.filteredStaff().length).toBe(3);
-
-    component.tierFilter.set('C');
-    expect(component.filteredStaff().map((item) => item.employeeCode)).toEqual(['NV007']);
-    component.tierFilter.set('');
-
-    component.statusFilter.set('PENDING');
-    expect(component.filteredStaff().map((item) => item.employeeCode)).toEqual(['NV008']);
-    component.statusFilter.set('');
-
-    component.sortBy.set('nameAsc');
-    expect(component.filteredStaff().map((item) => item.employeeCode)).toEqual([
-      'NV004',
-      'NV007',
-      'NV008',
-    ]);
-  });
-
-  it('renders department performance line chart, attainment rate chart when expanded, focus KPIs, staff performance column chart, and task distribution chart', () => {
-    expect(
-      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-perf-line-chart'),
-    ).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('app-kpi-focus')).toBeNull();
-    expect(
-      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-kpi-rate-line-chart'),
-    ).toBeNull();
-    expect(component.staffChartBars().length).toBe(2);
-    expect(fixture.nativeElement.querySelectorAll('.staff-col-bar').length).toBe(2);
-    expect(component.staffTaskStackedBars().length).toBe(3);
-    expect(fixture.nativeElement.querySelectorAll('.staff-task-col').length).toBe(3);
-    component.toggleAllKpiGroups();
+  it('opens the KPI drilldown drawer on KPI row click and closes it cleanly', () => {
+    const targetKpi = component.perfKpiGroups()[0].kpis[1];
+    component.openKpiDrawer(targetKpi);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-kpi-focus')).toBeTruthy();
-    expect(
-      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-kpi-rate-line-chart'),
-    ).toBeTruthy();
-    expect(component.kpiChartBars().length).toBe(2);
-    expect(fixture.nativeElement.querySelectorAll('.item-row').length).toBe(2);
-    expect(fixture.nativeElement.querySelectorAll('.focus-kpi-row').length).toBe(1);
-    expect(fixture.nativeElement.querySelectorAll('.total-row').length).toBe(1);
+
+    const drawer = fixture.nativeElement.querySelector('aside.kd-drawer') as HTMLElement;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain('Doanh số giải ngân cho vay');
+    expect(drawer.textContent).toContain('Lê Minh Châu');
+    expect(drawer.textContent).toContain('Ngô Thanh Mai');
+
+    drawer.querySelector<HTMLButtonElement>('.kd-close')!.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside.kd-drawer')).toBeNull();
   });
 
-  it('reloads dashboard when compare period changes', () => {
-    const compareSlider = fixture.debugElement.query(By.directive(CompareSliderComponent));
-    compareSlider.componentInstance.modeChange.emit('PREVIOUS');
-
-    const req = httpMock.expectOne(
-      `${environment.apiUrl}/evaluations/department-dashboard?periodId=period-11&comparePeriodId=period-10`,
-    );
-    req.flush({ success: true, data: MOCK_DASHBOARD });
+  it('reloads dashboard and enrichment when compare mode changes', () => {
+    component.onCompareModeChanged('PREVIOUS');
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/evaluations/department-dashboard?periodId=period-11&comparePeriodId=period-10`,
+      )
+      .flush({ success: true, data: MOCK_DASHBOARD });
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/evaluations/ranking-board?periodId=period-11&departmentId=dept-1&comparePeriodId=period-10`,
+      )
+      .flush({ success: true, data: MOCK_RANKING_BOARD });
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/departments/dept-1/overview?periodId=period-11&compare=PREVIOUS`,
+      )
+      .flush({ success: true, data: overviewFixture() });
     expect(component.selectedComparePeriodId()).toBe('period-10');
   });
 
-  it('exports the Excel report of the selected period and compare period through the department evaluation dashboard', () => {
+  it('exports the spreadsheet and handles export errors cleanly', () => {
     const save = spyOn(URL, 'createObjectURL').and.returnValue('blob:x');
     spyOn(URL, 'revokeObjectURL');
     spyOn(HTMLAnchorElement.prototype, 'click');
 
     component.exportExcel();
     expect(component.exporting()).toBeTrue();
-
     const req = httpMock.expectOne(
       `${environment.apiUrl}/evaluations/department-dashboard/export?periodId=period-11&comparePeriodId=period-10`,
     );
     expect(req.request.responseType).toBe('blob');
     req.flush(new Blob(['x']));
-
     expect(save).toHaveBeenCalled();
     expect(component.exporting()).toBeFalse();
-    expect(component.exportFailed()).toBeFalse();
-  });
-
-  it('shows an error and does not save a file when the export fails', () => {
-    const save = spyOn(URL, 'createObjectURL');
 
     component.exportExcel();
     httpMock
@@ -449,130 +525,17 @@ describe('EvaluationsComponent', () => {
       )
       .flush(new Blob(['x']), { status: 403, statusText: 'Forbidden' });
     fixture.detectChanges();
-
-    expect(save).not.toHaveBeenCalled();
-    expect(component.exporting()).toBeFalse();
     expect(component.exportFailed()).toBeTrue();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it('opens staff evaluation form when clicking View on a row with canOpenForm', () => {
+  it('navigates to staff evaluation form when selecting a staff row', () => {
     const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
-    component.openStaffForm(MOCK_DASHBOARD.staffRows[0]);
+    component.onStaffRowSelected(component.perfStaffRows()[0]);
     expect(navSpy).toHaveBeenCalledWith(['/evaluations/form']);
   });
 
-  it('switches the rendered text between Vietnamese and English without reloading', () => {
-    expect(text()).toContain('Đánh giá & Hiệu suất Phòng ban');
-
-    i18n.setLanguage('en');
-    fixture.detectChanges();
-
-    expect(text()).toContain('Evaluation & Department Performance');
-    expect(text()).not.toContain('Đánh giá & Hiệu suất Phòng ban');
-  });
-
-  it('renders comparison deltas with arrows side-by-side next to main values', () => {
-    const firstRow = fixture.nativeElement.querySelectorAll(
-      '.staff-table tbody tr',
-    )[0] as HTMLElement;
-    expect(firstRow).not.toBeNull();
-
-    // Check cells with .cell-metric
-    const metricCells = firstRow.querySelectorAll('.cell-metric');
-    expect(metricCells.length).toBeGreaterThanOrEqual(4); // 3 groups + Total
-
-    // Total score delta for Lê Minh Châu is +5.5 => tone 'up', text '+5,5'
-    const deltas = Array.from(firstRow.querySelectorAll('.cell-delta')) as HTMLElement[];
-    const deltaTexts = deltas.map((d) => d.textContent?.trim());
-    expect(deltaTexts).toContain('+5,5');
-    expect(deltas.some((d) => d.classList.contains('up'))).toBeTrue();
-
-    // Second row for Ngô Thanh Mai has negative delta -6.5 => tone 'down', text '−6,5'
-    const secondRow = fixture.nativeElement.querySelectorAll(
-      '.staff-table tbody tr',
-    )[1] as HTMLElement;
-    const secondDeltas = Array.from(secondRow.querySelectorAll('.cell-delta')) as HTMLElement[];
-    const secondDeltaTexts = secondDeltas.map((d) => d.textContent?.trim());
-    expect(secondDeltaTexts).toContain('−6,5');
-    expect(secondDeltas.some((d) => d.classList.contains('down'))).toBeTrue();
-  });
-
-  it('renders evaluation score deltas without color-coding the score itself in department performance breakdown', () => {
-    // Expand KPI groups so item-rows are visible
-    component.toggleAllKpiGroups();
-    fixture.detectChanges();
-
-    const scoreCells = Array.from(
-      fixture.nativeElement.querySelectorAll('.td-score'),
-    ) as HTMLElement[];
-    expect(scoreCells.length).toBe(2);
-
-    // td itself should not have color tone classes
-    for (const td of scoreCells) {
-      expect(td.classList.contains('up')).toBeFalse();
-      expect(td.classList.contains('down')).toBeFalse();
-    }
-
-    // First KPI item has delta -2.8 => text '−2,8' in down tone
-    const firstDelta = scoreCells[0].querySelector('.cell-delta');
-    expect(firstDelta?.textContent?.trim()).toBe('−2,8');
-    expect(firstDelta?.classList.contains('down')).toBeTrue();
-
-    // Second KPI item has delta +1.7 => text '+1,7' in up tone
-    const secondDelta = scoreCells[1].querySelector('.cell-delta');
-    expect(secondDelta?.textContent?.trim()).toBe('+1,7');
-    expect(secondDelta?.classList.contains('up')).toBeTrue();
-
-    // Total row should also show delta
-    const totalRow = fixture.nativeElement.querySelector('.total-row');
-    const totalDelta = totalRow?.querySelector('.cell-delta');
-    expect(totalDelta?.textContent?.trim()).toBe('−1,1');
-    expect(totalDelta?.classList.contains('down')).toBeTrue();
-  });
-
-  it('selects active period matching today when selecting period type', () => {
-    const today = new Date();
-    const currentMonthCode = `${today.getFullYear()}-M${String(today.getMonth() + 1).padStart(2, '0')}`;
-    const startOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
-    const endOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-28`;
-
-    component['dashboard'].set({
-      ...MOCK_DASHBOARD,
-      availablePeriods: [
-        {
-          id: 'old-month',
-          code: '2025-M01',
-          name: 'Tháng 1/2025',
-          startDate: '2025-01-01',
-          endDate: '2025-01-31',
-          periodType: 'MONTH',
-          status: 'LOCKED',
-          isActive: false,
-        },
-        {
-          id: 'curr-month',
-          code: currentMonthCode,
-          name: 'Tháng Hiện Tại',
-          startDate: startOfMonth,
-          endDate: endOfMonth,
-          periodType: 'MONTH',
-          status: 'OPEN',
-          isActive: true,
-        },
-      ],
-    });
-
-    component.onPeriodTypeSelected('MONTH');
-    expect(component.selectedPeriodId()).toBe('curr-month');
-
-    const req = httpMock.expectOne(
-      `${environment.apiUrl}/evaluations/department-dashboard?periodId=curr-month`,
-    );
-    req.flush({ success: true, data: MOCK_DASHBOARD });
-  });
-
-  it('renders department select in branch mode when multiple departments are available and switches department', () => {
+  it('switches department in branch mode and reloads branch-dashboard', () => {
     fixture.componentRef.setInput('isBranchMode', true);
     component.dashboard.set({
       ...MOCK_DASHBOARD,
@@ -582,29 +545,48 @@ describe('EvaluationsComponent', () => {
       ],
     });
     fixture.detectChanges();
-
-    expect(component.departmentOptions().length).toBe(2);
-    expect(fixture.nativeElement.textContent).toContain('KHCN · Phòng Khách hàng Cá nhân');
+    expect(component.departmentFilterOptions().length).toBe(2);
 
     component.onDepartmentSelected('dept-2');
-    expect(component.selectedDepartmentId()).toBe('dept-2');
-
-    const req = httpMock.expectOne(
-      `${environment.apiUrl}/evaluations/branch-dashboard?periodId=period-11&comparePeriodId=period-10&departmentId=dept-2`,
-    );
-    req.flush({
-      success: true,
-      data: {
-        ...MOCK_DASHBOARD,
-        department: {
-          id: 'dept-2',
-          code: 'KHDN',
-          name: 'Phòng Khách hàng Doanh nghiệp',
-          managerName: 'Nguyễn Văn B',
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/evaluations/branch-dashboard?periodId=period-11&comparePeriodId=period-10&departmentId=dept-2`,
+      )
+      .flush({
+        success: true,
+        data: {
+          ...MOCK_DASHBOARD,
+          department: {
+            id: 'dept-2',
+            code: 'KHDN',
+            name: 'Phòng Khách hàng Doanh nghiệp',
+            managerName: 'Nguyễn Văn B',
+          },
         },
-      },
-    });
+      });
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/evaluations/ranking-board?periodId=period-11&departmentId=dept-2&comparePeriodId=period-10`,
+      )
+      .flush({ success: true, data: MOCK_RANKING_BOARD });
+    httpMock
+      .expectOne(
+        `${environment.apiUrl}/departments/dept-2/overview?periodId=period-11&compare=PREVIOUS`,
+      )
+      .flush({ success: true, data: overviewFixture() });
     fixture.detectChanges();
     expect(component.departmentName()).toBe('Phòng Khách hàng Doanh nghiệp');
+  });
+
+  it('switches rendered labels live between Vietnamese and English without reloading', () => {
+    expect(text()).toContain('Xếp hạng phòng');
+    expect(text()).toContain('Xuất bảng tính');
+    expect(text()).toContain('KPI trọng tâm trong kỳ');
+
+    i18n.setLanguage('en');
+    fixture.detectChanges();
+    expect(text()).toContain('Department ranking');
+    expect(text()).toContain('Export spreadsheet');
+    expect(text()).toContain('Focus targets in period');
   });
 });

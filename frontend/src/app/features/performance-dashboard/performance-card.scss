@@ -1,104 +1,254 @@
-/* Card frame shared by the SCR-PRF-02 / SCR-PRF-03 cards (DESIGN.md surfaces, blue frame when clickable). */
+/* Shared design tokens & card frame for redesigned Branch & Department Performance dashboards.
+ * Strictly aligned with Personal design.md & target-setup/plan/plan-progress.component.scss.
+ * Font weights strictly 400 & 700; tabular-nums for all numerals.
+ */
 :host {
+  --panel: #ffffff;
+  --canvas: #f4f6f8;
+  --soft: #f8fafc;
+  --hover: #f0f4fa;
+  --picked: #eff6ff;
+  --head: #eef4fe;
+  --line: #dde4ec;
+  --line-btn: #d3dae4;
+  --line-row: #edf0f4;
+  --line-sub: #f1f5f9;
+  --ink: #14202e;
+  --navy: #002b49;
+  --muted: #4d5f73;
+  --faint: #718096;
+  --disabled: #94a3b8;
+  --blue: #2563eb;
+  --blue-ink: #1d4ed8;
+  --slate-bar: #b9c6d4;
+  --slate-line: #94a3b8;
+  --slate-ink: #64748b;
+  --high: #6d28d9;
+  --high-soft: #efe9fd;
+  --met: #047857;
+  --met-soft: #e0f3ec;
+  --short: #b45309;
+  --short-soft: #fdeee2;
+  --far: #cf3341;
+  --danger-bg: #fff1f2;
+  --danger-border: #fecdd3;
+  --danger-ink: #be123c;
+  --star: #f59e0b;
+
   display: block;
   min-width: 0;
+  font-family: 'Nunito Sans', 'Segoe UI', Arial, sans-serif;
+  color: var(--ink);
 }
+
 .card {
   height: 100%;
   box-sizing: border-box;
-  padding: 18px 20px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 1px 3px 0 rgb(15 23 42 / 5%);
-  transition:
-    box-shadow 0.15s ease,
-    border-color 0.15s ease;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
-.card.is-clickable {
-  border-color: #cbd5e1;
-  box-shadow: 0 1px 4px 0 rgb(15 23 42 / 6%);
 
-  &:hover {
-    border-color: #93c5fd;
-    box-shadow: 0 4px 12px 0 rgb(37 99 235 / 10%);
-  }
-}
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 16px;
 }
-.card-head h2,
-.card-head h3 {
-  margin: 0;
-  color: #0f172a;
-  font:
-    600 16px 'Nunito Sans',
-    sans-serif;
-}
-.card-link {
+
+.card-title-group {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.card-head h2,
+.card-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: var(--line-sub);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: none;
-  color: #1d4ed8;
-  font:
-    500 13px 'Nunito Sans',
-    sans-serif;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
   text-decoration: none;
   cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--blue-ink);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
-.chevron {
+
+.chevron-badge {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #e0ecff;
-  color: #1d4ed8;
-  font-size: 16px;
+  background: var(--head);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
 }
-.card-link:focus-visible,
-.row-link:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-  border-radius: 4px;
+
+.clear-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 6px;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background: #ffe4e6;
+  }
 }
-.eyebrow {
-  margin: 0 0 8px;
-  color: #475569;
-  font:
-    600 12px 'Nunito Sans',
-    sans-serif;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.muted {
-  color: #64748b;
-}
-.empty {
-  margin: 0;
-  padding: 16px 0;
-  color: #64748b;
-  font-size: 13px;
-}
-.up {
-  color: #047857;
-}
-.down {
-  color: #be123c;
-}
-.warn {
-  color: #c2410c;
-}
-.font-mono,
-.mono {
-  font-family: 'Nunito Sans', sans-serif;
+
+.num {
   font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.up {
+  color: var(--met);
+}
+
+.down {
+  color: var(--far);
+}
+
+.muted {
+  color: var(--faint);
+}
+
+.empty-box {
+  margin: 12px 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.star-gold {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  vertical-align: middle;
+}
+
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.filters-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.compact-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
+.empty-title {
+  margin: 0 0 8px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.col-num {
+  text-align: right !important;
+}
+
+.col-center {
+  text-align: center !important;
+}
+
+.rate-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+
+  &[data-level='high'] {
+    background: var(--high-soft);
+    color: var(--high);
+  }
+  &[data-level='met'] {
+    background: var(--met-soft);
+    color: var(--met);
+  }
+  &[data-level='short'] {
+    background: var(--short-soft);
+    color: var(--short);
+  }
+  &[data-level='far'] {
+    background: var(--far);
+    color: #fff;
+  }
 }

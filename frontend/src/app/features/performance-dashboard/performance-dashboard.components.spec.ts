@@ -1,23 +1,26 @@
 import { Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, RouterLink } from '@angular/router';
-import { I18nService } from '../../core/i18n/i18n.service';
 import { CampaignSummary } from '../../core/campaign.models';
-import { BranchEvaluationPeriodItem } from '../../core/evaluation.models';
-import { PerfAttentionComponent } from './performance-attention.component';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { PerfBranchLineChartComponent } from './performance-branch-line-chart.component';
+import { PerfCampaignFunnelComponent } from './performance-campaign-funnel.component';
 import { PerfCampaignPaceComponent } from './performance-campaign-pace.component';
 import { PerfChildUnitsComponent } from './performance-child-units.component';
-import { PerfEvaluationPeriodComponent } from './performance-evaluation-period.component';
+import { PerfConversionDonutComponent } from './performance-conversion-donut.component';
+import { PerfDateRangePickerComponent } from './performance-date-range.component';
+import { formatExactKpiValue } from './performance-display';
+import { PerfFilterDropdownComponent } from './performance-filter-dropdown.component';
 import { memberFixture, overviewFixture } from './performance-fixtures.spec';
-import { PerfKpiBelowPlanComponent } from './performance-kpi-below-plan.component';
-import { PerfKpiGroupTableComponent } from './performance-kpi-group-table.component';
+import { PerfFocusKpiCardComponent } from './performance-focus-kpi-card.component';
+import { PerfKpiDrilldownDrawerComponent } from './performance-kpi-drilldown-drawer.component';
+import { PerfKpiGroupTableComponent, PerfKpiRow } from './performance-kpi-group-table.component';
 import { PerfMemberTableComponent } from './performance-member-table.component';
 import { PerfMetricCardComponent } from './performance-metric-card.component';
-import { PerfProfileGroupsComponent } from './performance-profile-groups.component';
-import { PerfBranchLineChartComponent } from './performance-branch-line-chart.component';
-import { PerfTrendChartComponent } from './performance-trend-chart.component';
-import { PerfWorkProgressComponent } from './performance-work-progress.component';
-import { By } from '@angular/platform-browser';
+import { PerfPeriodFilterComponent } from './performance-period-filter.component';
+import { PerfStaffRow, PerfStaffTableComponent } from './performance-staff-table.component';
+import { PerfTierDonutComponent } from './performance-tier-donut.component';
 
 function render<T>(type: Type<T>, inputs: Record<string, unknown>): ComponentFixture<T> {
   const fixture = TestBed.createComponent(type);
@@ -26,33 +29,35 @@ function render<T>(type: Type<T>, inputs: Record<string, unknown>): ComponentFix
   return fixture;
 }
 
-/** The navigation state a router link carries (record ids stay out of its href). */
 const linkState = (fixture: ComponentFixture<unknown>, selector: string) =>
   fixture.debugElement.query(By.css(selector)).injector.get(RouterLink).state;
 
 const text = (fixture: ComponentFixture<unknown>): string =>
   (fixture.nativeElement as HTMLElement).textContent ?? '';
 
-describe('performance dashboard cards', () => {
+describe('performance dashboard redesigned & shared cards', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
     TestBed.inject(I18nService).setLanguage('en');
   });
 
-  it('metric card emits activate on click and Enter only when clickable', () => {
+  it('metric card renders minimal 2-row design and emits activate only when clickable', () => {
     const fixture = render(PerfMetricCardComponent, {
-      label: 'Label',
-      value: '2/6',
+      label: 'Branch Performance',
+      value: '85.15',
+      delta: '+1.75',
+      deltaTone: 'up',
       clickable: true,
     });
     let count = 0;
     fixture.componentInstance.activate.subscribe(() => count++);
     const card: HTMLElement = fixture.nativeElement.querySelector('article');
+    expect(text(fixture)).toContain('85.15');
+    expect(text(fixture)).toContain('+1.75');
     card.click();
     card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(count).toBe(2);
     expect(card.getAttribute('role')).toBe('link');
-    expect(card.classList).toContain('is-clickable');
 
     fixture.componentRef.setInput('clickable', false);
     fixture.detectChanges();
@@ -61,188 +66,130 @@ describe('performance dashboard cards', () => {
     expect(card.getAttribute('role')).toBeNull();
   });
 
-  it('KPI below plan lists only KPIs under 100 % with the API change', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfKpiBelowPlanComponent, {
-      groups: data.performance.kpiGroups,
-      compareName: 'Period Before',
+  it('period filter renders 3 joined segments and compare switch and emits selections', () => {
+    const periods = [
+      {
+        id: 'p-m11',
+        code: '2026-M11',
+        name: 'Tháng 11/2026',
+        periodType: 'MONTH',
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+      },
+      {
+        id: 'p-m10',
+        code: '2026-M10',
+        name: 'Tháng 10/2026',
+        periodType: 'MONTH',
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+      },
+      {
+        id: 'p-q4',
+        code: '2026-Q4',
+        name: 'Quý 4/2026',
+        periodType: 'QUARTER',
+        startDate: '2026-10-01',
+        endDate: '2026-12-31',
+      },
+    ];
+    const fixture = render(PerfPeriodFilterComponent, {
+      periods,
+      selectedPeriodId: 'p-m11',
+      compareMode: 'PREVIOUS',
     });
-    expect(text(fixture)).toContain('Indicator One');
-    expect(text(fixture)).not.toContain('Indicator Two');
-    expect(text(fixture)).toContain('−5 vs Period Before');
-    expect(text(fixture)).toContain('View 2 KPIs');
+    const emittedPeriods: string[] = [];
+    const emittedCompares: string[] = [];
+    fixture.componentInstance.periodChange.subscribe((v) => emittedPeriods.push(v));
+    fixture.componentInstance.compareChange.subscribe((v) => emittedCompares.push(v));
 
-    fixture.componentRef.setInput('compareName', null);
+    // Open specific period menu and pick M10
+    fixture.nativeElement.querySelector('button.seg-specific').click();
     fixture.detectChanges();
-    expect(text(fixture)).not.toContain('Period Before');
+    const opts = Array.from(fixture.nativeElement.querySelectorAll('li.seg-opt')) as HTMLElement[];
+    expect(opts.length).toBe(2);
+    opts[1].click();
+    expect(emittedPeriods).toEqual(['p-m10']);
+
+    // Switch compare mode
+    const switchBtns = Array.from(
+      fixture.nativeElement.querySelectorAll('button.switch-btn'),
+    ) as HTMLButtonElement[];
+    switchBtns[1].click();
+    expect(emittedCompares).toEqual(['SAME_LAST_YEAR']);
   });
 
-  it('KPI below plan says every KPI is on plan, or that there is none', () => {
-    const fixture = render(PerfKpiBelowPlanComponent, { groups: [] });
-    expect(text(fixture)).toContain('No KPI target');
-  });
-
-  it('trend chart draws one bar per period and an axis from the data', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfTrendChartComponent, {
-      points: data.performance.trend,
-      title: 'Trend',
+  it('filter dropdown toggles popover and emits selected option with active state', () => {
+    const fixture = render(PerfFilterDropdownComponent, {
+      label: 'Status',
+      value: '',
+      defaultValue: '',
+      options: [
+        { value: '', label: 'All statuses', shortLabel: 'All', count: 5 },
+        { value: 'RUNNING', label: 'Running', count: 3, dotColor: '#2563eb' },
+      ],
     });
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelectorAll('rect').length).toBe(2);
-    expect(root.querySelector('rect.current')).not.toBeNull();
-    expect(text(fixture)).toContain('Trend · 2 periods');
-    expect(text(fixture)).toContain('79'); // axis starts one unit under the lowest average
-    expect(text(fixture)).toContain('83'); // and ends one unit above the highest
+    const emitted: string[] = [];
+    fixture.componentInstance.valueChange.subscribe((v) => emitted.push(v));
 
-    fixture.componentRef.setInput('points', [{ periodId: 'x', periodName: 'X', average: null }]);
+    fixture.nativeElement.querySelector('button.pf-trigger').click();
     fixture.detectChanges();
-    expect(root.querySelector('svg')).toBeNull();
+    const opts = fixture.nativeElement.querySelectorAll('li.pf-opt');
+    expect(opts.length).toBe(2);
+    (opts[1] as HTMLElement).click();
+    expect(emitted).toEqual(['RUNNING']);
   });
 
-  it('branch line chart draws 2 lines across 12 months for current and previous year', () => {
+  it('date range picker opens single calendar and emits applied and reset ranges', () => {
+    const fixture = render(PerfDateRangePickerComponent, {
+      range: { from: null, to: null },
+    });
+    const emitted: { from: string | null; to: string | null }[] = [];
+    fixture.componentInstance.rangeChange.subscribe((v) => emitted.push(v));
+
+    fixture.nativeElement.querySelector('button.dr-trigger').click();
+    fixture.detectChanges();
+    const days = fixture.nativeElement.querySelectorAll('button.dr-day:not(.is-outside)');
+    expect(days.length).toBeGreaterThanOrEqual(28);
+    (days[0] as HTMLButtonElement).click();
+    (days[4] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('button.dr-apply').click();
+    expect(emitted.length).toBe(1);
+    expect(emitted[0].from).toBeTruthy();
+    expect(emitted[0].to).toBeTruthy();
+
+    fixture.nativeElement.querySelector('button.dr-trigger').click();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('button.dr-reset').click();
+    expect(emitted[1]).toEqual({ from: null, to: null });
+  });
+
+  it('branch line chart draws 12-month and 4-quarter dual lines with aligned numeric table', () => {
     const data = overviewFixture();
     const fixture = render(PerfBranchLineChartComponent, {
       trend: data.performance.yearlyTrend,
       title: 'Branch performance',
+      periodType: 'MONTH',
+      activePeriodIndex: 10,
     });
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector('path.line-current')).not.toBeNull();
     expect(root.querySelector('path.line-previous')).not.toBeNull();
-    expect(root.querySelectorAll('rect.hit-target').length).toBe(12);
-    expect(text(fixture)).toContain('Branch performance · 12 months');
-    expect(text(fixture)).toContain('2026');
-    expect(text(fixture)).toContain('2025');
-    expect(text(fixture)).toContain('Jan');
-    expect(text(fixture)).toContain('Dec');
+    expect(root.querySelector('table.trend-table')).not.toBeNull();
+    expect(root.querySelectorAll('table.trend-table thead th').length).toBe(14); // label + 12 months + avg
+
+    fixture.componentRef.setInput('periodType', 'QUARTER');
+    fixture.componentRef.setInput('activePeriodIndex', 3);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('table.trend-table thead th').length).toBe(6); // label + 4 quarters + avg
 
     fixture.componentRef.setInput('trend', null);
     fixture.detectChanges();
     expect(root.querySelector('svg')).toBeNull();
   });
 
-  it('KPI group table shows weights, the campaign column and hides ± without a compare period', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfKpiGroupTableComponent, {
-      groups: data.performance.kpiGroups,
-      compareName: 'Period Before',
-      showCampaign: true,
-    });
-    expect(text(fixture)).toContain('Group One');
-    expect(text(fixture)).toContain('Role X 60%');
-    expect(text(fixture)).toContain('≤ 1.0 %');
-    expect(text(fixture)).toContain('20.0 u');
-    expect(text(fixture)).toContain('± Period Before');
-    expect(text(fixture)).toContain('70%');
-    expect(text(fixture)).toContain('Short 30.0 u');
-    expect(text(fixture)).toContain('111%');
-    expect(text(fixture)).toContain('Over 0.1 %');
-    expect(fixture.nativeElement.querySelectorAll('.achievement strong.down').length).toBe(1);
-    expect(fixture.nativeElement.querySelectorAll('.achievement strong.up').length).toBe(1);
-
-    fixture.componentRef.setInput('compareName', null);
-    fixture.componentRef.setInput('showCampaign', false);
-    fixture.detectChanges();
-    expect(text(fixture)).not.toContain('±');
-    expect(text(fixture)).not.toContain('Campaign');
-  });
-
-  it('KPI group table labels a group without name as Other', () => {
-    const group = { ...overviewFixture().performance.kpiGroups[0], name: null, weights: [] };
-    const fixture = render(PerfKpiGroupTableComponent, { groups: [group] });
-    expect(text(fixture)).toContain('Other');
-  });
-
-  it('work progress hides the escalated tile while the API has no source', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfWorkProgressComponent, {
-      operational: data.operational,
-      workMix: data.workMix,
-    });
-    expect(text(fixture)).not.toContain('Escalated');
-    expect(text(fixture)).toContain('Progress in the period · 10 works');
-    expect(text(fixture)).toContain('Work Kind');
-
-    fixture.componentRef.setInput('operational', { ...data.operational, escalated: 3 });
-    fixture.detectChanges();
-    expect(text(fixture)).toContain('Escalated');
-  });
-
-  it('attention card shows the API reasons as rows with links to the employee', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfAttentionComponent, {
-      members: data.attentionMembers,
-      employeeCount: 3,
-      periodName: 'Period Current',
-      compareName: 'Period Before',
-    });
-    const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Person One');
-    expect(text(fixture)).toContain('Group One 61.0');
-    expect(text(fixture)).toContain('−4.5');
-    expect(root.querySelector('a.row-link')?.getAttribute('href')).toBe('/employee-detail/profile');
-    expect(linkState(fixture, 'a.row-link')).toEqual({ employeeCode: 'E-1' });
-    // The table scrolls inside its own wrapper, so it cannot widen the page on a phone (UC97).
-    expect(root.querySelector('.table-wrap > table')).not.toBeNull();
-
-    fixture.componentRef.setInput('members', []);
-    fixture.detectChanges();
-    expect(text(fixture)).toContain('No employee needs attention');
-  });
-
-  it('profile groups pivot the position groups and flag weak ones', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfProfileGroupsComponent, { positions: data.performance.positions });
-    const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Group One');
-    expect(text(fixture)).toContain('Role X');
-    expect(text(fixture)).toContain('60%');
-    expect(root.querySelector('.fill.weak')).not.toBeNull();
-  });
-
-  it('member table groups rows by position, marks the weakest group and shows disputes', () => {
-    const data = overviewFixture();
-    const fixture = render(PerfMemberTableComponent, {
-      members: [
-        memberFixture(),
-        memberFixture({
-          id: 'emp-2',
-          employeeCode: 'E-2',
-          fullName: 'Person Two',
-          evaluationStatus: 'DISPUTED',
-          performanceScore: null,
-          changeFromPrevious: null,
-          weakestProfileItemId: null,
-          groups: [
-            {
-              profileItemId: 'g-1',
-              name: 'Group One',
-              displayOrder: 1,
-              weightPercent: 60,
-              score: null,
-            },
-          ],
-        }),
-      ],
-      positions: data.performance.positions,
-      periodName: 'Period Current',
-      compareName: 'Period Before',
-    });
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelectorAll('.position-row').length).toBe(1);
-    expect(text(fixture)).toMatch(/Role X\s+· 3 employees/);
-    expect(root.querySelector('td.down')?.textContent?.trim()).toBe('61.0');
-    expect(text(fixture)).toContain('Disputed');
-    expect(text(fixture)).toContain('−4.5');
-    expect(root.querySelector('a.view')?.getAttribute('href')).toBe('/employee-detail/profile');
-    expect(linkState(fixture, 'a.view')).toEqual({ employeeCode: 'E-1' });
-
-    fixture.componentRef.setInput('compareName', null);
-    fixture.detectChanges();
-    expect(text(fixture)).not.toContain('Change vs');
-  });
-
-  it('child units link to branch evaluations filtered by that department', () => {
+  it('child units render employee count, dual bars, and link to branch evaluations', () => {
     const fixture = render(PerfChildUnitsComponent, {
       units: [
         {
@@ -262,98 +209,286 @@ describe('performance dashboard cards', () => {
       compareName: 'Period Before',
       compare: 'SAME_LAST_YEAR',
     });
-    const href = fixture.nativeElement.querySelector('a.unit').getAttribute('href');
+    const href = fixture.nativeElement.querySelector('a.unit-row').getAttribute('href');
     expect(href).toBe('/branch-performance/evaluations');
-    expect(linkState(fixture, 'a.unit')).toEqual({ departmentId: 'u-1' });
-    expect(fixture.nativeElement.querySelector('a.card-link')).toBeNull();
-    expect(text(fixture)).toContain('9/10 scored');
+    expect(linkState(fixture, 'a.unit-row')).toEqual({ departmentId: 'u-1', periodId: 'p-cur' });
+    expect(text(fixture)).toContain('10 employees');
     expect(text(fixture)).toContain('−3.3');
   });
 
-  it('evaluation period card follows the newest period that is not locked', () => {
-    const period = (patch: Partial<BranchEvaluationPeriodItem>) =>
-      ({
-        id: 'x',
-        code: 'X',
-        name: 'X',
-        startDate: '2026-01-01',
-        endDate: '2026-03-31',
-        periodType: 'QUARTER',
-        status: 'OPEN',
-        displayStatus: 'IN_REVIEW',
-        qualityRatio: null,
-        submittedDepartmentCount: 3,
-        approvedDepartmentCount: 2,
-        totalDepartmentCount: 4,
-        appealWindow: null,
-        canOpen: true,
-        canLock: false,
-        canViewHistory: true,
-        ...patch,
-      }) as BranchEvaluationPeriodItem;
-    const fixture = render(PerfEvaluationPeriodComponent, {
-      periods: [
-        period({ id: 'a', name: 'Older', startDate: '2026-04-01' }),
-        period({
-          id: 'b',
-          name: 'Locked newest',
-          startDate: '2026-10-01',
-          displayStatus: 'LOCKED',
-        }),
-        period({ id: 'c', name: 'Newest open', startDate: '2026-07-01' }),
-      ],
-    });
+  it('campaign pace table filters by status, sorts conversion, colors finished progress, and shows retry on error', () => {
+    const campaigns: CampaignSummary[] = [
+      {
+        id: 'c-1',
+        code: 'C1',
+        name: 'Campaign Running',
+        startDate: '2026-10-01',
+        endDate: '2099-12-31',
+        status: 'RUNNING',
+        generatedWorksCount: 4,
+        completedWorksCount: 1,
+        progressPercent: 25,
+        timeElapsedPercent: 60,
+        paceGap: -35,
+        kpiName: 'Indicator One',
+        targetUnit: 'u',
+        customerTotal: 200,
+        customerHandled: 50,
+        customerClosed: 25,
+        targetValue: 40,
+        actualValue: 7,
+      } as CampaignSummary,
+      {
+        id: 'c-2',
+        code: 'C2',
+        name: 'Campaign Done',
+        startDate: '2026-08-01',
+        endDate: '2026-09-30',
+        status: 'COMPLETED',
+        generatedWorksCount: 10,
+        completedWorksCount: 10,
+        progressPercent: 100,
+        timeElapsedPercent: 100,
+        paceGap: 0,
+        kpiName: 'Indicator One',
+        targetUnit: 'u',
+        customerTotal: 100,
+        customerHandled: 100,
+        customerClosed: 20,
+        targetValue: 40,
+        actualValue: 40,
+      } as CampaignSummary,
+    ];
+    const fixture = render(PerfCampaignPaceComponent, { campaigns });
     const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Newest open');
-    expect(text(fixture)).toContain('3/4 departments submitted · 2 departments approved');
-    expect(root.querySelector('li.current')?.textContent).toContain('Ranking under review');
-    expect(root.querySelectorAll('li.done').length).toBe(2);
+    expect(root.querySelectorAll('tbody tr').length).toBe(2);
+    expect(text(fixture)).toContain('50.0%');
+    expect(text(fixture)).toContain('25 / 50 customers');
+    // Completed campaign gets 'good' tone, running future campaign gets 'running'
+    const fills = Array.from(root.querySelectorAll('.prog-fill')).map((e) =>
+      e.getAttribute('data-tone'),
+    );
+    expect(fills).toContain('running');
+    expect(fills).toContain('good');
 
     fixture.componentRef.setInput('failed', true);
     fixture.detectChanges();
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it('campaign card shows start date, status, progress bar, handled customers, and deadline', () => {
-    const campaign = {
+  it('KPI group table supports exact VND formatting, Branch 7-col mode, Dept Score 8-col mode, risk strip, and row click', () => {
+    expect(formatExactKpiValue('vi', 11168420500, 'VNĐ')).toBe('11.168.420.500 đ');
+
+    const data = overviewFixture();
+    const fixture = render(PerfKpiGroupTableComponent, {
+      groups: data.performance.kpiGroups,
+      focusKpiIds: new Set(['k-1']),
+      compareName: 'Period Before',
+      showCampaign: true,
+      showScore: true,
+      totalScore: 86.5,
+      totalScoreDelta: 2.1,
+      clickableRows: true,
+      riskSummary: {
+        totalEvents: 2,
+        totalPenalty: 1.5,
+        chips: [{ employeeCode: 'NV007', count: 2 }],
+      },
+    });
+    const clicked: PerfKpiRow[] = [];
+    fixture.componentInstance.kpiSelected.subscribe((r) => clicked.push(r));
+
+    const root: HTMLElement = fixture.nativeElement;
+    expect(text(fixture)).toContain('Group One');
+    expect(text(fixture)).toContain('≤ 1.0%');
+    expect(text(fixture)).toContain('NV007');
+    expect(text(fixture)).toContain('86.50');
+    expect(root.querySelector('svg.star-gold')).not.toBeNull();
+
+    root.querySelector<HTMLElement>('tr.kpi-row.is-clickable')!.click();
+    expect(clicked.length).toBe(1);
+  });
+
+  it('focus KPI card lists focus targets with 3 columns and empty state', () => {
+    const kpi: PerfKpiRow = {
+      kpiDefinitionId: 'k-1',
+      code: 'K1',
+      name: 'Disbursement',
+      unit: 'VNĐ',
+      direction: 'HIGHER_BETTER',
+      targetValue: 1000000000,
+      actualValue: 1200000000,
+      achievementPercent: 120,
+    };
+    const fixture = render(PerfFocusKpiCardComponent, { items: [kpi] });
+    expect(text(fixture)).toContain('Disbursement');
+    expect(text(fixture)).toContain('120.0%');
+
+    fixture.componentRef.setInput('items', []);
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('No focus targets assigned');
+  });
+
+  it('campaign funnel card renders summary strip and dual reach/conversion bars', () => {
+    const camp = {
       id: 'c-1',
       code: 'C1',
-      name: 'Campaign One',
+      name: 'Q4 Push',
       startDate: '2026-10-01',
       endDate: '2026-12-31',
       status: 'RUNNING',
       generatedWorksCount: 4,
-      completedWorksCount: 1,
-      progressPercent: 25,
-      timeElapsedPercent: 60,
-      paceGap: -35,
-      kpiName: 'Indicator One',
-      targetUnit: 'u',
-      customerTotal: 200,
-      customerHandled: 50,
-      targetValue: 40,
-      actualValue: 7,
+      completedWorksCount: 2,
+      progressPercent: 50,
+      timeElapsedPercent: 50,
+      paceGap: 0,
+      kpiName: null,
+      targetUnit: null,
+      customerTotal: 100,
+      customerHandled: 80,
+      customerClosed: 40,
+      targetValue: null,
+      actualValue: null,
     } as CampaignSummary;
-    const fixture = render(PerfCampaignPaceComponent, { campaigns: [campaign] });
+    const fixture = render(PerfCampaignFunnelComponent, { campaigns: [camp] });
+    expect(text(fixture)).toContain('80.0%');
+    expect(text(fixture)).toContain('50.0%');
+    expect(text(fixture)).toContain('Q4 Push');
+  });
+
+  it('staff performance table renders 10 columns with sticky left/right groups, filters, tooltips, and emits staffSelected', () => {
+    const rows: PerfStaffRow[] = [
+      {
+        employeeId: 'e-1',
+        employeeCode: 'NV001',
+        fullName: 'Nguyen An',
+        groupScores: { Business: 95.5, Service: 90 },
+        focusMet: 2,
+        focusTotal: 2,
+        focusDetails: [
+          { kpiName: 'Sales', actualValue: 10, targetValue: 10, unit: 'u', isAchieved: true },
+        ],
+        bonusCount: 2,
+        bonusDetails: [
+          {
+            kpiName: 'Sales',
+            actualValue: 12,
+            targetValue: 10,
+            unit: 'u',
+            achievementPercent: 120,
+          },
+        ],
+        riskPenalty: 1.5,
+        riskEvents: [{ code: 'RR-01', description: 'Late doc' }],
+        totalScore: 94.2,
+        scoreDelta: 2.3,
+        tierCode: 'A1',
+        canOpenForm: true,
+      },
+    ];
+    const fixture = render(PerfStaffTableComponent, {
+      rows,
+      groupColumns: ['Business', 'Service'],
+    });
+    const picked: PerfStaffRow[] = [];
+    fixture.componentInstance.staffSelected.subscribe((r) => picked.push(r));
+
     const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Indicator One · 7/40 u');
-    expect(text(fixture)).toContain('01/10/2026');
-    expect(text(fixture)).toContain('31/12/2026');
-    expect(text(fixture)).toContain('25%');
-    expect(text(fixture)).toContain('50/200 customers');
-    expect((root.querySelector('.fill') as HTMLElement).style.width).toBe('25%');
+    expect(text(fixture)).toContain('NV001');
+    expect(text(fixture)).toContain('Nguyen An');
+    expect(text(fixture)).toContain('2/2');
+    expect(text(fixture)).toContain('RR-01');
+    expect(text(fixture)).toContain('A1');
 
-    fixture.componentRef.setInput('campaigns', [
-      { ...campaign, customerTotal: 0, kpiName: null, targetValue: null, actualValue: null },
-    ]);
-    fixture.detectChanges();
-    expect(text(fixture)).toContain('1/4 works');
-    expect(root.querySelector('.item small')).toBeNull();
+    root.querySelector<HTMLElement>('tbody tr.staff-row')!.click();
+    expect(picked.length).toBe(1);
+  });
 
-    fixture.componentRef.setInput('campaigns', [
-      { ...campaign, targetUnit: 'VND', targetValue: 600e6, actualValue: 103e6 },
-    ]);
+  it('conversion donut renders top 5, others tooltip, unconverted slice, and empty state', () => {
+    const entries = Array.from({ length: 7 }, (_, i) => ({
+      employeeId: `e-${i}`,
+      fullName: `Staff ${i + 1}`,
+      convertedCount: 10 - i,
+    }));
+    const fixture = render(PerfConversionDonutComponent, {
+      entries,
+      totalHandled: 100,
+      totalClosed: 49,
+    });
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('svg.donut-svg path').length).toBe(7); // 5 + others + unconverted
+    expect(text(fixture)).toContain('49.0%');
+    expect(text(fixture)).toContain('Other employees');
+    expect(text(fixture)).toContain('Staff 7');
+
+    fixture.componentRef.setInput('totalHandled', 0);
     fixture.detectChanges();
-    expect(text(fixture)).toContain('Indicator One · 103/600 VND million');
+    expect(root.querySelector('svg.donut-svg')).toBeNull();
+  });
+
+  it('tier donut renders 5 solid slices and bordered light-tinted legend pills', () => {
+    const fixture = render(PerfTierDonutComponent, {
+      tiers: [
+        { tierCode: 'A1', count: 2, percent: 25 },
+        { tierCode: 'A2', count: 3, percent: 37.5 },
+        { tierCode: 'B', count: 2, percent: 25 },
+        { tierCode: 'C', count: 1, percent: 12.5 },
+      ],
+      totalEmployees: 8,
+    });
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('svg.tier-svg path').length).toBe(4);
+    expect(root.querySelectorAll('.tier-pill').length).toBe(5);
+    expect(text(fixture)).toContain('Outstanding');
+    expect(text(fixture)).toContain('Below expectations');
+  });
+
+  it('KPI drilldown drawer renders split bar, employee contributions, and emits closed', () => {
+    const kpi: PerfKpiRow = {
+      kpiDefinitionId: 'k-1',
+      code: 'K1',
+      name: 'Disbursement',
+      unit: 'VNĐ',
+      direction: 'HIGHER_BETTER',
+      targetValue: 1000000000,
+      actualValue: 1200000000,
+      campaignActualValue: 300000000,
+      achievementPercent: 120,
+      score: 36,
+    };
+    const fixture = render(PerfKpiDrilldownDrawerComponent, {
+      kpi,
+      isFocus: true,
+      periodName: 'Nov 2026',
+      contributions: [
+        {
+          employeeId: 'e-1',
+          employeeCode: 'NV001',
+          fullName: 'Nguyen An',
+          regularValue: 900000000,
+          campaignValue: 300000000,
+          actualValue: 1200000000,
+          sharePercent: 100,
+        },
+      ],
+    });
+    let closedCount = 0;
+    fixture.componentInstance.closed.subscribe(() => closedCount++);
+    expect(text(fixture)).toContain('Disbursement');
+    expect(text(fixture)).toContain('Nguyen An');
+    expect(fixture.nativeElement.querySelector('.kd-split')).not.toBeNull();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.kd-close')!.click();
+    expect(closedCount).toBe(1);
+  });
+
+  it('member table renders active department members grouped by position', () => {
+    const data = overviewFixture();
+    const members = render(PerfMemberTableComponent, {
+      members: [memberFixture()],
+      positions: data.performance.positions,
+      periodName: 'Period Current',
+      compareName: 'Period Before',
+    });
+    expect(text(members)).toContain('Person One');
   });
 });

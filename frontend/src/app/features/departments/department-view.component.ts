@@ -4,13 +4,11 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { canViewBranchEvaluations } from '../../core/branch-evaluation.guard';
-import { catchError, EMPTY, finalize, forkJoin, Subject, switchMap } from 'rxjs';
-import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { RouteStateService } from '../../core/route-state.service';
-import { LocalizedComponent } from '../../core/i18n/localized.component';
-import { DepartmentService } from '../../core/department.service';
+import { CampaignListOverview, CampaignSummary } from '../../core/campaign.models';
+import { CampaignService } from '../../core/campaign.service';
 import {
   COMPARE_MODES,
   DepartmentMemberFilter,
@@ -21,26 +19,43 @@ import {
   MemberStatus,
   PerformanceCompareMode,
 } from '../../core/department.models';
-import { PerfAttentionComponent } from '../performance-dashboard/performance-attention.component';
+import { DepartmentService } from '../../core/department.service';
+import { EvaluationService } from '../../core/evaluation.service';
+import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { RouteStateService } from '../../core/route-state.service';
+import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { ActionIconComponent } from '../../shared/ui';
+import { PerfBranchLineChartComponent } from '../performance-dashboard/performance-branch-line-chart.component';
+import { PerfCampaignFunnelComponent } from '../performance-dashboard/performance-campaign-funnel.component';
+import { PerfCampaignPaceComponent } from '../performance-dashboard/performance-campaign-pace.component';
 import {
   formatSigned,
   formatValue,
   NOT_AVAILABLE,
   toneOf,
 } from '../performance-dashboard/performance-display';
-import { PerfKpiBelowPlanComponent } from '../performance-dashboard/performance-kpi-below-plan.component';
-import { PerfKpiGroupTableComponent } from '../performance-dashboard/performance-kpi-group-table.component';
+import {
+  PerfFilterDropdownComponent,
+  PerfFilterOption,
+} from '../performance-dashboard/performance-filter-dropdown.component';
+import { PerfFocusKpiCardComponent } from '../performance-dashboard/performance-focus-kpi-card.component';
+import {
+  PerfKpiGroup,
+  PerfKpiGroupTableComponent,
+  PerfKpiRow,
+} from '../performance-dashboard/performance-kpi-group-table.component';
 import { PerfMemberTableComponent } from '../performance-dashboard/performance-member-table.component';
 import { PerfMetricCardComponent } from '../performance-dashboard/performance-metric-card.component';
-import { PerfProfileGroupsComponent } from '../performance-dashboard/performance-profile-groups.component';
-import { PerfTrendChartComponent } from '../performance-dashboard/performance-trend-chart.component';
-import { PerfWorkProgressComponent } from '../performance-dashboard/performance-work-progress.component';
 import { kpiOnPlan, saveFile } from '../performance-dashboard/performance-page';
+import { PerfPeriodFilterComponent } from '../performance-dashboard/performance-period-filter.component';
+
+const CAMPAIGN_LIST_PAGE_SIZE = 100;
 
 /**
- * SCR-PRF-02 Department performance (department manager). Every figure comes from
- * `GET /departments/{id}/overview` and `/members` (docs/api/DEPARTMENT_CONTRACT.md); changing the department, period
- * or comparison reloads both, member filters reload the member list only. Errors show a retry state, never sample data.
+ * Redesigned SCR-PRF-02 Department performance (`/department-performance`).
+ * Powered by `GET /departments/{id}/overview` and `/members` (docs/api/DEPARTMENT_CONTRACT.md),
+ * enriched with `GET /campaigns` and `GET /evaluation-periods/{id}/focus-kpis`.
+ * Preserves URL sync (`?department=<code>&compare=<mode>` + `history.state.periodId`).
  */
 @Component({
   selector: 'app-department-view',
@@ -48,33 +63,41 @@ import { kpiOnPlan, saveFile } from '../performance-dashboard/performance-page';
     FormsModule,
     HeaderComponent,
     SidebarComponent,
+    ActionIconComponent,
+    PerfPeriodFilterComponent,
+    PerfFilterDropdownComponent,
     PerfMetricCardComponent,
-    PerfWorkProgressComponent,
-    PerfKpiBelowPlanComponent,
-    PerfAttentionComponent,
-    PerfTrendChartComponent,
     PerfKpiGroupTableComponent,
-    PerfProfileGroupsComponent,
+    PerfBranchLineChartComponent,
+    PerfFocusKpiCardComponent,
+    PerfCampaignPaceComponent,
+    PerfCampaignFunnelComponent,
     PerfMemberTableComponent,
   ],
   templateUrl: './department-view.component.html',
-  styleUrls: ['../../shared/ui/ui-controls.scss', './department-view.component.scss'],
+  styleUrls: ['./department-view.component.scss'],
 })
 export class DepartmentViewComponent extends LocalizedComponent {
   private readonly api = inject(DepartmentService);
+  private readonly campaignApi = inject(CampaignService);
+  private readonly evaluationApi = inject(EvaluationService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly canOpenBranchRanking = computed(() =>
-    canViewBranchEvaluations(this.auth.currentUser()?.permissions),
-  );
   private readonly route = inject(ActivatedRoute);
   private readonly routeState = inject(RouteStateService);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly reload = new Subject<void>();
   private readonly reloadMembers = new Subject<void>();
+
+  protected readonly canOpenBranchRanking = computed(() =>
+    canViewBranchEvaluations(this.auth.currentUser()?.permissions),
+  );
   protected readonly departments = signal<DepartmentSummary[]>([]);
   protected readonly overview = signal<DepartmentOverview | null>(null);
+  protected readonly focusKpiIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly campaigns = signal<CampaignListOverview | null>(null);
+  protected readonly campaignsFailed = signal(false);
   protected readonly members = signal<DepartmentMembers>({
     items: [],
     totalCount: 0,
@@ -86,9 +109,9 @@ export class DepartmentViewComponent extends LocalizedComponent {
   protected readonly membersFailed = signal(false);
   protected readonly exporting = signal(false);
   protected readonly exportFailed = signal(false);
-  protected readonly compareModes = COMPARE_MODES;
   protected readonly statuses: readonly MemberStatus[] = ['ACTIVE', 'ON_LEAVE', 'INACTIVE'];
   protected readonly sorts: readonly MemberSort[] = ['CHANGE_DESC', 'TOTAL_ASC', 'CODE'];
+
   protected departmentId = '';
   protected periodId = '';
   protected compare: PerformanceCompareMode = 'PREVIOUS';
@@ -100,6 +123,48 @@ export class DepartmentViewComponent extends LocalizedComponent {
 
   protected readonly compareName = computed(() => this.overview()?.comparePeriod?.name ?? null);
   protected readonly kpiCount = computed(() => kpiOnPlan(this.overview()));
+
+  protected readonly departmentOptions = computed<PerfFilterOption[]>(() =>
+    this.departments().map((d) => ({
+      value: d.id,
+      label: `${d.code} · ${d.name}`,
+      shortLabel: d.name,
+    })),
+  );
+
+  protected readonly activePeriodIndex = computed<number | null>(() => {
+    const p = this.overview()?.period;
+    if (!p) return null;
+    if (p.periodType === 'QUARTER') {
+      const m = /-Q(\d)$/.exec(p.code);
+      return m ? Number(m[1]) : Math.floor((Number(p.startDate.slice(5, 7)) - 1) / 3) + 1;
+    }
+    if (p.periodType === 'MONTH') {
+      const m = /-M?0?(\d{1,2})$/.exec(p.code);
+      return m ? Number(m[1]) : Number(p.startDate.slice(5, 7));
+    }
+    return null;
+  });
+
+  protected readonly perfKpiGroups = computed<PerfKpiGroup[]>(() =>
+    (this.overview()?.performance.kpiGroups ?? []).map((g) => ({
+      name: g.name,
+      displayOrder: g.displayOrder,
+      weights: g.weights,
+      kpis: g.kpis,
+    })),
+  );
+
+  protected readonly focusKpiRows = computed<PerfKpiRow[]>(() => {
+    const ids = this.focusKpiIds();
+    return this.perfKpiGroups()
+      .flatMap((g) => g.kpis)
+      .filter((k) => ids.has(k.kpiDefinitionId));
+  });
+
+  protected readonly campaignItems = computed<CampaignSummary[]>(
+    () => this.campaigns()?.campaigns?.items ?? [],
+  );
 
   constructor() {
     super();
@@ -116,6 +181,13 @@ export class DepartmentViewComponent extends LocalizedComponent {
             ),
             members: this.api.members(this.departmentId, this.memberFilter()),
           }).pipe(
+            switchMap(({ overview, members }) => {
+              const pid = overview.period?.id;
+              const focus$ = pid
+                ? this.evaluationApi.getPeriodFocusKpis(pid).pipe(catchError(() => of(null)))
+                : of(null);
+              return forkJoin({ overview: of(overview), members: of(members), focus: focus$ });
+            }),
             catchError(() => {
               this.failed.set(true);
               return EMPTY;
@@ -125,13 +197,15 @@ export class DepartmentViewComponent extends LocalizedComponent {
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((result) => {
-        this.overview.set(result.overview);
-        this.members.set(result.members);
+      .subscribe(({ overview, members, focus }) => {
+        this.overview.set(overview);
+        this.members.set(members);
         this.membersFailed.set(false);
-        this.periodId = result.overview.period?.id ?? '';
-        this.syncUrl(result.overview);
+        this.periodId = overview.period?.id ?? '';
+        this.focusKpiIds.set(new Set((focus?.focusKpis ?? []).map((k) => k.id)));
+        this.syncUrl(overview);
       });
+
     this.reloadMembers
       .pipe(
         switchMap(() => {
@@ -146,6 +220,7 @@ export class DepartmentViewComponent extends LocalizedComponent {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((members) => this.members.set(members));
+
     this.loadDepartments();
   }
 
@@ -170,8 +245,12 @@ export class DepartmentViewComponent extends LocalizedComponent {
             list.items.find((d) => d.levelType === 'DEPARTMENT')?.id ??
             list.items[0]?.id ??
             '';
-          if (this.departmentId) this.refresh();
-          else this.loading.set(false);
+          if (this.departmentId) {
+            this.refresh();
+            this.loadCampaigns();
+          } else {
+            this.loading.set(false);
+          }
         },
         error: () => {
           this.failed.set(true);
@@ -180,14 +259,38 @@ export class DepartmentViewComponent extends LocalizedComponent {
       });
   }
 
-  /** Reloads the overview and the first member page. */
+  protected loadCampaigns(): void {
+    this.campaignsFailed.set(false);
+    this.campaignApi
+      .list({ page: 1, pageSize: CAMPAIGN_LIST_PAGE_SIZE })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => this.campaigns.set(result),
+        error: () => this.campaignsFailed.set(true),
+      });
+  }
+
   protected refresh(): void {
     this.page = 1;
     this.reload.next();
   }
 
-  protected changeDepartment(): void {
+  protected onDepartmentChange(id: string): void {
+    if (!id || id === this.departmentId) return;
+    this.departmentId = id;
     this.periodId = '';
+    this.refresh();
+  }
+
+  protected onPeriodChange(id: string): void {
+    if (this.periodId === id) return;
+    this.periodId = id;
+    this.refresh();
+  }
+
+  protected onCompareChange(mode: PerformanceCompareMode): void {
+    if (this.compare === mode) return;
+    this.compare = mode;
     this.refresh();
   }
 
@@ -231,14 +334,13 @@ export class DepartmentViewComponent extends LocalizedComponent {
   }
 
   protected score(value: number | null | undefined): string {
-    return formatValue(this.i18n.currentLanguage(), value);
+    return formatValue(this.i18n.currentLanguage(), value, 2);
   }
 
-  protected delta(value: number | null): string | null {
-    const name = this.compareName();
-    return name == null || value == null
+  protected deltaPill(value: number | null): string | null {
+    return this.compareName() == null || value == null
       ? null
-      : `${formatSigned(this.i18n.currentLanguage(), value)} ${this.localization.departmentPerformance.vs} ${name}`;
+      : formatSigned(this.i18n.currentLanguage(), value, 2);
   }
 
   protected tone(value: number | null) {
@@ -246,18 +348,12 @@ export class DepartmentViewComponent extends LocalizedComponent {
   }
 
   protected ratio(part: number | null, whole: number | null): string {
-    return part == null || whole == null || whole === 0 ? NOT_AVAILABLE : `${part}/${whole}`;
+    return part == null || whole == null || whole === 0 ? NOT_AVAILABLE : `${part} / ${whole}`;
   }
 
-  /** Pending review + overdue, plus escalated once the API has a source for it. */
   protected myQueue(data: DepartmentOverview): number {
     const op = data.operational;
     return op.pendingReview + op.overdue + (op.escalated ?? 0);
-  }
-
-  protected compareLabel(mode: PerformanceCompareMode): string {
-    const text = this.localization.departmentPerformance;
-    return mode === 'SAME_LAST_YEAR' ? text.compareSameLastYear : text.comparePrevious;
   }
 
   protected statusLabel(status: MemberStatus): string {
@@ -298,7 +394,6 @@ export class DepartmentViewComponent extends LocalizedComponent {
     };
   }
 
-  /** Keeps department and comparison in the address and the period in history state, so a refresh reopens this view. */
   private syncUrl(data: DepartmentOverview): void {
     const params = new HttpParams({
       fromObject: {
@@ -313,13 +408,17 @@ export class DepartmentViewComponent extends LocalizedComponent {
     );
   }
 
-  protected openBranchRankingApproval(): void {
-    void this.router.navigate(['/branch-performance/evaluations/approval'], {
-      state: {
-        viewMode: 'single',
-        departmentId: this.departmentId || undefined,
-        periodId: this.periodId || undefined,
-      },
-    });
+  protected openRankingAction(): void {
+    if (this.canOpenBranchRanking()) {
+      void this.router.navigate(['/branch-performance/evaluations/approval'], {
+        state: {
+          viewMode: 'single',
+          departmentId: this.departmentId || undefined,
+          periodId: this.periodId || undefined,
+        },
+      });
+    } else {
+      void this.router.navigate(['/evaluations/department-ranking']);
+    }
   }
 }

@@ -1,64 +1,223 @@
-@let text = localization.departmentPerformance;
-<section class="card" id="kpi-groups" aria-labelledby="kpi-groups-title">
+@let bp = localization.branchPerformance;
+@let dp = localization.departmentPerformance;
+<section
+  class="card"
+  id="kpi-groups"
+  [class.is-score-mode]="showScore()"
+  aria-labelledby="kpi-groups-title"
+>
   <div class="card-head">
-    <h2 id="kpi-groups-title">{{text.kpiGroupsTitle}}</h2>
+    <div class="card-title-group">
+      <h2 id="kpi-groups-title">
+        {{title() || (showScore() ? dp.kpiGroupsTitle : bp.kpiBranchTitle)}}
+      </h2>
+      <span class="count-pill">{{countPill()}}</span>
+    </div>
+
+    @if (showScore() && hasActiveCriteriaFilters()) {
+      <button type="button" class="clear-filter-btn" (click)="clearFilters()">
+        {{bp.clearFilters}}
+      </button>
+    }
+
+    @if (!showScore()) {
+      <div class="filters-inline">
+        <app-perf-filter-dropdown
+          [label]="bp.filterKpiType"
+          [options]="kpiTypeOptions()"
+          [value]="kpiTypeFilter()"
+          [defaultValue]="''"
+          (valueChange)="kpiTypeFilter.set($event)"
+        />
+        <app-perf-filter-dropdown
+          [label]="bp.filterLevel"
+          [options]="levelOptions()"
+          [value]="levelFilter()"
+          [defaultValue]="''"
+          (valueChange)="levelFilter.set($event)"
+        />
+        <app-perf-filter-dropdown
+          [label]="bp.sortLabel"
+          [options]="sortOptions()"
+          [value]="sortMode()"
+          [defaultValue]="'default'"
+          [alignRight]="true"
+          (valueChange)="onSortChange($event)"
+        />
+        @if (hasActiveCriteriaFilters()) {
+          <button type="button" class="clear-filter-btn" (click)="clearFilters()">
+            {{bp.clearFilters}}
+          </button>
+        }
+      </div>
+    }
   </div>
-  @if (groups().length) {
-    <div class="table-wrap">
-      <table>
+
+  @if (showScore()) {
+    <div class="compact-toolbar">
+      <app-perf-filter-dropdown
+        [label]="bp.filterKpiType"
+        [options]="kpiTypeOptions()"
+        [value]="kpiTypeFilter()"
+        [defaultValue]="''"
+        [compact]="true"
+        (valueChange)="kpiTypeFilter.set($event)"
+      />
+      <app-perf-filter-dropdown
+        [label]="bp.filterLevel"
+        [options]="levelOptions()"
+        [value]="levelFilter()"
+        [defaultValue]="''"
+        [compact]="true"
+        (valueChange)="levelFilter.set($event)"
+      />
+      <app-perf-filter-dropdown
+        [label]="bp.sortLabel"
+        [options]="sortOptions()"
+        [value]="sortMode()"
+        [defaultValue]="'default'"
+        [compact]="true"
+        (valueChange)="onSortChange($event)"
+      />
+    </div>
+  }
+
+  @if (groups().length === 0) {
+    <p class="empty-box">{{dp.noKpis}}</p>
+  } @else if (filteredGroups().length === 0) {
+    <div class="empty-box">
+      <p class="empty-title">{{bp.noFilterMatch}}</p>
+      <button type="button" class="clear-filter-btn" (click)="clearFilters()">
+        {{bp.clearFiltersLong}}
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap thin-scroll">
+      <table class="kpi-table">
         <thead>
           <tr>
-            <th scope="col">{{text.colKpi}}</th>
-            <th scope="col" class="num">{{text.colTarget}}</th>
-            <th scope="col" class="num">{{text.colActual}}</th>
-            @if (showCampaign()) {
-              <th scope="col" class="num">{{text.colCampaign}}</th>
+            <th scope="col" class="col-kpi">{{dp.colKpi}}</th>
+            @if (showScore()) {
+              <th scope="col" class="col-center">{{bp.colWeight}}</th>
             }
-            <th scope="col">{{text.colAchievement}}</th>
-            @if (compareName()) {
-              <th scope="col" class="num">± {{compareName()}}</th>
+            <th scope="col" class="col-num">{{dp.colTarget}}</th>
+            @if (showCampaign()) {
+              <th scope="col" class="col-num">
+                {{showScore() ? bp.colRegularShort : bp.colRegular}}
+              </th>
+              <th scope="col" class="col-num">
+                {{showScore() ? bp.colCampaignShort : dp.colCampaign}}
+              </th>
+            }
+            <th scope="col" class="col-num">
+              {{showScore() ? bp.colActualShort : bp.colTotalActual}}
+            </th>
+            <th scope="col" class="col-center">{{dp.colAchievement}}</th>
+            @if (showScore()) {
+              <th scope="col" class="col-score">{{bp.colScore}}</th>
+            } @else if (compareName()) {
+              <th scope="col" class="col-num">{{dp.colChangeVs}}</th>
             }
           </tr>
         </thead>
-        @for (group of groups(); track group.name; let i = $index) {
+        @for (group of filteredGroups(); track group.name ?? $index; let gi = $index) {
           <tbody>
             <tr class="group-row">
-              <th scope="rowgroup" [attr.colspan]="showCampaign() ? 4 : 3">
-                <span class="swatch" [attr.data-index]="i % 3" aria-hidden="true"></span>
-                {{group.name ?? text.otherGroup}}
+              <th scope="rowgroup" class="group-head-cell">
+                <span class="swatch" [attr.data-index]="gi % 6" aria-hidden="true"></span>
+                <span>{{groupTitle(group)}}</span>
               </th>
-              <td [attr.colspan]="compareName() ? 2 : 1" class="weights">{{weights(group)}}</td>
+              @if (showScore()) {
+                <td class="col-center num group-wt">{{formatWeight(groupWeight(group))}}</td>
+                <td [attr.colspan]="showCampaign() ? 5 : 3"></td>
+                <td class="col-score">
+                  <span class="score-cell group-score-val">
+                    <span class="num">{{formatScore(group.score)}}</span>
+                    @if (
+                      compareName() && group.scoreDelta !== null && group.scoreDelta !== undefined
+                    ) {
+                      <span class="score-delta num" [class]="tone(group.scoreDelta)">
+                        {{formatScoreDelta(group.scoreDelta)}}
+                      </span>
+                    }
+                  </span>
+                </td>
+              } @else {
+                <td
+                  [attr.colspan]="(showCampaign() ? 5 : 3) + (compareName() ? 1 : 0)"
+                  class="col-num group-wt-label num"
+                >
+                  {{groupWeightText(group)}}
+                </td>
+              }
             </tr>
             @for (kpi of group.kpis; track kpi.kpiDefinitionId) {
-              <tr>
-                <td class="kpi-name">{{kpi.name}}</td>
-                <td class="num mono muted">{{target(kpi)}}</td>
-                <td class="num mono strong">{{value(kpi.actualValue, kpi.unit)}}</td>
-                @if (showCampaign()) {
-                  <td class="num mono">{{value(kpi.campaignActualValue, kpi.unit)}}</td>
+              <tr
+                class="kpi-row"
+                [class.is-clickable]="clickableRows()"
+                [attr.tabindex]="clickableRows() ? 0 : null"
+                (click)="onRowClick(kpi)"
+                (keydown.enter)="onRowClick(kpi)"
+              >
+                <td class="col-kpi">
+                  <span class="kpi-name-wrap">
+                    @if (isFocus(kpi)) {
+                      <svg class="star-gold" viewBox="0 0 10 10" aria-hidden="true">
+                        <path
+                          d="M5 0.5l1.2 2.4 2.7.4-1.9 1.9.4 2.6-2.4-1.2-2.4 1.2.4-2.6-1.9-1.9 2.7-.4z"
+                          fill="#f59e0b"
+                          stroke="#d97706"
+                          stroke-width="0.6"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    }
+                    <span>{{kpi.name}}</span>
+                  </span>
+                </td>
+                @if (showScore()) {
+                  <td class="col-center num muted">{{formatWeight(kpi.weight)}}</td>
                 }
-                <td>
+                <td class="col-num num muted">{{targetText(kpi)}}</td>
+                @if (showCampaign()) {
+                  <td class="col-num num col-reg">{{formatVal(regularActual(kpi), kpi.unit)}}</td>
+                  <td
+                    class="col-num num"
+                    [class.col-camp]="
+                      kpi.campaignActualValue !== null && kpi.campaignActualValue !== undefined
+                    "
+                    [class.muted]="
+                      kpi.campaignActualValue === null || kpi.campaignActualValue === undefined
+                    "
+                  >
+                    {{formatVal(kpi.campaignActualValue, kpi.unit)}}
+                  </td>
+                }
+                <td class="col-num num col-actual">{{formatVal(kpi.actualValue, kpi.unit)}}</td>
+                <td class="col-center">
                   @if (kpi.achievementPercent !== null) {
-                    <div class="achievement">
-                      <strong
-                        class="mono"
-                        [class.up]="kpi.achievementPercent >= 100"
-                        [class.down]="kpi.achievementPercent < 100"
-                        >{{percent(kpi.achievementPercent)}}</strong
-                      >
-                      <span
-                        class="rate-note"
-                        [class.up]="kpi.achievementPercent >= 100"
-                        [class.down]="kpi.achievementPercent < 100"
-                        >{{rateNote(kpi)}}</span
-                      >
-                    </div>
+                    <span class="rate-pill num" [attr.data-level]="levelOf(kpi)">
+                      {{formatPct(kpi.achievementPercent)}}
+                    </span>
                   } @else {
-                    <span class="muted mono">{{percent(null)}}</span>
+                    <span class="muted num">—</span>
                   }
                 </td>
-                @if (compareName()) {
-                  <td class="num mono" [class]="tone(kpi)">{{change(kpi)}}</td>
+                @if (showScore()) {
+                  <td class="col-score">
+                    <span class="score-cell">
+                      <span class="num item-score-val">{{formatScore(kpi.score)}}</span>
+                      @if (compareName() && scoreDeltaOf(kpi) !== null) {
+                        <span class="score-delta num" [class]="tone(scoreDeltaOf(kpi))">
+                          {{formatScoreDelta(scoreDeltaOf(kpi))}}
+                        </span>
+                      }
+                    </span>
+                  </td>
+                } @else if (compareName()) {
+                  <td class="col-num num col-change" [class]="tone(kpi.achievementChange)">
+                    {{formatPctChange(kpi)}}
+                  </td>
                 }
               </tr>
             }
@@ -66,7 +225,46 @@
         }
       </table>
     </div>
-  } @else {
-    <p class="empty">{{text.noKpis}}</p>
+
+    @if (showScore() && riskSummary(); as risk) {
+      <div class="risk-strip" [class.is-empty]="risk.totalEvents === 0">
+        <div class="risk-left">
+          <span class="risk-title">{{bp.deptRiskRowTitle}}</span>
+          <span class="risk-badge num">{{riskCountLabel(risk.totalEvents)}}</span>
+        </div>
+        @if (risk.chips.length > 0) {
+          <div class="risk-chips-wrap">
+            <div class="risk-chips thin-scroll">
+              @for (chip of risk.chips; track chip.employeeCode) {
+                <span class="risk-chip">
+                  <b class="mono">{{chip.employeeCode}}</b>
+                  <span class="num">({{chip.count}})</span>
+                </span>
+              }
+            </div>
+            <span class="risk-fade" aria-hidden="true"></span>
+          </div>
+        } @else {
+          <span class="risk-empty-msg">{{bp.deptNoRisk}}</span>
+        }
+        <span class="risk-penalty num">
+          {{risk.totalPenalty > 0 ? formatPenalty(risk.totalPenalty) : '—'}}
+        </span>
+      </div>
+    }
+
+    @if (showScore()) {
+      <div class="total-footer">
+        <span class="total-label">{{bp.deptTotalScore}}</span>
+        <span class="score-cell total-score-cell">
+          <span class="num total-val">{{formatScore(totalScore())}}</span>
+          @if (compareName() && totalScoreDelta() !== null) {
+            <span class="score-delta total-delta num" [class]="tone(totalScoreDelta())">
+              {{formatScoreDelta(totalScoreDelta())}}
+            </span>
+          }
+        </span>
+      </div>
+    }
   }
 </section>

@@ -1,16 +1,17 @@
-import { Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { Tone } from './performance-display';
 
 /**
- * Summary metric tile for performance dashboards. Follows the /evaluations metric-card format:
- * uppercase header with delta pill, 30px tabular-num values, no arrow button, and hover-lift on clickable cards.
+ * Minimal top summary metric tile matching `branch-performance-main.svg` & `department-performance-main.svg`:
+ * height 76px, 8px radius, `#dde4ec` border, uppercase 11px 700 `#4d5f73` title, optional compact delta pill,
+ * and 26px 700 `#002b49` (`#cf3341` for danger) tabular-nums value. Zero secondary clutter lines.
  */
 @Component({
   selector: 'app-perf-metric-card',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
-  class="metric-card card metric"
-  [class.metric-card-link]="clickable()"
+  class="metric-card perf-metric"
   [class.is-clickable]="clickable()"
   [attr.role]="clickable() ? 'link' : null"
   [attr.tabindex]="clickable() ? 0 : null"
@@ -18,117 +19,106 @@ import { Tone } from './performance-display';
   (click)="clickable() && activate.emit()"
   (keydown.enter)="clickable() && activate.emit()"
 >
-  <div class="metric-head">
-    <span class="metric-title">{{label()}}</span>
+  <div class="pm-head">
+    <span class="pm-title">{{label()}}</span>
     @if (delta()) {
-      <span class="metric-pill font-mono" [class]="deltaPillClass()">{{delta()}}</span>
+      <span class="pm-pill num" [class]="deltaPillClass()">{{delta()}}</span>
     }
   </div>
-  <div class="metric-body">
-    <span class="metric-value font-mono" [class]="valueToneClass()">{{value()}}</span>
+  <div class="pm-body">
+    <span class="pm-value num" [class]="valueToneClass()">{{value()}}</span>
   </div>
 </article>
   `,
-  styleUrls: ['../../shared/ui/metric-cards.scss', './performance-card.scss'],
   styles: `
     :host {
       display: block;
       height: 100%;
+      font-family: 'Nunito Sans', 'Segoe UI', Arial, sans-serif;
     }
-    .metric-card {
-      height: 100%;
-      min-height: 96px;
-      padding: 14px 18px;
-    }
-    .metric-head {
+    .perf-metric {
       display: flex;
+      flex-direction: column;
       justify-content: space-between;
+      height: 100%;
+      min-height: 76px;
+      padding: 12px 16px;
+      box-sizing: border-box;
+      border: 1px solid #dde4ec;
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+    }
+    .pm-head {
+      display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 8px;
-      min-height: 22px;
+      min-height: 20px;
     }
-    .metric-title {
-      font-family: 'Nunito Sans', sans-serif !important;
-      font-size: 13px !important;
-      font-weight: 800 !important;
-      color: #002b49 !important;
+    .pm-title {
+      color: #4d5f73;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
       text-transform: uppercase;
-      letter-spacing: 0.025em;
-      line-height: 1.3;
+      line-height: 1.25;
     }
-    .metric-pill {
+    .pm-pill {
       display: inline-flex;
       align-items: center;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-family: 'Nunito Sans', sans-serif !important;
-      font-size: 11.5px !important;
-      font-weight: 700 !important;
+      justify-content: center;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
       white-space: nowrap;
       background: #f1f5f9;
-      border: 1px solid #94a3b8;
-      color: #0f172a;
+      color: #4d5f73;
     }
-    .pill-success {
-      background: #dcfce7;
-      border-color: #86efac;
-      color: #065f46;
+    .pm-pill-up {
+      background: #e0f3ec;
+      color: #047857;
     }
-    .pill-danger {
-      background: #fee2e2;
-      border-color: #fca5a5;
-      color: #991b1b;
+    .pm-pill-down {
+      background: #fff1f2;
+      color: #cf3341;
     }
-    .pill-warning {
-      background: #fef3c7;
-      border-color: #fcd34d;
-      color: #854d0e;
+    .pm-pill-warn {
+      background: #fdeee2;
+      color: #b45309;
     }
-    .pill-info {
-      background: #dbeafe;
-      border-color: #93c5fd;
-      color: #1e40af;
+    .pm-body {
+      margin-top: 4px;
     }
-    .metric-body {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      margin: 8px 0 0;
-      flex-wrap: wrap;
-    }
-    .metric-value {
-      font-family: 'Nunito Sans', sans-serif !important;
-      font-size: 30px !important;
-      font-weight: 800 !important;
-      color: #002b49 !important;
+    .pm-value {
+      display: block;
+      color: #002b49;
+      font-size: 26px;
+      font-weight: 700;
       line-height: 1.15;
-      font-variant-numeric: tabular-nums;
 
-      &.tone-good,
-      &.up {
-        color: #047857 !important;
+      &.tone-up {
+        color: #047857;
       }
-      &.tone-warn,
-      &.warn {
-        color: #b45309 !important;
+      &.tone-down {
+        color: #cf3341;
       }
-      &.tone-bad,
-      &.down {
-        color: #be123c !important;
+      &.tone-warn {
+        color: #b45309;
       }
     }
-    .metric-card-link,
-    .card.is-clickable {
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+    .perf-metric.is-clickable {
       cursor: pointer;
-      transition:
-        border-color 0.15s ease,
-        box-shadow 0.15s ease,
-        transform 0.15s ease;
 
       &:hover,
       &:focus-visible {
-        border-color: #60a5fa;
-        box-shadow: 0 4px 12px rgb(30 64 175 / 15%);
+        border-color: #93c5fd;
+        box-shadow: 0 6px 16px rgb(37 99 235 / 10%);
         transform: translateY(-2px);
         outline: none;
       }
@@ -146,17 +136,17 @@ export class PerfMetricCardComponent {
 
   protected readonly deltaPillClass = computed(() => {
     const tone = this.deltaTone();
-    if (tone === 'up') return 'pill-success';
-    if (tone === 'down') return 'pill-danger';
-    if (tone === 'warn') return 'pill-warning';
-    return 'pill-info';
+    if (tone === 'up') return 'pm-pill-up';
+    if (tone === 'down') return 'pm-pill-down';
+    if (tone === 'warn') return 'pm-pill-warn';
+    return '';
   });
 
   protected readonly valueToneClass = computed(() => {
     const tone = this.valueTone();
-    if (tone === 'up') return 'tone-good up';
-    if (tone === 'down') return 'tone-bad down';
-    if (tone === 'warn') return 'tone-warn warn';
+    if (tone === 'up') return 'tone-up';
+    if (tone === 'down') return 'tone-down';
+    if (tone === 'warn') return 'tone-warn';
     return '';
   });
 }

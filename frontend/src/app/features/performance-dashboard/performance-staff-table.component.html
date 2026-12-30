@@ -1,0 +1,225 @@
+@let bp = localization.branchPerformance;
+@let dp = localization.departmentPerformance;
+<section class="card" id="staff-section" aria-labelledby="staff-table-title">
+  <div class="card-head">
+    <div class="card-title-group">
+      <h2 id="staff-table-title">{{dp.membersTitle}}</h2>
+      <span class="count-pill">{{countPill()}}</span>
+    </div>
+    @if (hasFilters()) {
+      <button type="button" class="clear-filter-btn" (click)="clearFilters()">
+        {{bp.clearFilters}}
+      </button>
+    }
+  </div>
+
+  <div class="staff-toolbar">
+    <div class="search-box">
+      <svg class="search-ico" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.5" />
+        <line x1="10.5" y1="10.5" x2="14" y2="14" />
+      </svg>
+      <input
+        type="search"
+        class="search-input"
+        [value]="keyword()"
+        [placeholder]="dp.searchMember"
+        [attr.aria-label]="dp.searchMember"
+        (input)="onSearch($event)"
+      />
+    </div>
+    <app-perf-filter-dropdown
+      [label]="bp.staffFilterTier"
+      [options]="tierOptions()"
+      [value]="tierFilter()"
+      [defaultValue]="''"
+      [compact]="true"
+      (valueChange)="tierFilter.set($event)"
+    />
+    <app-perf-filter-dropdown
+      [label]="bp.sortLabel"
+      [options]="sortOptions()"
+      [value]="sortBy()"
+      [defaultValue]="'scoreDesc'"
+      [compact]="true"
+      (valueChange)="onSortChange($event)"
+    />
+  </div>
+
+  @if (rows().length === 0) {
+    <p class="empty-box">{{dp.noMembers}}</p>
+  } @else if (filteredRows().length === 0) {
+    <div class="empty-box">
+      <p class="empty-title">{{bp.noFilterMatch}}</p>
+      <button type="button" class="clear-filter-btn" (click)="clearFilters()">
+        {{bp.clearFiltersLong}}
+      </button>
+    </div>
+  } @else {
+    <div class="staff-scroll thin-scroll">
+      <table class="staff-table">
+        <thead>
+          <tr>
+            <th scope="col" class="pin-l pin-code">{{bp.staffColCode}}</th>
+            <th scope="col" class="pin-l pin-name">{{bp.staffColName}}</th>
+            @for (col of groupColumns(); track col) {
+              <th scope="col" class="col-group num">{{col}}</th>
+            }
+            <th scope="col" class="pin-r pin-focus col-center">{{bp.staffColFocus}}</th>
+            <th scope="col" class="pin-r pin-bonus col-center">{{bp.staffColBonus}}</th>
+            <th scope="col" class="pin-r pin-penalty col-center">{{bp.staffColPenalty}}</th>
+            <th scope="col" class="pin-r pin-score col-center">{{bp.staffColScore}}</th>
+            <th scope="col" class="pin-r pin-tier col-center">{{bp.staffColTier}}</th>
+            <th scope="col" class="pin-r pin-chev"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of filteredRows(); track row.employeeId) {
+            <tr
+              class="staff-row"
+              [class.is-clickable]="row.canOpenForm"
+              (click)="row.canOpenForm && staffSelected.emit(row)"
+            >
+              <td class="pin-l pin-code mono">{{row.employeeCode}}</td>
+              <td class="pin-l pin-name">
+                <span class="emp-name">{{row.fullName}}</span>
+              </td>
+              @for (col of groupColumns(); track col) {
+                <td class="col-group num" [class.is-weak]="isWeakScore(row, col)">
+                  {{scoreOf(row.groupScores[col])}}
+                </td>
+              }
+              <!-- Focus KPIs -->
+              <td class="pin-r pin-focus col-center">
+                @if (row.focusTotal !== null && row.focusTotal > 0 && row.focusMet !== null) {
+                  <span class="tip-anchor" tabindex="0">
+                    <span class="focus-pill num" [attr.data-tone]="focusTone(row)">
+                      <svg class="star-sm" viewBox="0 0 10 10" aria-hidden="true">
+                        <path
+                          d="M5 0.5l1.2 2.4 2.7.4-1.9 1.9.4 2.6-2.4-1.2-2.4 1.2.4-2.6-1.9-1.9 2.7-.4z"
+                          fill="#f59e0b"
+                          stroke="#d97706"
+                          stroke-width="0.6"
+                        />
+                      </svg>
+                      <span>{{row.focusMet}}/{{row.focusTotal}}</span>
+                    </span>
+                    @if (row.focusDetails?.length) {
+                      <div class="staff-tip" role="tooltip">
+                        <div class="tip-head">{{focusTooltipHeader(row)}}</div>
+                        @for (f of row.focusDetails; track f.kpiName) {
+                          <div class="tip-line">
+                            <span
+                              >• {{f.kpiName}} ·
+                              {{formatKpiPair(f.actualValue, f.targetValue, f.unit)}}</span
+                            >
+                            <b [class]="f.isAchieved ? 'tip-ok' : 'tip-bad'">
+                              {{f.isAchieved ? bp.staffTooltipMet : bp.staffTooltipUnmet}}
+                            </b>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </span>
+                } @else {
+                  <span class="muted num">—</span>
+                }
+              </td>
+
+              <!-- Bonus / Incentive KPI count (integer only, NO "KPI" text) -->
+              <td class="pin-r pin-bonus col-center">
+                @if (row.bonusCount !== null && row.bonusCount > 0) {
+                  <span class="tip-anchor" tabindex="0">
+                    <span class="bonus-pill num">{{row.bonusCount}}</span>
+                    @if (row.bonusDetails?.length) {
+                      <div class="staff-tip" role="tooltip">
+                        <div class="tip-head">{{bonusTooltipHeader(row)}}</div>
+                        @for (b of row.bonusDetails; track b.kpiName) {
+                          <div class="tip-line">
+                            <span
+                              >• {{b.kpiName}} ·
+                              {{formatKpiPair(b.actualValue, b.targetValue, b.unit)}}</span
+                            >
+                            <b class="tip-purple num">
+                              {{b.achievementPercent !== null
+                                  ? scoreOf(b.achievementPercent) + '%'
+                                  : ''}}
+                            </b>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </span>
+                } @else {
+                  <span class="muted num">—</span>
+                }
+              </td>
+
+              <!-- Risk Penalty -->
+              <td class="pin-r pin-penalty col-center">
+                @if (row.riskPenalty !== null && row.riskPenalty > 0) {
+                  <span class="tip-anchor" tabindex="0">
+                    <span class="penalty-pill num">{{penaltyOf(row.riskPenalty)}}</span>
+                    @if (row.riskEvents?.length) {
+                      <div class="staff-tip" role="tooltip">
+                        <div class="tip-head">{{riskTooltipHeader(row)}}</div>
+                        @for (ev of row.riskEvents; track ev.code) {
+                          <div class="tip-line">
+                            <span>• {{ev.code}} · {{ev.description}}</span>
+                            @if (ev.penaltyPoints !== null && ev.penaltyPoints !== undefined) {
+                              <b class="tip-bad num"
+                                >{{penaltyOf(ev.penaltyPoints)}} {{bp.scoreUnitShort}}</b
+                              >
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                  </span>
+                } @else {
+                  <span class="muted num">—</span>
+                }
+              </td>
+
+              <!-- Evaluation Score + tight inline delta -->
+              <td class="pin-r pin-score col-center">
+                <span class="eval-score-wrap">
+                  <span class="eval-main num" [class.down]="row.tierCode === 'C'">
+                    {{scoreOf(row.totalScore)}}
+                  </span>
+                  @if (hasCompare() && row.scoreDelta !== null) {
+                    <span class="eval-delta num" [class]="tone(row.scoreDelta)">
+                      {{deltaOf(row.scoreDelta)}}
+                    </span>
+                  }
+                </span>
+              </td>
+
+              <!-- Tier Badge (light tinted with border) -->
+              <td class="pin-r pin-tier col-center">
+                @if (tierStyle(row.tierCode); as ts) {
+                  <span
+                    class="tier-badge"
+                    [style.background]="ts.bg"
+                    [style.border-color]="ts.border"
+                    [style.color]="ts.fg"
+                  >
+                    {{ts.code}}
+                  </span>
+                } @else {
+                  <span class="muted num">—</span>
+                }
+              </td>
+
+              <td class="pin-r pin-chev">
+                @if (row.canOpenForm) {
+                  <span class="chev" aria-hidden="true">›</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

@@ -1,102 +1,105 @@
 @let text = localization.departmentPerformance;
-<div class="workspace-layout">
+@let bp = localization.branchPerformance;
+
+<div class="workspace-layout dv-workspace">
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
+    <main class="workspace-content dv-content" [attr.aria-busy]="loading()">
       @if (loading() && overview()) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
-      <div class="page-toolbar">
-        <div class="page-heading">
-          <p class="breadcrumb">{{text.breadcrumb}}</p>
+
+      <nav class="breadcrumb-trail" aria-label="Breadcrumb">
+        <span class="crumb-muted">{{text.breadcrumb}}</span>
+        @if (overview(); as data) {
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current">{{data.department.name}}</span>
+        }
+      </nav>
+
+      <header class="dv-header">
+        <div class="dv-heading">
           @if (overview(); as data) {
-            <h1>{{data.department.name}}</h1>
-            <p class="subline">
+            <h1 class="dv-title">{{data.department.name}}</h1>
+            <p class="dv-sub num">
+              {{data.metrics.employeeCount}} {{text.employeesUnit}} ·
               {{data.department.code}} · {{text.manager}}
-              {{data.department.manager?.fullName ?? '—'}} · {{data.metrics.employeeCount}}
-              {{text.employeesUnit}}
+              {{data.department.manager?.fullName ?? '—'}}
             </p>
           } @else {
-            <h1>{{text.title}}</h1>
+            <h1 class="dv-title">{{text.title}}</h1>
           }
         </div>
-        <div class="filters">
-          <select
-            class="select"
-            [attr.aria-label]="text.selectDepartment"
-            [(ngModel)]="departmentId"
-            (ngModelChange)="changeDepartment()"
-          >
-            @for (department of departments(); track department.id) {
-              <option [value]="department.id">{{department.code}} · {{department.name}}</option>
-            }
-          </select>
-          @if (overview(); as data) {
-            <select
-              class="select"
-              [attr.aria-label]="text.period"
-              [(ngModel)]="periodId"
-              (ngModelChange)="refresh()"
-            >
-              @for (period of data.availablePeriods; track period.id) {
-                <option [value]="period.id">{{period.name}}</option>
-              }
-            </select>
-            <select
-              class="select"
-              [attr.aria-label]="text.compare"
-              [(ngModel)]="compare"
-              (ngModelChange)="refresh()"
-            >
-              @for (mode of compareModes; track mode) {
-                <option [value]="mode">{{text.compare}}: {{compareLabel(mode)}}</option>
-              }
-            </select>
+
+        @if (overview(); as data) {
+          <div class="dv-actions">
             <button
               type="button"
-              class="button button-secondary"
+              class="btn-outline"
               [disabled]="exporting()"
               (click)="exportExcel(data)"
             >
-              {{exporting() ? text.exporting : text.exportExcel}}
+              <app-action-icon name="excel" />
+              <span>{{exporting() ? text.exporting : text.exportExcel}}</span>
             </button>
-            @if (canOpenBranchRanking()) {
-              <button
-                type="button"
-                class="button button-primary"
-                (click)="openBranchRankingApproval()"
-              >
-                Xếp hạng chi nhánh
-              </button>
-            }
+            <button type="button" class="btn-navy" (click)="openRankingAction()">
+              {{canOpenBranchRanking() ? bp.branchRanking : bp.deptRanking}}
+            </button>
+          </div>
+        }
+      </header>
+
+      @if (overview(); as data) {
+        <div class="dv-filter-row">
+          <app-perf-period-filter
+            [periods]="data.availablePeriods"
+            [selectedPeriodId]="periodId"
+            [showCompare]="true"
+            [compareMode]="compare"
+            (periodChange)="onPeriodChange($event)"
+            (compareChange)="onCompareChange($event)"
+          />
+          @if (departmentOptions().length > 1) {
+            <app-perf-filter-dropdown
+              [label]="bp.unitSelectorLabel"
+              [options]="departmentOptions()"
+              [value]="departmentId"
+              [defaultValue]="departmentId"
+              (valueChange)="onDepartmentChange($event)"
+            />
           }
         </div>
-      </div>
-      @if (exportFailed()) {
-        <p class="inline-error" role="alert">{{text.exportError}}</p>
       }
+
+      @if (exportFailed()) {
+        <div class="alert-banner" role="alert">
+          <span>{{text.exportError}}</span>
+        </div>
+      }
+
       @if (loading() && !overview()) {
-        <div class="state-card" role="status">
+        <div class="loading-banner" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{text.loading}}</p>
+          <span>{{text.loading}}</span>
         </div>
       } @else if (failed()) {
-        <div class="state-card state-error" role="alert">
-          <p>{{text.loadError}}</p>
-          <button type="button" class="button button-secondary" (click)="loadDepartments()">
+        <div class="alert-banner" role="alert">
+          <span>{{text.loadError}}</span>
+          <button type="button" class="btn-outline" (click)="loadDepartments()">
             {{text.retry}}
           </button>
         </div>
       } @else if (overview(); as data) {
         @if (!data.comparePeriod) {
-          <p class="note">{{text.noComparePeriod}}</p>
+          <div class="warn-banner" role="status">{{text.noComparePeriod}}</div>
         }
-        <section class="metrics" [attr.aria-label]="text.summary">
+
+        <section class="dv-metrics" [attr.aria-label]="text.summary">
           <app-perf-metric-card
-            [label]="text.averagePerformance"
+            [label]="bp.deptCardScore"
             [value]="score(data.performance.average)"
-            [delta]="delta(data.performance.changeFromPrevious)"
+            [delta]="deltaPill(data.performance.changeFromPrevious)"
             [deltaTone]="tone(data.performance.changeFromPrevious)"
           />
           <app-perf-metric-card
@@ -120,52 +123,56 @@
             (activate)="open('/review-verify')"
           />
         </section>
-        <div class="grid">
-          <app-perf-work-progress [operational]="data.operational" [workMix]="data.workMix" />
-          <app-perf-kpi-below-plan
-            [groups]="data.performance.kpiGroups"
-            [compareName]="compareName()"
-            (viewAll)="scrollTo('kpi-groups')"
-          />
-          <app-perf-attention
-            [members]="data.attentionMembers"
-            [employeeCount]="data.metrics.employeeCount"
-            [periodName]="data.period?.name ?? null"
-            [compareName]="compareName()"
-            (viewAll)="scrollTo('members')"
-          />
-          <app-perf-trend-chart [points]="data.performance.trend" [title]="text.trendTitle" />
-        </div>
-        <h2 class="divider">
-          <span>{{text.detail}}</span>
-        </h2>
-        <div class="grid">
+
+        <!-- Zone 1: KPI Table + Yearly Trend & Focus KPIs -->
+        <section class="dv-zone">
           <app-perf-kpi-group-table
-            [groups]="data.performance.kpiGroups"
+            [groups]="perfKpiGroups()"
+            [title]="text.kpiGroupsTitle"
+            [focusKpiIds]="focusKpiIds()"
             [compareName]="compareName()"
+            [showCampaign]="true"
+            [showScore]="false"
           />
-          <app-perf-profile-groups [positions]="data.performance.positions" />
-        </div>
-        <section class="members card" id="members" aria-labelledby="members-title">
+          <div class="dv-right-stack">
+            <app-perf-branch-line-chart
+              [trend]="data.performance.yearlyTrend"
+              [title]="text.trendTitle"
+              [periodType]="data.period?.periodType ?? 'MONTH'"
+              [activePeriodIndex]="activePeriodIndex()"
+              [compact]="true"
+            />
+            <app-perf-focus-kpi-card [items]="focusKpiRows()" />
+          </div>
+        </section>
+
+        <!-- Zone 2: Department Campaigns + Reach & Conversion Funnel -->
+        <section class="dv-zone">
+          <app-perf-campaign-pace
+            [campaigns]="campaignItems()"
+            [title]="bp.deptCampaignsTitle"
+            [compact]="true"
+            [failed]="campaignsFailed()"
+            (retry)="loadCampaigns()"
+          />
+          <app-perf-campaign-funnel [campaigns]="campaignItems()" />
+        </section>
+
+        <!-- Zone 3: Members Breakdown -->
+        <section class="members-card" id="members" aria-labelledby="members-title">
           <div class="members-head">
             <h2 id="members-title">{{text.membersTitle}}</h2>
-            @if (compareName(); as name) {
-              <span class="legend"
-                ><i class="up"></i>{{text.legendUp}} {{name}} <i class="down"></i
-                >{{text.legendDown}} {{name}}</span
-              >
-            }
             <form class="member-filters" (ngSubmit)="filterMembers()">
               <input
                 type="search"
-                class="input"
+                class="m-input"
                 name="keyword"
                 [(ngModel)]="keyword"
                 [placeholder]="text.searchMember"
                 [attr.aria-label]="text.searchMember"
               />
               <select
-                class="select"
+                class="m-select"
                 name="position"
                 [(ngModel)]="jobPositionId"
                 (ngModelChange)="filterMembers()"
@@ -177,7 +184,7 @@
                 }
               </select>
               <select
-                class="select"
+                class="m-select"
                 name="status"
                 [(ngModel)]="status"
                 (ngModelChange)="filterMembers()"
@@ -189,7 +196,7 @@
                 }
               </select>
               <select
-                class="select"
+                class="m-select"
                 name="sort"
                 [(ngModel)]="sort"
                 (ngModelChange)="filterMembers()"
@@ -201,10 +208,11 @@
               </select>
             </form>
           </div>
+
           @if (membersFailed()) {
-            <div class="state-card state-error" role="alert">
-              <p>{{text.loadError}}</p>
-              <button type="button" class="button button-secondary" (click)="filterMembers()">
+            <div class="alert-banner" role="alert">
+              <span>{{text.loadError}}</span>
+              <button type="button" class="btn-outline" (click)="filterMembers()">
                 {{text.retry}}
               </button>
             </div>
@@ -216,21 +224,17 @@
               [compareName]="compareName()"
             />
           }
-          <div class="toolbar-actions">
-            <button
-              type="button"
-              class="button button-secondary"
-              [disabled]="page <= 1"
-              (click)="nextPage(-1)"
-            >
+
+          <div class="members-pager">
+            <button type="button" class="btn-outline" [disabled]="page <= 1" (click)="nextPage(-1)">
               {{text.previous}}
             </button>
-            <span class="page-indicator"
-              >{{text.page}} {{members().page}} / {{totalPages()}}</span
-            >
+            <span class="page-indicator num">
+              {{text.page}} {{members().page}} / {{totalPages()}}
+            </span>
             <button
               type="button"
-              class="button button-secondary"
+              class="btn-outline"
               [disabled]="page >= totalPages()"
               (click)="nextPage(1)"
             >
@@ -239,7 +243,7 @@
           </div>
         </section>
       } @else {
-        <div class="state-card">
+        <div class="empty-card">
           <p>{{text.noDepartments}}</p>
         </div>
       }

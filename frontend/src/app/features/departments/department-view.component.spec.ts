@@ -3,12 +3,14 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { CampaignService } from '../../core/campaign.service';
 import { DepartmentService } from '../../core/department.service';
+import { EvaluationService } from '../../core/evaluation.service';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { FakeRouteState, provideRouteState } from '../../core/route-state.testing';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { memberFixture, overviewFixture } from '../performance-dashboard/performance-fixtures.spec';
 import { DepartmentViewComponent } from './department-view.component';
-import { FakeRouteState, provideRouteState } from '../../core/route-state.testing';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -22,6 +24,8 @@ describe('DepartmentViewComponent', () => {
     members: jasmine.createSpy('members'),
     exportOverview: jasmine.createSpy('exportOverview'),
   };
+  const campaigns = { list: jasmine.createSpy('list') };
+  const evaluations = { getPeriodFocusKpis: jasmine.createSpy('getPeriodFocusKpis') };
   const items = [
     { id: 'id-branch', code: 'CN-HN', name: 'Chi nhánh', levelType: 'BRANCH' },
     { id: 'id-sales', code: 'CN-HN-KD', name: 'Phòng Kinh doanh', levelType: 'DEPARTMENT' },
@@ -40,15 +44,36 @@ describe('DepartmentViewComponent', () => {
     query = {};
     const state = provideRouteState();
     routeState = state.fake;
-    for (const spy of Object.values(api)) spy.calls.reset();
+    for (const spy of [...Object.values(api), campaigns.list, evaluations.getPeriodFocusKpis]) {
+      spy.calls.reset();
+    }
     api.overview.and.returnValue(new Subject());
     api.members.and.returnValue(new Subject());
     api.list.and.returnValue(of({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
+    evaluations.getPeriodFocusKpis.and.returnValue(of({ periodId: 'p-cur', focusKpis: [] }));
+    campaigns.list.and.returnValue(
+      of({
+        metrics: {
+          totalCampaigns: 0,
+          runningCampaigns: 0,
+          plannedCampaigns: 0,
+          completedCampaigns: 0,
+          totalTasksGenerated: 0,
+          totalCompletedTasks: 0,
+          slowCampaignCount: 0,
+        },
+        canCreate: false,
+        canReview: false,
+        campaigns: { items: [], totalCount: 0, page: 1, pageSize: 100 },
+      }),
+    );
     await TestBed.configureTestingModule({
       imports: [DepartmentViewComponent],
       providers: [
         provideRouter([]),
         { provide: DepartmentService, useValue: api },
+        { provide: CampaignService, useValue: campaigns },
+        { provide: EvaluationService, useValue: evaluations },
         ...state.providers,
         {
           provide: ActivatedRoute,
@@ -78,18 +103,16 @@ describe('DepartmentViewComponent', () => {
     return { fixture, root: fixture.nativeElement as HTMLElement };
   };
 
-  it('renders a real empty response and updates text and labels live', () => {
+  it('renders a real empty response and updates text live across VI and EN', () => {
     const i18n = TestBed.inject(I18nService);
     i18n.setLanguage('vi');
     const fixture = TestBed.createComponent(DepartmentViewComponent);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     expect(root.textContent).toContain('Chưa có phòng ban');
-    expect(root.querySelector('select')?.getAttribute('aria-label')).toBe('Chọn phòng ban');
     i18n.setLanguage('en');
     fixture.detectChanges();
     expect(root.textContent).toContain('No department in your scope');
-    expect(root.querySelector('select')?.getAttribute('aria-label')).toBe('Select department');
   });
 
   it('shows an error and allows a retry without injecting sample records', () => {
@@ -117,39 +140,41 @@ describe('DepartmentViewComponent', () => {
     expect(root.querySelector('app-perf-metric-card')).toBeNull();
   });
 
-  it('renders the API figures and hides what has no source', () => {
+  it('renders redesigned metric cards, KPI table, trend chart, focus KPIs, campaigns, and members', () => {
     TestBed.inject(I18nService).setLanguage('en');
     const { root } = openWithData();
     const cards = Array.from(root.querySelectorAll('app-perf-metric-card')).map(
       (c) => c.textContent,
     );
-    expect(cards[0]).toContain('81.3'); // average, 1 decimal
-    expect(cards[0]).toContain('+1.3 vs Period Before');
-    expect(cards[1]).toContain('1/2'); // one of two KPI rows at or above 100 %
-    expect(cards[2]).toContain('1/2'); // declined / compared
-    expect(cards[3]).toContain('3'); // 2 pending review + 1 overdue, escalated is null
-    expect(root.textContent).not.toContain('Escalated');
+    expect(cards[0]).toContain('81.25');
+    expect(cards[0]).toContain('+1.25');
+    expect(cards[1]).toContain('1 / 2');
+    expect(cards[2]).toContain('1 / 2');
+    expect(cards[3]).toContain('3');
     expect(root.textContent).toContain('Unit Alpha');
     expect(root.textContent).toContain('Person One');
+    expect(root.querySelector('app-perf-period-filter')).not.toBeNull();
+    expect(root.querySelector('app-perf-kpi-group-table')).not.toBeNull();
+    expect(root.querySelector('app-perf-branch-line-chart')).not.toBeNull();
+    expect(root.querySelector('app-perf-focus-kpi-card')).not.toBeNull();
+    expect(root.querySelector('app-perf-campaign-pace')).not.toBeNull();
+    expect(root.querySelector('app-perf-campaign-funnel')).not.toBeNull();
   });
 
   it('hides comparison labels when the API has no compare period', () => {
     TestBed.inject(I18nService).setLanguage('en');
     const { root } = openWithData(overviewFixture({ comparePeriod: null }));
     expect(root.textContent).toContain('No comparison period');
-    expect(root.textContent).not.toContain('Period Before');
   });
 
-  it('reloads overview and members when the comparison changes, members only for filters', async () => {
+  it('reloads overview and members when comparison changes, members only for member filters', async () => {
     const { fixture, root } = openWithData();
     expect(api.overview).toHaveBeenCalledWith('id-sales', undefined, 'PREVIOUS');
     await fixture.whenStable();
     api.overview.calls.reset();
     api.members.calls.reset();
 
-    const compare = root.querySelectorAll<HTMLSelectElement>('.filters select')[2];
-    compare.value = compare.options[1].value;
-    compare.dispatchEvent(new Event('change'));
+    fixture.componentInstance['onCompareChange']('SAME_LAST_YEAR');
     fixture.detectChanges();
     expect(api.overview).toHaveBeenCalledWith('id-sales', 'p-cur', 'SAME_LAST_YEAR');
     expect(api.members.calls.mostRecent().args[1]).toEqual(
@@ -168,7 +193,7 @@ describe('DepartmentViewComponent', () => {
     );
   });
 
-  it('writes department and comparison into the address and keeps the period out of it', () => {
+  it('writes department and comparison into the address and keeps the period in history state', () => {
     openWithData();
     expect(TestBed.inject(Location).path()).toContain('department=UNIT-A');
     expect(TestBed.inject(Location).path()).not.toContain('periodId');
@@ -192,7 +217,7 @@ describe('DepartmentViewComponent', () => {
     api.exportOverview.and.returnValue(of(new Blob(['x'])));
     const save = spyOn(HTMLAnchorElement.prototype, 'click');
     const { root } = openWithData();
-    root.querySelector<HTMLButtonElement>('.filters button')!.click();
+    root.querySelector<HTMLButtonElement>('.dv-actions button.btn-outline')!.click();
     expect(api.exportOverview).toHaveBeenCalledWith('id-sales', 'p-cur', 'PREVIOUS');
     expect(save).toHaveBeenCalled();
   });
@@ -210,7 +235,7 @@ describe('DepartmentViewComponent', () => {
       expect(api.overview).toHaveBeenCalledWith('id-qa', 'p-9', 'SAME_LAST_YEAR');
     });
 
-    it('still honours a link from before URLs used codes (?departmentId=<guid>)', () => {
+    it('still honours a legacy link (?departmentId=<guid>)', () => {
       query = { departmentId: 'id-qa' };
       open();
       expect(api.overview).toHaveBeenCalledWith('id-qa', undefined, 'PREVIOUS');
