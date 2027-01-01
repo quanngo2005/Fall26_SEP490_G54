@@ -1,475 +1,135 @@
+@let text = localization.review;
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
-      @if (loading() && dossier()) {
-        <div class="refresh-bar" aria-hidden="true"></div>
-      }
-      <div class="page-toolbar">
-        <div class="page-heading">
-          <p class="breadcrumb">{{localization.review.breadcrumb}}</p>
-          <p class="eyebrow">{{localization.review.eyebrow}}</p>
-        </div>
-        @if (submissionId()) {
-          <a class="button button-secondary" routerLink="/review-verify" [state]="{}">
-            {{localization.review.queueBack}}
-          </a>
-        }
-      </div>
-      @if (result(); as res) {
-        <div class="notice" role="status">
-          <span>
-            {{res.message}} · {{localization.review.verificationId}}
-            <span class="mono">{{res.verificationId}}</span> · {{decisionLabel(res.decision)}}
-          </span>
+    <main class="workspace-content" [class.has-drawer]="!!workId()">
+      @if (notice(); as message) {
+        <div
+          class="ui-banner"
+          [class.tone-success]="message.tone === 'success'"
+          [class.tone-danger]="message.tone === 'error'"
+          role="status"
+        >
+          <span>{{message.text}}</span>
           <button
             type="button"
-            (click)="dismissResult()"
+            class="ui-action-btn"
             [attr.aria-label]="localization.common.close"
+            (click)="notice.set(null)"
           >
             ×
           </button>
         </div>
       }
-      @if (errorKey()) {
-        <div class="notice is-error" role="alert">
-          <span>{{errorText()}}</span>
+
+      <header class="ui-page-header">
+        <div class="ui-page-heading">
+          <p class="ui-breadcrumb">{{localization.myWork.home}} / {{text.title}}</p>
+          <h1 class="ui-page-title">{{text.title}}</h1>
         </div>
-      }
-      @if (loading() && !dossier()) {
+        @if (queue().length > 0) {
+          <span class="muted">{{i18n.translate('review.count', { count: total() })}}</span>
+        }
+      </header>
+
+      @if (queueState() === 'error' && queue().length === 0 && !selectedId()) {
+        <div class="state-card" role="alert">
+          <p>{{text.queueError}}</p>
+          <button type="button" class="button button-secondary" (click)="loadQueue()">
+            {{text.retry}}
+          </button>
+        </div>
+      } @else if (isEmpty()) {
         <div class="state-card" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          <p>{{localization.review.loading}}</p>
+          <p>{{text.empty}}</p>
         </div>
-      } @else if (failed()) {
-        <div class="state-card state-error" role="alert">
-          <p>
-            {{submissionId()
-                ? notFound()
-                  ? localization.review.notFound
-                  : localization.review.loadError
-                : localization.review.queueError}}
-          </p>
-          @if (!submissionId() || !notFound()) {
-            <button type="button" class="button button-secondary" (click)="refresh()">
-              {{localization.review.retry}}
-            </button>
-          }
-        </div>
-      } @else if (queue(); as page) {
-        <section class="panel surface-card" aria-labelledby="verification-queue-title">
-          <div class="panel-heading">
-            <h2 id="verification-queue-title">{{localization.review.queueTitle}}</h2>
-          </div>
-          @if (page.items.length === 0) {
-            <p role="status">{{localization.review.queueEmpty}}</p>
-          } @else {
-            <div class="table-wrap">
-              <table aria-labelledby="verification-queue-title">
-                <thead>
-                  <tr>
-                    <th scope="col">{{localization.review.queueWork}}</th>
-                    <th scope="col">{{localization.review.submitter}}</th>
-                    <th scope="col">{{localization.review.submittedAt}}</th>
-                    <th scope="col">{{localization.review.queueStatus}}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (item of page.items; track item.submissionId) {
-                    <tr>
-                      <td>
-                        <a
-                          routerLink="/review-verify"
-                          [state]="{ submissionId: item.submissionId }"
-                        >
-                          {{item.workTitle}}
-                        </a>
-                        <div class="muted mono">{{item.submissionCode}}</div>
-                      </td>
-                      <td>{{item.submitterName}}</td>
-                      <td class="mono">
-                        {{i18n.formatDate(item.submittedAt, 'DD/MM/YYYY HH:mm')}}
-                      </td>
-                      <td>
-                        <span class="status-badge is-warning">{{statusLabel(item.status)}}</span>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-          @if (page.page > 1 || hasNextPage()) {
-            <div class="queue-pagination">
-              <button
-                type="button"
-                class="button button-secondary"
-                [disabled]="page.page <= 1"
-                (click)="openQueuePage(page.page - 1)"
-              >
-                {{localization.review.queuePrevious}}
-              </button>
-              <button
-                type="button"
-                class="button button-secondary"
-                [disabled]="!hasNextPage()"
-                (click)="openQueuePage(page.page + 1)"
-              >
-                {{localization.review.queueNext}}
-              </button>
-            </div>
-          }
-        </section>
-      } @else if (dossier(); as d) {
-        <section class="hero surface-card">
-          <div class="hero-mark" aria-hidden="true">{{initials(d.submitter.fullName)}}</div>
-          <div class="hero-copy">
-            <div class="title-line">
-              <h1>{{d.workTitle}}</h1>
-              <span
-                class="status-badge"
-                [class.is-warning]="canDecide()"
-                [class.is-muted]="d.status === 'WITHDRAWN' || d.status === 'DRAFT'"
-                [class.is-danger]="d.status === 'REJECTED'"
-                >{{statusLabel(d.status)}}</span
-              >
-            </div>
-            <p>
-              <span class="mono">{{d.submissionCode}}</span> · {{d.workCode}} ·
-              {{localization.review.attemptNumber}} {{d.submissionNo}}
-            </p>
-          </div>
-        </section>
-
-        <div class="verify-grid">
-          <section class="panel surface-card" aria-labelledby="dossier-title">
-            <div class="panel-heading">
-              <div>
-                <h2 id="dossier-title">{{localization.review.deliverables}}</h2>
-                <p>{{localization.review.deliverablesHint}}</p>
-              </div>
-            </div>
-            <dl class="detail-list">
-              <div>
-                <dt>{{localization.review.submitter}}</dt>
-                <dd>
-                  {{d.submitter.fullName}}
-                  <span class="mono muted">({{d.submitter.employeeCode}})</span>
-                </dd>
-              </div>
-              <div>
-                <dt>{{localization.review.position}}</dt>
-                <dd>{{d.submitter.jobPosition}} · {{d.submitter.department}}</dd>
-              </div>
-              <div>
-                <dt>{{localization.review.submittedAt}}</dt>
-                <dd class="mono">{{i18n.formatDate(d.submittedAt, 'DD/MM/YYYY HH:mm')}}</dd>
-              </div>
-            </dl>
-
-            <h3 class="section-title">{{localization.review.declaredOutput}}</h3>
-            <div class="table-wrap">
-              <table [attr.aria-label]="localization.review.outputTable">
-                <thead>
-                  <tr>
-                    <th scope="col">{{localization.review.kpi}}</th>
-                    <th scope="col" class="num">{{localization.review.submittedQuantity}}</th>
-                    <th scope="col">{{localization.review.unit}}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @if (d.kpiItem; as item) {
-                    <tr>
-                      <td>
-                        <strong>{{item.kpiName}}</strong>
-                        <div class="muted mono">{{item.kpiCode}}</div>
-                      </td>
-                      <td class="num mono">{{display(item.declaredValue)}}</td>
-                      <td>{{item.unit}}</td>
-                    </tr>
-                  } @else {
-                    <tr>
-                      <td colspan="3" class="empty-cell">{{localization.review.noKpiItem}}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-
-            <h3 class="section-title">{{localization.review.narrative}}</h3>
-            <p class="narrative">{{narrativeText(d.narrative)}}</p>
-
-            <h3 class="section-title">
-              {{localization.review.attachments}} ({{d.evidenceFiles.length}})
-            </h3>
-            <ul class="file-list">
-              @for (file of d.evidenceFiles; track file.fileId) {
-                <li>
-                  <div class="file-meta">
-                    <strong>{{file.fileName}}</strong>
-                    <span class="muted mono"
-                      >{{file.mimeType ?? localization.review.notAvailable}} ·
-                      {{size(file.fileSize)}}</span
-                    >
-                  </div>
-                  <button
-                    type="button"
-                    class="button button-secondary file-preview-btn"
-                    (click)="openEvidence(file)"
-                  >
-                    {{localization.review.previewFile}}
-                  </button>
-                </li>
-              } @empty {
-                <li class="muted">{{localization.review.noFiles}}</li>
-              }
-            </ul>
-            @if (previewFailed()) {
-              <p class="field-error" role="alert">{{localization.review.previewFailed}}</p>
-            }
-
-            <h3 class="section-title">{{localization.review.historyTitle}}</h3>
-            <div class="table-wrap">
-              <table [attr.aria-label]="localization.review.historyTitle">
-                <thead>
-                  <tr>
-                    <th scope="col">{{localization.review.round}}</th>
-                    <th scope="col">{{localization.review.decisionLabel}}</th>
-                    <th scope="col">{{localization.review.verifier}}</th>
-                    <th scope="col">{{localization.review.time}}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (item of history(); track item.verificationId) {
-                    <tr>
-                      <td class="mono">{{item.roundNo}}</td>
-                      <td>
-                        <span
-                          class="status-badge"
-                          [class.is-warning]="item.decision === 'REVISION_REQUIRED'"
-                          [class.is-danger]="item.decision === 'REJECTED'"
-                          [class.is-muted]="item.decision === 'PENDING'"
-                          >{{decisionLabel(item.decision)}}</span
-                        >
-                        @if (item.comment) {
-                          <div class="muted">{{item.comment}}</div>
-                        }
-                      </td>
-                      <td>{{item.verifierFullName}}</td>
-                      <td class="mono">
-                        {{item.verifiedAt
-                            ? i18n.formatDate(item.verifiedAt, 'DD/MM/YYYY HH:mm')
-                            : localization.review.notAvailable}}
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="4" class="empty-cell">{{localization.review.noHistory}}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel surface-card" aria-labelledby="decision-title">
-            <div class="panel-heading">
-              <div>
-                <h2 id="decision-title">{{localization.review.decisionTitle}}</h2>
-                <p>{{localization.review.decisionHint}}</p>
-              </div>
-            </div>
-            @if (!canDecide()) {
-              <p class="panel-footnote" role="status">{{localization.review.notDecidable}}</p>
-            } @else {
-              <form (ngSubmit)="openConfirm()" class="decision-form">
-                <fieldset class="standards">
-                  <legend>{{localization.review.standards}}</legend>
-                  @for (standard of standards(); track standard.id) {
-                    <label class="checkbox">
-                      <input
-                        type="checkbox"
-                        [name]="'std-' + standard.id"
-                        [checked]="standard.passed"
-                        (change)="toggleStandard(standard.id)"
-                      />
-                      {{standard.name}}
-                    </label>
-                  } @empty {
-                    <p class="muted">{{localization.review.noStandards}}</p>
-                  }
-                </fieldset>
-
-                <fieldset class="choices">
-                  <legend>{{localization.review.approvalDecision}}</legend>
-                  <label class="choice" [class.is-selected]="decision() === 'APPROVED'">
-                    <input
-                      type="radio"
-                      name="decision"
-                      value="APPROVED"
-                      [checked]="decision() === 'APPROVED'"
-                      (change)="selectDecision('APPROVED')"
-                    />
-                    {{localization.review.approved}}
-                  </label>
-                  <label class="choice" [class.is-selected]="decision() === 'REVISION_REQUIRED'">
-                    <input
-                      type="radio"
-                      name="decision"
-                      value="REVISION_REQUIRED"
-                      [checked]="decision() === 'REVISION_REQUIRED'"
-                      (change)="selectDecision('REVISION_REQUIRED')"
-                    />
-                    {{localization.review.revision}}
-                  </label>
-                  <label class="choice" [class.is-selected]="decision() === 'REJECTED'">
-                    <input
-                      type="radio"
-                      name="decision"
-                      value="REJECTED"
-                      [checked]="decision() === 'REJECTED'"
-                      (change)="selectDecision('REJECTED')"
-                    />
-                    {{localization.review.rejected}}
-                  </label>
-                  @if (showValidation() && !decision()) {
-                    <p class="field-error" role="alert">
-                      {{localization.review.decisionRequired}}
-                    </p>
-                  }
-                </fieldset>
-
-                @if (decision()) {
-                  <div class="field">
-                    <label for="feedback">
-                      {{localization.review.feedback}}
-                      @if (feedbackRequired()) {
-                        <span aria-hidden="true">*</span>
-                      }
-                    </label>
-                    <textarea
-                      id="feedback"
-                      class="textarea"
-                      name="feedback"
-                      maxlength="2000"
-                      [value]="feedback()"
-                      (input)="feedback.set($any($event.target).value)"
-                      [placeholder]="localization.review.feedbackPlaceholder"
-                    ></textarea>
-                    @if (showValidation() && !feedbackValid()) {
-                      <p class="field-error" role="alert">
-                        {{localization.review.feedbackShortError}}
-                      </p>
-                    }
-                  </div>
-                }
-
-                @if (decision() === 'REVISION_REQUIRED') {
-                  <div class="field">
-                    <label for="deadline">{{localization.review.resubmitDeadline}} *</label>
-                    <input
-                      id="deadline"
-                      class="input mono"
-                      type="datetime-local"
-                      name="deadline"
-                      [value]="deadline()"
-                      (input)="deadline.set($any($event.target).value)"
-                    />
-                    @if (showValidation() && !deadlineValid()) {
-                      <p class="field-error" role="alert">
-                        {{localization.review.deadlineError}}
-                      </p>
-                    }
-                  </div>
-                }
-
-                <button type="submit" class="button button-primary" [disabled]="submitting()">
-                  {{localization.review.confirmDecision}}
-                </button>
-              </form>
-            }
-          </section>
+      } @else if (queue().length === 0 && !selectedId()) {
+        <div class="state-card" role="status">
+          <p>{{localization.workPanel.loading}}</p>
         </div>
       } @else {
-        <div class="state-card">
-          <p>{{localization.review.empty}}</p>
+        <div class="split" [class.shows-record]="showsRecord()">
+          <nav class="queue" [attr.aria-label]="text.queue">
+            <p class="caption">{{text.oldestFirst}}</p>
+            @for (item of queue(); track item.submissionId) {
+              <button
+                type="button"
+                class="item"
+                [class.is-active]="item.submissionId === selectedId()"
+                [attr.aria-current]="item.submissionId === selectedId() ? 'true' : null"
+                [disabled]="saving()"
+                (click)="pick(item.submissionId)"
+              >
+                <span class="top">
+                  <strong>{{item.customerName ?? item.workTitle}}</strong>
+                  <span>{{waiting(item)}}</span>
+                </span>
+                <small>{{item.workTypeName ?? localization.myWork.noType}}</small>
+                <small>
+                  {{item.submitterName}} ({{item.submitterEmployeeCode}})
+                  @if (item.submissionNo > 1) {
+                    · {{i18n.translate('review.version', { no: item.submissionNo })}}
+                  }
+                </small>
+              </button>
+            } @empty {
+              <p class="caption">{{queueState() === 'ready' ? text.empty : ''}}</p>
+            }
+            @if (queueState() === 'error') {
+              <p class="caption" role="alert">{{text.queueError}}</p>
+            }
+            @if (queue().length > 0 && queue().length < total()) {
+              <button
+                type="button"
+                class="more"
+                [disabled]="queueState() === 'loading'"
+                (click)="loadMore()"
+              >
+                {{text.more}}
+              </button>
+            }
+          </nav>
+
+          <section class="panel" [attr.aria-busy]="recordState() === 'loading'">
+            <button type="button" class="back" (click)="showsRecord.set(false)">
+              {{text.back}}
+            </button>
+            @if (record(); as r) {
+              <app-review-dossier
+                [record]="r"
+                [today]="today()"
+                [own]="own()"
+                [canOpenWork]="canOpenWork()"
+                [hasNext]="!!nextId()"
+                [saving]="saving()"
+                (openWork)="workId.set($event)"
+                (decide)="decide($event)"
+                (next)="next()"
+              />
+            } @else if (recordState() === 'error') {
+              <div role="alert">
+                <p>{{text.loadError}}</p>
+                <button type="button" class="button button-secondary" (click)="loadRecord()">
+                  {{text.retry}}
+                </button>
+              </div>
+            } @else {
+              <p class="muted" role="status">{{localization.workPanel.loading}}</p>
+            }
+          </section>
         </div>
       }
     </main>
   </div>
-
-  @if (confirmOpen()) {
-    <div
-      animate.leave="g54-leave-fade"
-      class="modal-backdrop"
-      (click)="closeConfirm()"
-      role="presentation"
-    >
-      <div
-        animate.leave="g54-leave-pop"
-        class="modal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        tabindex="-1"
-        (click)="$event.stopPropagation()"
-        (keydown.escape)="closeConfirm()"
-      >
-        <div class="modal-header">
-          <h2 id="confirm-title">{{localization.review.confirmTitle}}</h2>
-          <button
-            type="button"
-            class="modal-close"
-            (click)="closeConfirm()"
-            [attr.aria-label]="localization.common.close"
-          >
-            ×
-          </button>
-        </div>
-        <div class="modal-body">
-          <p>
-            {{localization.review.confirmPrompt}}
-            <strong class="mono">{{dossier()?.submissionCode}}</strong>
-          </p>
-          <dl class="detail-list">
-            <div>
-              <dt>{{localization.review.decisionLabel}}</dt>
-              <dd>{{decisionLabel(decision() ?? '')}}</dd>
-            </div>
-            @if (decision() === 'REVISION_REQUIRED') {
-              <div>
-                <dt>{{localization.review.deadlineLabel}}</dt>
-                <dd class="mono">{{i18n.formatDate(deadline(), 'DD/MM/YYYY HH:mm')}}</dd>
-              </div>
-            }
-            @if (feedback().trim()) {
-              <div class="full-row">
-                <dt>{{localization.review.feedbackLabel}}</dt>
-                <dd>{{feedback()}}</dd>
-              </div>
-            }
-          </dl>
-        </div>
-        <div class="modal-footer">
-          <button
-            type="button"
-            class="button button-secondary"
-            (click)="closeConfirm()"
-            [disabled]="submitting()"
-          >
-            {{localization.common.cancel}}
-          </button>
-          <button
-            type="button"
-            class="button button-primary"
-            (click)="confirm()"
-            [disabled]="submitting()"
-          >
-            {{submitting() ? localization.review.submitting : localization.review.confirmAction}}
-          </button>
-        </div>
-      </div>
-    </div>
-  }
 </div>
+
+@if (workId(); as id) {
+  <app-work-detail-drawer
+    [workId]="id"
+    [today]="today()"
+    (openWork)="workId.set($event)"
+    (closed)="workId.set(null)"
+    (changed)="workChanged()"
+  />
+}

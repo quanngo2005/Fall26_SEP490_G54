@@ -1,0 +1,25 @@
+@let text = localization.workPanel;
+<ul class="codes">
+  @for (code of codes(); track code.id) {
+    <li>
+      <div>
+        <strong>{{code.transactionCode}}</strong>
+        <span class="muted">{{note(code)}}</span>
+      </div>
+      <app-status-badge [tone]="badge(code).tone">{{badge(code).label}}</app-status-badge>
+      @if (removable().includes(code)) {
+        <button
+          type="button"
+          class="link"
+          [disabled]="busy()"
+          [attr.aria-label]="
+            i18n.translate('workPanel.codes.removeLabel', { code: code.transactionCode })
+          "
+          (click)="remove.emit(code)"
+        >
+          {{text.codes.remove}}
+        </button>
+      }
+    </li>
+  }
+</ul>

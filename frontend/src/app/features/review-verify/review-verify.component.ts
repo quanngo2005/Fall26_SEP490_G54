@@ -1,334 +1,253 @@
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { PagedResult } from '../../core/paged-result.model';
-import {
-  catchError,
-  EMPTY,
-  finalize,
-  forkJoin,
-  Observable,
-  of,
-  Subject,
-  switchMap,
-  tap,
-} from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouteStateService } from '../../core/route-state.service';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, EMPTY, forkJoin, map, of, Subject, switchMap, tap } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
+import { EmployeeService } from '../../core/employee.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
-import {
-  ControlStandard,
-  DecisionType,
-  EvidenceItem,
-  VerificationDecisionPayload,
-  VerificationDecisionResult,
-  VerificationDossier,
-  VerificationHistoryItem,
-  VerificationQueueItem,
-} from '../../core/verification.models';
+import { FULL_ACCESS_PERMISSION, normalizePermission } from '../../core/organization.guard';
+import { ResultSubmissionService } from '../../core/result-submission.service';
+import { RouteStateService, stateValue } from '../../core/route-state.service';
+import { VerificationDecisionPayload, VerificationQueueItem } from '../../core/verification.models';
 import { VerificationService } from '../../core/verification.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { displayBytes, displayNumber, initials, submissionText } from '../../shared/ui/display';
-import { openBlob } from '../appeals/appeal-display';
+import { WorkDetailDrawerComponent } from '../work-board/work-detail-drawer.component';
+import { businessClock } from '../work-board/work-board.utils';
+import { wrongCodes } from '../work-detail/work-panel.utils';
+import { ReviewDossierComponent } from './review-dossier.component';
+import {
+  dossierLabel,
+  hasKpi,
+  nextAfter,
+  ReviewRecord,
+  reviewRecord,
+  waitingDays,
+} from './review-verify.utils';
 
-const MIN_FEEDBACK_LENGTH = 10;
-const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
+const PAGE_SIZE = 50;
 
+/** M8: the submissions waiting for a decision on the left, the chosen one with its codes on the right. */
 @Component({
   selector: 'app-review-verify',
-  standalone: true,
-  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent],
+  imports: [HeaderComponent, ReviewDossierComponent, SidebarComponent, WorkDetailDrawerComponent],
   templateUrl: './review-verify.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
-    '../../shared/ui/workspace-page.part2.scss',
-    '../../shared/ui/modal.scss',
+    '../../shared/ui/drawer.scss',
     './review-verify.component.scss',
   ],
-  host: {
-    '(document:keydown.escape)': 'closeConfirm()',
-  },
 })
 export class ReviewVerifyComponent extends LocalizedComponent {
-  private readonly api = inject(VerificationService);
-  private readonly routeState = inject(RouteStateService);
+  private readonly verifications = inject(VerificationService);
+  private readonly submissions = inject(ResultSubmissionService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly reload = new Subject<void>();
+  private readonly queueRequests = new Subject<number>();
+  private readonly recordRequests = new Subject<string>();
+  private page = 1;
 
-  protected readonly submissionId = signal<string | null>(null);
-  protected readonly queuePage = signal(1);
-  protected readonly queue = signal<PagedResult<VerificationQueueItem> | null>(null);
-  protected readonly hasNextPage = computed(() => {
-    const page = this.queue();
-    return page !== null && page.page * page.pageSize < page.totalCount;
-  });
-  protected readonly dossier = signal<VerificationDossier | null>(null);
-  protected readonly history = signal<VerificationHistoryItem[]>([]);
-  protected readonly standards = signal<ControlStandard[]>([]);
-  protected readonly loading = signal(true);
-  protected readonly failed = signal(false);
-  protected readonly notFound = signal(false);
+  protected readonly today = signal(businessClock(new Date()).date);
+  protected readonly queue = signal<readonly VerificationQueueItem[]>([]);
+  protected readonly total = signal(0);
+  protected readonly queueState = signal<'loading' | 'ready' | 'error'>('loading');
+  protected readonly selectedId = signal<string | null>(null);
+  /** On a narrow screen the list and the submission take turns; true shows the submission. */
+  protected readonly showsRecord = signal(false);
+  protected readonly record = signal<ReviewRecord | null>(null);
+  protected readonly recordState = signal<'loading' | 'ready' | 'error'>('loading');
+  protected readonly saving = signal(false);
+  protected readonly notice = signal<{ tone: 'success' | 'error'; text: string } | null>(null);
+  protected readonly workId = signal<string | null>(null);
 
-  protected readonly decision = signal<DecisionType | null>(null);
-  protected readonly feedback = signal('');
-  protected readonly deadline = signal('');
-  protected readonly confirmOpen = signal(false);
-  protected readonly submitting = signal(false);
-  protected readonly result = signal<VerificationDecisionResult | null>(null);
-  protected readonly errorKey = signal<string | null>(null);
-  protected readonly previewFailed = signal(false);
-  protected readonly showValidation = signal(false);
-
-  protected readonly canDecide = computed(() => {
-    const status = this.dossier()?.status;
-    return !!status && DECIDABLE.includes(status);
-  });
-  protected readonly feedbackRequired = computed(
-    () => this.decision() === 'REVISION_REQUIRED' || this.decision() === 'REJECTED',
+  private readonly me = toSignal(
+    inject(EmployeeService)
+      .me()
+      .pipe(
+        map((me) => me.id),
+        // The server refuses an own submission anyway.
+        catchError(() => of(null)),
+      ),
+    { initialValue: null },
   );
-  protected readonly feedbackValid = computed(
-    () => !this.feedbackRequired() || this.feedback().trim().length >= MIN_FEEDBACK_LENGTH,
+  protected readonly own = computed(
+    () => !!this.me() && this.record()?.dossier.submitter.employeeId === this.me(),
   );
-  protected readonly deadlineValid = computed(() => {
-    if (this.decision() !== 'REVISION_REQUIRED') return true;
-    const time = new Date(this.deadline()).getTime();
-    return Number.isFinite(time) && time > Date.now();
-  });
-  protected readonly formValid = computed(
-    () => this.decision() !== null && this.feedbackValid() && this.deadlineValid(),
+  protected readonly canOpenWork = computed(() =>
+    (this.auth.currentUser()?.permissions ?? [])
+      .map(normalizePermission)
+      .some((code) => code === 'WORK_READ' || code === FULL_ACCESS_PERMISSION),
+  );
+  protected readonly nextId = computed(() => nextAfter(this.queue(), this.selectedId() ?? ''));
+  protected readonly isEmpty = computed(
+    () => this.queueState() === 'ready' && this.queue().length === 0 && !this.selectedId(),
   );
 
   constructor() {
     super();
-    this.reload
+    this.queueRequests
       .pipe(
-        switchMap(() => {
-          const id = this.submissionId();
-          this.loading.set(true);
-          this.failed.set(false);
-          this.notFound.set(false);
-          const request: Observable<unknown> = id
-            ? forkJoin({
-                dossier: this.api.dossier(id),
-                // History is supplementary; the dossier must still render when it is unavailable.
-                history: this.api.history(id).pipe(catchError(() => of([]))),
-              }).pipe(tap(({ dossier, history }) => this.apply(dossier, history)))
-            : this.api.queue(this.queuePage()).pipe(tap((page) => this.queue.set(page)));
-          return request.pipe(
-            catchError((error: unknown) => {
-              this.notFound.set(error instanceof HttpErrorResponse && error.status === 404);
-              this.failed.set(true);
+        switchMap((page) =>
+          this.verifications.queue(page, PAGE_SIZE).pipe(
+            tap((result) => {
+              this.page = page;
+              this.total.set(result.totalCount);
+              this.queue.update((list) => (page === 1 ? result.items : [...list, ...result.items]));
+              this.queueState.set('ready');
+              const first = result.items[0];
+              if (!this.selectedId() && first) this.select(first.submissionId);
+            }),
+            catchError(() => {
+              this.queueState.set('error');
               return EMPTY;
             }),
-            finalize(() => this.loading.set(false)),
-          );
-        }),
-        takeUntilDestroyed(this.destroyRef),
+          ),
+        ),
+        takeUntilDestroyed(),
       )
       .subscribe();
-
-    this.routeState
-      .watch('submissionId')
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((id) => {
-        this.submissionId.set(id);
-        this.dossier.set(null);
-        this.history.set([]);
-        this.result.set(null);
-        this.queue.set(null);
-        this.queuePage.set(1);
-        this.decision.set(null);
-        this.feedback.set('');
-        this.deadline.set('');
-        this.confirmOpen.set(false);
-        this.errorKey.set(null);
-        this.previewFailed.set(false);
-        this.showValidation.set(false);
-        this.reload.next();
-      });
-  }
-
-  protected openQueuePage(page: number): void {
-    this.queuePage.set(page);
-    this.refresh();
-  }
-
-  protected refresh(): void {
-    this.reload.next();
-  }
-
-  protected toggleStandard(id: string): void {
-    this.standards.update((list) =>
-      list.map((standard) =>
-        standard.id === id ? { ...standard, passed: !standard.passed } : standard,
-      ),
-    );
-  }
-
-  protected selectDecision(decision: DecisionType): void {
-    this.decision.set(decision);
-    this.errorKey.set(null);
-  }
-
-  protected openEvidence(file: EvidenceItem): void {
-    this.previewFailed.set(false);
-    this.api
-      .evidence(file.fileId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (blob) => openBlob(blob),
-        error: () => this.previewFailed.set(true),
-      });
-  }
-
-  protected narrativeText(raw: string | null): string {
-    return submissionText(raw) || this.localization.review.notAvailable;
-  }
-
-  protected openConfirm(): void {
-    this.showValidation.set(true);
-    if (!this.formValid()) return;
-    this.errorKey.set(null);
-    this.confirmOpen.set(true);
-  }
-
-  protected closeConfirm(): void {
-    if (!this.submitting()) this.confirmOpen.set(false);
-  }
-
-  protected confirm(): void {
-    const id = this.submissionId();
-    const decision = this.decision();
-    if (!id || !decision || !this.formValid() || this.submitting()) return;
-    const payload: VerificationDecisionPayload = {
-      decision,
-      feedback: this.feedback().trim() || null,
-      resubmitDeadline:
-        decision === 'REVISION_REQUIRED' ? new Date(this.deadline()).toISOString() : null,
-      checklistResults: this.standards().map((standard) => ({
-        standardId: standard.id,
-        isPassed: standard.passed,
-      })),
-    };
-    this.submitting.set(true);
-    this.api
-      .submitDecision(id, payload)
+    this.recordRequests
       .pipe(
-        finalize(() => this.submitting.set(false)),
-        takeUntilDestroyed(this.destroyRef),
+        switchMap((id) =>
+          this.verifications.dossier(id).pipe(
+            switchMap((dossier) =>
+              forkJoin({
+                dossier: of(dossier),
+                submissions: this.submissions.getSubmissionsByWork(dossier.workId),
+              }),
+            ),
+            map(({ dossier, submissions }) => reviewRecord(dossier, submissions)),
+            tap((record) => {
+              this.record.set(record);
+              this.recordState.set('ready');
+            }),
+            catchError(() => {
+              this.record.set(null);
+              this.recordState.set('error');
+              return EMPTY;
+            }),
+          ),
+        ),
+        takeUntilDestroyed(),
       )
+      .subscribe();
+    inject(RouteStateService)
+      .watchState()
+      .pipe(takeUntilDestroyed())
+      .subscribe((state) => {
+        const id = stateValue(state, 'submissionId');
+        if (id) this.pick(id);
+      });
+    this.loadQueue();
+  }
+
+  protected loadQueue(): void {
+    this.queueState.set('loading');
+    this.queueRequests.next(1);
+  }
+
+  protected loadMore(): void {
+    this.queueState.set('loading');
+    this.queueRequests.next(this.page + 1);
+  }
+
+  protected pick(id: string): void {
+    this.notice.set(null);
+    this.showsRecord.set(true);
+    this.select(id);
+  }
+
+  protected loadRecord(): void {
+    const id = this.selectedId();
+    if (!id) return;
+    this.recordState.set('loading');
+    this.recordRequests.next(id);
+  }
+
+  protected next(): void {
+    const id = this.nextId();
+    if (id) this.pick(id);
+    this.loadQueue();
+  }
+
+  /** The work changed in its panel, so what is on this page may be out of date. */
+  protected workChanged(): void {
+    this.loadRecord();
+    this.loadQueue();
+  }
+
+  protected decide(payload: VerificationDecisionPayload): void {
+    const record = this.record();
+    if (!record || this.saving()) return;
+    this.saving.set(true);
+    this.notice.set(null);
+    this.verifications
+      .submitDecision(record.dossier.submissionId, payload)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (result) => {
-          if (this.submissionId() !== id) return;
-          this.confirmOpen.set(false);
-          this.result.set(result);
-          this.decision.set(null);
-          this.feedback.set('');
-          this.deadline.set('');
-          this.showValidation.set(false);
-          this.reload.next();
+        next: () => {
+          this.saving.set(false);
+          this.notice.set({ tone: 'success', text: this.doneText(record, payload) });
+          this.moveOn();
         },
         error: (error: unknown) => {
-          if (this.submissionId() !== id) return;
-          this.confirmOpen.set(false);
-          this.errorKey.set(this.errorKeyFor(error));
+          this.saving.set(false);
+          this.notice.set({ tone: 'error', text: this.failure(error) });
+          // Somebody else, or Core, was faster: show what the submission is now.
+          if (error instanceof HttpErrorResponse && error.status === 409) this.workChanged();
         },
       });
   }
 
-  protected dismissResult(): void {
-    this.result.set(null);
+  protected waiting(item: VerificationQueueItem): string {
+    const count = waitingDays(item.submittedAt, this.today());
+    return count === 0
+      ? this.localization.review.sentToday
+      : this.i18n.translate(count === 1 ? 'review.waitingOne' : 'review.waiting', { count });
   }
 
-  protected errorText(): string {
-    const key = this.errorKey();
-    return key ? this.i18n.translate(key) : '';
+  /** To the submission behind the decided one; the list is then read again. */
+  private moveOn(): void {
+    const next = this.nextId();
+    this.selectedId.set(next);
+    this.record.set(null);
+    if (next) this.loadRecord();
+    else this.showsRecord.set(false);
+    this.loadQueue();
   }
 
-  protected display(value: number | null | undefined): string {
-    return displayNumber(value, this.i18n.currentLanguage(), this.localization.review.notAvailable);
+  private select(id: string): void {
+    if (this.selectedId() !== id) this.record.set(null);
+    this.selectedId.set(id);
+    this.loadRecord();
   }
 
-  protected size(bytes: number | null): string {
-    return displayBytes(bytes, this.i18n.currentLanguage(), this.localization.review.notAvailable);
-  }
-
-  protected initials(name: string): string {
-    return initials(name);
-  }
-
-  protected statusLabel(status: string): string {
-    const text = this.localization.review;
-    switch (status) {
-      case 'DRAFT':
-        return text.statusDraft;
-      case 'SUBMITTED':
-        return text.statusSubmitted;
-      case 'UNDER_REVIEW':
-        return text.statusUnderReview;
-      case 'APPROVED':
-        return text.statusApproved;
-      case 'REJECTED':
-        return text.statusRejected;
-      case 'WITHDRAWN':
-        return text.statusWithdrawn;
-      default:
-        return text.notAvailable;
+  private doneText(record: ReviewRecord, payload: VerificationDecisionPayload): string {
+    const { dossier } = record;
+    const work = dossierLabel(dossier);
+    if (payload.decision !== 'APPROVED') {
+      return this.i18n.translate('review.done.returned', { work });
     }
+    const text = this.localization.review.done;
+    const kpi = !hasKpi(dossier)
+      ? ''
+      : wrongCodes(dossier.work).length > 0
+        ? text.wrongCode
+        : dossier.work.kpi?.status === 'CONFIRMED'
+          ? ''
+          : text.waitingCore;
+    return [this.i18n.translate('review.done.approved', { work }), kpi].filter(Boolean).join(' ');
   }
 
-  protected decisionLabel(decision: string): string {
-    const text = this.localization.review;
-    switch (decision) {
-      case 'APPROVED':
-        return text.approvedSummary;
-      case 'REVISION_REQUIRED':
-        return text.revisionSummary;
-      case 'REJECTED':
-        return text.rejectedSummary;
-      case 'PENDING':
-        return text.pendingSummary;
-      default:
-        return text.notAvailable;
-    }
-  }
-
-  private apply(dossier: VerificationDossier, history: VerificationHistoryItem[]): void {
-    this.dossier.set(dossier);
-    this.history.set(history);
-    this.standards.set(dossier.controlStandards.map((standard) => ({ ...standard })));
-  }
-
-  /** Branches on the stable HTTP status / errorCode, never on the message text. */
-  private errorKeyFor(error: unknown): string {
-    const status = error instanceof HttpErrorResponse ? error.status : null;
-    const body: unknown = error instanceof HttpErrorResponse ? error.error : null;
-    const code =
-      body && typeof body === 'object' && 'errorCode' in body
-        ? (body as { errorCode?: unknown }).errorCode
-        : null;
-
-    switch (code) {
-      case 'MAKER_CANNOT_BE_CHECKER':
-        return 'review.makerCheckerError';
-      case 'EVIDENCE_LOCKED':
-        return 'review.lockedError';
-      case 'VERIFICATION_INVALID_STATE':
-        return 'review.invalidStateError';
-      case 'KPI_TARGET_NOT_ASSIGNED':
-        return 'review.targetNotAssignedError';
-      case 'KPI_ALREADY_CONTRIBUTED':
-        return 'review.alreadyContributedError';
-      case 'PERIOD_LOCKED':
-        return 'review.periodLockedError';
-      case 'VALIDATION_ERROR':
-        return 'review.validationError';
-      case 'NOT_FOUND':
-        return 'review.notFound';
-      default:
-        return status === 403 ? 'review.forbiddenError' : 'review.decisionFailed';
-    }
+  private failure(error: unknown): string {
+    const text = this.localization.review.failed;
+    if (!(error instanceof HttpErrorResponse)) return text.generic;
+    const code = (error.error as { errorCode?: string } | null)?.errorCode;
+    if (code === 'MAKER_CANNOT_BE_CHECKER') return this.localization.review.own;
+    if (code === 'PERIOD_LOCKED') return text.periodLocked;
+    // The form checks the rest; only the clock of the server can still disagree.
+    if (error.status === 400) return text.deadline;
+    if (error.status === 409) return text.stale;
+    return error.status === 403 ? text.denied : text.generic;
   }
 }

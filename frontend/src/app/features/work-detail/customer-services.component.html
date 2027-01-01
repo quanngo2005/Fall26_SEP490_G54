@@ -1,0 +1,35 @@
+@let text = localization.workPanel;
+<section class="section">
+  <h3>{{text.services.title}}</h3>
+  @if (history() === 'loading') {
+    <p class="muted" role="status">{{text.loading}}</p>
+  } @else if (history() === 'error') {
+    <p class="field-error" role="alert">{{text.services.error}}</p>
+  } @else {
+    <ul class="services">
+      @for (item of visible(); track $index) {
+        <li>
+          <span class="muted">{{i18n.formatDate(item.completedAt ?? item.updatedAt)}}</span>
+          <span class="what">
+            @if (item.workId; as id) {
+              <button type="button" class="link" (click)="openWork.emit(id)">
+                {{item.workTypeName ?? localization.myWork.noType}}
+              </button>
+            } @else {
+              <strong>{{item.workTypeName ?? localization.myWork.noType}}</strong>
+            }
+            <small>{{item.campaignName ?? text.services.outside}} · {{item.handledBy}}</small>
+          </span>
+          <app-status-badge tone="success">{{text.services.used}}</app-status-badge>
+        </li>
+      } @empty {
+        <li class="muted">{{noCif() ? text.services.noCif : text.services.none}}</li>
+      }
+    </ul>
+    @if (used().length > visible().length) {
+      <button type="button" class="link more" (click)="showAll.set(true)">
+        {{text.services.more}}
+      </button>
+    }
+  }
+</section>

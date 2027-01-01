@@ -8,7 +8,6 @@ import {
   VerificationDecisionPayload,
   VerificationDecisionResult,
   VerificationDossier,
-  VerificationHistoryItem,
   VerificationQueueItem,
 } from './verification.models';
 
@@ -17,8 +16,12 @@ export class VerificationService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/verifications`;
 
-  queue(page: number): Observable<PagedResult<VerificationQueueItem>> {
-    const params = new HttpParams().set('page', page);
+  /** Submissions waiting for a decision, oldest first. Returned ones wait for the employee, so they stay out. */
+  queue(page: number, pageSize = 20): Observable<PagedResult<VerificationQueueItem>> {
+    const params = new HttpParams()
+      .set('page', page)
+      .set('pageSize', pageSize)
+      .set('status', 'SUBMITTED');
     return this.http
       .get<ApiResponse<PagedResult<VerificationQueueItem>>>(this.url, { params })
       .pipe(map((response) => this.unwrap(response)));
@@ -28,14 +31,6 @@ export class VerificationService {
     return this.http
       .get<ApiResponse<VerificationDossier>>(
         `${this.url}/${encodeURIComponent(submissionId)}/dossier`,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  history(submissionId: string): Observable<VerificationHistoryItem[]> {
-    return this.http
-      .get<ApiResponse<VerificationHistoryItem[]>>(
-        `${this.url}/${encodeURIComponent(submissionId)}/history`,
       )
       .pipe(map((response) => this.unwrap(response)));
   }
@@ -50,14 +45,6 @@ export class VerificationService {
         payload,
       )
       .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** Evidence files require the bearer token, so they are fetched as a blob instead of linked directly. */
-  evidence(evidenceId: string): Observable<Blob> {
-    return this.http.get(
-      `${environment.apiUrl}/evidence/${encodeURIComponent(evidenceId)}/preview`,
-      { responseType: 'blob' },
-    );
   }
 
   private unwrap<T>(response: ApiResponse<T>): T {

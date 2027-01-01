@@ -1,3 +1,5 @@
+import { WorkDetailTransaction, WorkKpiStatus, WorkStatus } from './work.models';
+
 /** Mirrors G54.BLL.Dtos.Verification (docs/api/SUBMISSION_VERIFICATION_KPI_RESULT_CONTRACT.md). */
 export type DecisionType = 'APPROVED' | 'REVISION_REQUIRED' | 'REJECTED';
 export type SubmissionStatus =
@@ -21,6 +23,7 @@ export interface VerificationQueueItem {
   matchStatus: 'NONE' | 'MATCHED' | 'NOT_MATCHED' | 'IN_REVIEW';
   transactionCount: number;
   matchedTransactionCount: number;
+  customerName: string | null;
 }
 
 export interface SubmitterInfo {
@@ -54,6 +57,18 @@ export interface ControlStandard {
   passed: boolean;
 }
 
+/** The work behind a dossier, for reviewers who cannot open works. */
+export interface DossierWork {
+  status: WorkStatus;
+  workTypeName: string | null;
+  customerName: string | null;
+  customerCif: string | null;
+  plannedEndDate: string | null;
+  /** Null when the work type has no KPI. */
+  kpi: WorkKpiStatus | null;
+  transactions: WorkDetailTransaction[];
+}
+
 export interface VerificationDossier {
   submissionId: string;
   submissionCode: string;
@@ -68,19 +83,18 @@ export interface VerificationDossier {
   evidenceFiles: EvidenceItem[];
   controlStandards: ControlStandard[];
   status: SubmissionStatus;
+  work: DossierWork;
 }
 
-export interface AuditChecklistResult {
-  standardId: string;
-  isPassed: boolean;
-}
+export type ReturnCategory = 'EMPLOYEE_ERROR' | 'CUSTOMER_REQUEST';
 
 export interface VerificationDecisionPayload {
   decision: DecisionType;
   feedback: string | null;
   /** ISO 8601 with offset; required for REVISION_REQUIRED and must be in the future. */
   resubmitDeadline: string | null;
-  checklistResults: AuditChecklistResult[];
+  /** Only with REVISION_REQUIRED. */
+  reasonCategory: ReturnCategory | null;
 }
 
 export interface VerificationDecisionResult {
@@ -90,16 +104,4 @@ export interface VerificationDecisionResult {
   workStatus: string;
   verifiedAt: string;
   message: string;
-}
-
-export interface VerificationHistoryItem {
-  verificationId: string;
-  resultSubmissionId: string;
-  roundNo: number;
-  /** APPROVED | REVISION_REQUIRED | REJECTED | PENDING */
-  decision: string;
-  comment: string | null;
-  verifierEmployeeId: string;
-  verifierFullName: string;
-  verifiedAt: string | null;
 }

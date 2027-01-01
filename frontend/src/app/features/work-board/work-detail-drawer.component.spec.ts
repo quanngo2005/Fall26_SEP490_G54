@@ -150,7 +150,10 @@ describe('WorkDetailDrawerComponent', () => {
     expect(button('Chuyển công việc')!.disabled).toBeTrue();
     expect(button('Sửa kế hoạch')).toBeDefined();
     await click('Thẩm định');
-    expect(navigate).toHaveBeenCalledWith(['/review-verify'], { state: { submissionId: 's1' } });
+    expect(navigate).toHaveBeenCalledWith(['/review-verify'], {
+      state: { submissionId: 's1' },
+      onSameUrlNavigation: 'reload',
+    });
 
     await show(detail({ status: 'CANCELLED', outcome: 'DISCONTINUED' }));
     await click('Loại khỏi tỷ lệ đúng hạn');

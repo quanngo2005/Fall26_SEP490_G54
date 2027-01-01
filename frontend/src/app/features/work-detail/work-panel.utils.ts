@@ -38,7 +38,7 @@ export const isStopped = (work: WorkDetail): boolean =>
 export const isMistake = (code: WorkDetailTransaction): boolean => code.reason === MISTAKE;
 
 /** Codes typed by mistake stay as history only. */
-export const liveCodes = (work: WorkDetail): WorkDetailTransaction[] =>
+export const liveCodes = (work: Pick<WorkDetail, 'transactions'>): WorkDetailTransaction[] =>
   (work.transactions ?? []).filter((code) => !isMistake(code));
 
 export const waitingCodes = (work: WorkDetail): WorkDetailTransaction[] =>
@@ -48,7 +48,9 @@ export const hasMatchedCode = (work: WorkDetail): boolean =>
   liveCodes(work).some((code) => code.status === 'MATCHED');
 
 /** Codes of an open work that the assignee can replace alone. */
-export const wrongCodes = (work: WorkDetail): WorkDetailTransaction[] =>
+export const wrongCodes = (
+  work: Pick<WorkDetail, 'status' | 'transactions'>,
+): WorkDetailTransaction[] =>
   isOpen(work)
     ? liveCodes(work).filter(
         (code) => code.status === 'NOT_MATCHED' && FIXABLE.includes(code.reason ?? ''),
@@ -65,7 +67,10 @@ export function latestSubmission(list: readonly SubmissionDetail[]): SubmissionD
 export const isReturned = (work: WorkDetail, latest: SubmissionDetail | null): boolean =>
   isOpen(work) && work.status !== 'SUBMITTED' && latest?.status === 'UNDER_REVIEW';
 
-export function panelState(work: WorkDetail, today: string): WorkStateKey {
+export function panelState(
+  work: Pick<WorkDetail, 'status' | 'transactions' | 'effectiveDeadline'>,
+  today: string,
+): WorkStateKey {
   if (work.status === 'DONE') return 'done';
   if (work.status === 'VERIFIED') return 'verified';
   if (work.status === 'CANCELLED') return 'stopped';

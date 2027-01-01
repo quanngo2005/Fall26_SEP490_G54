@@ -1,0 +1,33 @@
+@let text = localization.workPanel;
+@for (metric of item().metrics; track metric.kpiDefinitionId) {
+  <p>
+    <span class="muted">
+      {{item().metrics.length > 1 ? metric.kpiName : text.results.value}}:
+    </span>
+    <strong>{{value(metric)}}</strong>
+  </p>
+}
+@if (noteOf(item().comment); as note) {
+  <p class="note">{{note}}</p>
+} @else if (nameMissing()) {
+  <p class="muted">{{text.results.noNote}}</p>
+}
+@if (item().evidences.length > 0) {
+  <div class="files">
+    @for (file of item().evidences; track file.id) {
+      <button
+        type="button"
+        class="link"
+        [attr.aria-label]="i18n.translate('workPanel.results.openFile', { name: file.fileName })"
+        (click)="open(file.id)"
+      >
+        <app-layout-icon name="externalLink" />{{file.fileName}}
+      </button>
+    }
+  </div>
+} @else if (nameMissing()) {
+  <p class="muted">{{text.results.noFiles}}</p>
+}
+@if (fileFailed()) {
+  <p class="field-error" role="alert">{{text.results.fileError}}</p>
+}

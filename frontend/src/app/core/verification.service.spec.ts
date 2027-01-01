@@ -31,25 +31,13 @@ describe('VerificationService', () => {
     });
   });
 
-  it('loads the verification history', () => {
-    service.history('s1').subscribe((items) => expect(items[0].roundNo).toBe(1));
-    const request = http.expectOne(`${base}/s1/history`);
-    expect(request.request.method).toBe('GET');
+  it('asks only for submissions waiting for a decision', () => {
+    service.queue(2, 50).subscribe((page) => expect(page.totalCount).toBe(51));
+    const request = http.expectOne(`${base}?page=2&pageSize=50&status=SUBMITTED`);
     request.flush({
       success: true,
       status: 200,
-      data: [
-        {
-          verificationId: 'v1',
-          resultSubmissionId: 's1',
-          roundNo: 1,
-          decision: 'PENDING',
-          comment: null,
-          verifierEmployeeId: 'e1',
-          verifierFullName: 'Verifier',
-          verifiedAt: null,
-        },
-      ],
+      data: { items: [], totalCount: 51, page: 2, pageSize: 50 },
     });
   });
 
@@ -58,7 +46,7 @@ describe('VerificationService', () => {
       decision: 'APPROVED',
       feedback: null,
       resubmitDeadline: null,
-      checklistResults: [{ standardId: 'c1', isPassed: true }],
+      reasonCategory: null,
     };
     service
       .submitDecision('s1', payload)
@@ -84,19 +72,8 @@ describe('VerificationService', () => {
     let failures = 0;
     service.dossier('x').subscribe({ error: () => failures++ });
     http.expectOne(`${base}/x/dossier`).flush({ success: false, status: 404 });
-    service.history('x').subscribe({ error: () => failures++ });
-    http.expectOne(`${base}/x/history`).flush({ success: true, status: 200, data: null });
+    service.dossier('y').subscribe({ error: () => failures++ });
+    http.expectOne(`${base}/y/dossier`).flush({ success: true, status: 200, data: null });
     expect(failures).toBe(2);
-  });
-
-  it('fetches an evidence preview blob with encoded id', () => {
-    let received: Blob | undefined;
-    service.evidence('ev 1').subscribe((blob) => (received = blob));
-    const request = http.expectOne(`${environment.apiUrl}/evidence/ev%201/preview`);
-    expect(request.request.method).toBe('GET');
-    expect(request.request.responseType).toBe('blob');
-    const blob = new Blob(['pdf'], { type: 'application/pdf' });
-    request.flush(blob);
-    expect(received).toBe(blob);
   });
 });

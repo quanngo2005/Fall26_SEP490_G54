@@ -262,7 +262,10 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
       case 'review':
         void this.router.navigate(['/review-verify'], {
           state: { submissionId: this.latest()?.id },
+          // The drawer may already be open on that page.
+          onSameUrlNavigation: 'reload',
         });
+        this.closed.emit();
         break;
       case 'close':
       case 'reopen':

@@ -1,0 +1,30 @@
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.versions {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+
+  li {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  li + li {
+    border-top: 1px dashed #e2e8f0;
+    padding-top: 10px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .between .muted {
+    font-weight: 400;
+  }
+}

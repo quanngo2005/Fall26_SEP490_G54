@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { ServiceHistoryItem } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { CustomerServicesComponent } from './customer-services.component';
 import { detail } from './work-panel.testing';
 import { WorkHistoryComponent } from './work-history.component';
 
@@ -56,6 +58,7 @@ describe('WorkHistoryComponent', () => {
       }),
     );
     show();
+    expect(fixture.debugElement.query(By.directive(CustomerServicesComponent))).not.toBeNull();
     expect(root().querySelectorAll('.services li').length).toBe(3);
     expect(root().textContent).not.toContain('Dịch vụ w1');
     expect(root().textContent).not.toContain('Dịch vụ lost');

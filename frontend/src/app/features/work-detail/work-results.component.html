@@ -2,30 +2,12 @@
 <section class="section">
   <h3>{{text.results.title}}</h3>
   @if (work().transactions?.length) {
-    <ul class="codes">
-      @for (code of work().transactions; track code.id) {
-        <li>
-          <div>
-            <strong>{{code.transactionCode}}</strong>
-            <span class="muted">{{note(code)}}</span>
-          </div>
-          <app-status-badge [tone]="badge(code).tone">{{badge(code).label}}</app-status-badge>
-          @if (canRemove(code)) {
-            <button
-              type="button"
-              class="link"
-              [disabled]="busy()"
-              [attr.aria-label]="
-                i18n.translate('workPanel.codes.removeLabel', { code: code.transactionCode })
-              "
-              (click)="remove.emit(code)"
-            >
-              {{text.codes.remove}}
-            </button>
-          }
-        </li>
-      }
-    </ul>
+    <app-work-codes
+      [codes]="work().transactions ?? []"
+      [removable]="removable()"
+      [busy]="busy()"
+      (remove)="remove.emit($event)"
+    />
     @if (canEdit() && lastIsFixed()) {
       <p class="hint">{{text.codes.last}}</p>
     }
@@ -34,54 +16,11 @@
   @if (submissions() === null) {
     <p class="field-error" role="alert">{{text.results.error}}</p>
   } @else {
-    <ul class="versions">
-      @for (item of versions(); track item.id) {
-        <li>
-          <div class="between">
-            <strong>
-              {{i18n.translate('workPanel.results.version', { no: item.submissionNo })}}
-              <span class="muted">{{i18n.formatDate(item.submittedAt, 'DD/MM/YYYY HH:mm')}}</span>
-            </strong>
-            <app-status-badge [tone]="status(item).tone">{{status(item).label}}</app-status-badge>
-          </div>
-          @if (decidedBy(item); as line) {
-            <p class="muted">{{line}}</p>
-          }
-          @for (metric of item.metrics; track metric.kpiDefinitionId) {
-            <p>
-              <span class="muted">
-                {{item.metrics.length > 1 ? metric.kpiName : text.results.value}}:
-              </span>
-              <strong>{{value(metric)}}</strong>
-            </p>
-          }
-          @if (noteOf(item.comment); as note) {
-            <p class="note">{{note}}</p>
-          }
-          @if (item.evidences.length > 0) {
-            <div class="files">
-              @for (file of item.evidences; track file.id) {
-                <button
-                  type="button"
-                  class="link"
-                  [attr.aria-label]="
-                    i18n.translate('workPanel.results.openFile', { name: file.fileName })
-                  "
-                  (click)="open(file.id)"
-                >
-                  <app-layout-icon name="externalLink" />{{file.fileName}}
-                </button>
-              }
-            </div>
-          }
-        </li>
-      } @empty {
-        <li class="muted">{{text.results.none}}</li>
-      }
-    </ul>
-  }
-  @if (fileFailed()) {
-    <p class="field-error" role="alert">{{text.results.fileError}}</p>
+    @if (versions().length > 0) {
+      <app-submission-versions [items]="versions()" />
+    } @else {
+      <p class="muted">{{text.results.none}}</p>
+    }
   }
   <p class="hint">{{kpiHint()}}</p>
 </section>

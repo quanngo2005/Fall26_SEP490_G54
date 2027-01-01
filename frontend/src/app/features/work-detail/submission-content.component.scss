@@ -1,0 +1,36 @@
+:host {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+p {
+  margin: 0;
+}
+
+.note {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-left: 0;
+    text-align: left;
+  }
+
+  app-layout-icon {
+    width: 16px;
+    height: 16px;
+  }
+}

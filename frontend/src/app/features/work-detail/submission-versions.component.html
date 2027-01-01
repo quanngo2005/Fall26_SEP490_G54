@@ -1,0 +1,17 @@
+<ul class="versions">
+  @for (item of items(); track item.id) {
+    <li>
+      <div class="between">
+        <strong>
+          {{i18n.translate('workPanel.results.version', { no: item.submissionNo })}}
+          <span class="muted">{{i18n.formatDate(item.submittedAt, 'DD/MM/YYYY HH:mm')}}</span>
+        </strong>
+        <app-status-badge [tone]="status(item).tone">{{status(item).label}}</app-status-badge>
+      </div>
+      @if (decidedBy(item); as line) {
+        <p class="muted">{{line}}</p>
+      }
+      <app-submission-content [item]="item" />
+    </li>
+  }
+</ul>

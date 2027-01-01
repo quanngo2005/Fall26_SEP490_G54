@@ -1,0 +1,130 @@
+@let text = localization.review;
+@let d = dossier();
+<header>
+  <h2>{{work().customerName ?? d.workTitle}}</h2>
+  <p class="muted">
+    {{work().workTypeName ?? localization.myWork.noType}} ·
+    @if (canOpenWork()) {
+      <button type="button" class="link" (click)="openWork.emit(d.workId)">{{d.workCode}}</button>
+    } @else {
+      {{d.workCode}}
+    }
+  </p>
+</header>
+
+<dl class="three">
+  <div>
+    <dt>{{localization.workPanel.three.work}}</dt>
+    <dd>
+      <app-status-badge [tone]="state().tone">{{state().label}}</app-status-badge>
+    </dd>
+  </div>
+  <div>
+    <dt>{{localization.workPanel.three.submission}}</dt>
+    <dd>
+      <app-status-badge [tone]="submission().tone">{{submission().label}}</app-status-badge>
+    </dd>
+  </div>
+  <div>
+    <dt>{{localization.myWork.columns.kpi}}</dt>
+    <dd>
+      @if (kpi(); as k) {
+        <app-status-badge [tone]="k.tone">{{k.label}}</app-status-badge>
+      } @else {
+        <span class="muted">{{localization.workPanel.three.noCode}}</span>
+      }
+    </dd>
+  </div>
+</dl>
+
+@if (!isWaiting()) {
+  <p class="notice" role="status">
+    <strong>{{byCore() ? text.coreApproved : text.alreadyDecided}}</strong>
+    {{text.noDecision}}
+  </p>
+}
+
+<dl class="facts">
+  <div>
+    <dt>{{text.submitter}}</dt>
+    <dd>{{d.submitter.fullName}} ({{d.submitter.employeeCode}})</dd>
+  </div>
+  <div>
+    <dt>{{text.submittedAt}}</dt>
+    <dd>{{i18n.formatDate(d.submittedAt, 'DD/MM/YYYY HH:mm')}}</dd>
+  </div>
+  <div>
+    <dt>{{localization.workPanel.facts.due}}</dt>
+    <dd>{{day(work().plannedEndDate)}}</dd>
+  </div>
+  <div>
+    <dt>{{localization.workPanel.facts.cif}}</dt>
+    <dd>{{work().customerCif ?? localization.workPanel.none}}</dd>
+  </div>
+</dl>
+
+<section class="section">
+  <h3>{{text.reported}}</h3>
+  <app-submission-content [item]="record().submission" [nameMissing]="true" />
+</section>
+<section class="section">
+  <h3>{{text.codes}}</h3>
+  @if (work().transactions.length > 0) {
+    <app-work-codes [codes]="work().transactions" />
+  } @else {
+    <p class="muted">{{text.noCodes}}</p>
+  }
+</section>
+@if (canOpenWork()) {
+  <app-customer-services [work]="workRef()" (openWork)="openWork.emit($event)" />
+}
+@if (record().earlier.length > 0) {
+  <section class="section">
+    <h3>{{text.earlier}}</h3>
+    <app-submission-versions [items]="record().earlier" />
+  </section>
+}
+
+@if (!isWaiting()) {
+  @if (hasNext()) {
+    <div class="decide">
+      <button type="button" class="button button-primary" (click)="next.emit()">
+        {{text.next}}
+      </button>
+    </div>
+  }
+} @else if (own()) {
+  <div class="decide">
+    <span class="muted">{{text.own}}</span>
+    <button type="button" class="button button-secondary" disabled>{{text.return.open}}</button>
+    <button type="button" class="button button-primary" disabled>{{text.approve}}</button>
+  </div>
+} @else if (returning()) {
+  <app-return-form
+    [dueDate]="work().plannedEndDate"
+    [today]="today()"
+    [saving]="saving()"
+    (cancelled)="returning.set(false)"
+    (returned)="decide.emit($event)"
+  />
+} @else {
+  @if (wrong().length > 0) {
+    <p class="notice" data-tone="warning" role="status">
+      <strong>{{wrong().join(' ')}}</strong> {{text.wrongHint}}
+    </p>
+  }
+  <div class="decide">
+    <span class="muted">{{countsKpi() ? text.kpiHint : localization.workPanel.results.noKpi}}</span>
+    <button
+      type="button"
+      class="button button-secondary"
+      [disabled]="saving()"
+      (click)="returning.set(true)"
+    >
+      {{text.return.open}}
+    </button>
+    <button type="button" class="button button-primary" [disabled]="saving()" (click)="approve()">
+      {{saving() ? text.saving : text.approve}}
+    </button>
+  </div>
+}

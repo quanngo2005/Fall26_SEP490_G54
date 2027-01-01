@@ -1,0 +1,76 @@
+@let text = localization.review.return;
+<form novalidate [attr.aria-label]="text.title" (ngSubmit)="submit()">
+  <fieldset class="group">
+    <legend>{{text.why}} <b aria-hidden="true">*</b></legend>
+    <div class="choices">
+      @for (item of categories(); track item.value) {
+        <label class="option">
+          <input
+            type="radio"
+            name="category"
+            [value]="item.value"
+            [checked]="category() === item.value"
+            [disabled]="saving()"
+            (change)="category.set(item.value)"
+          />
+          <span>
+            {{item.label}}
+            <small>{{item.hint}}</small>
+          </span>
+        </label>
+      }
+    </div>
+    @if (tried() && errors().category) {
+      <span class="field-error" role="alert">{{errors().category}}</span>
+    }
+  </fieldset>
+  <div class="group">
+    <label for="return-until">{{text.until}} <b aria-hidden="true">*</b></label>
+    <input
+      id="return-until"
+      name="until"
+      class="input short"
+      inputmode="numeric"
+      autocomplete="off"
+      placeholder="DD/MM/YYYY"
+      required
+      [class.is-invalid]="tried() && errors().until"
+      [disabled]="saving()"
+      [(ngModel)]="until"
+    />
+    @if (tried() && errors().until) {
+      <span class="field-error" role="alert">{{errors().until}}</span>
+    }
+  </div>
+  <div class="group">
+    <label for="return-feedback">{{text.feedback}} <b aria-hidden="true">*</b></label>
+    <textarea
+      id="return-feedback"
+      name="feedback"
+      class="input"
+      rows="3"
+      required
+      [attr.maxlength]="max"
+      [class.is-invalid]="tried() && errors().feedback"
+      [disabled]="saving()"
+      [(ngModel)]="feedback"
+    ></textarea>
+    <span class="muted counter">{{feedback().length}}/{{max}}</span>
+    @if (tried() && errors().feedback) {
+      <span class="field-error" role="alert">{{errors().feedback}}</span>
+    }
+  </div>
+  <div class="foot">
+    <button
+      type="button"
+      class="button button-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{localization.common.cancel}}
+    </button>
+    <button type="submit" class="button button-primary" [disabled]="saving()">
+      {{saving() ? localization.review.saving : text.submit}}
+    </button>
+  </div>
+</form>
