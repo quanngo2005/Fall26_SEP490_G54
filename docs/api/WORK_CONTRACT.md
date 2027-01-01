@@ -221,7 +221,14 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `workTypeId` | `uuid` | Loại công việc. |
 | `campaignId` | `uuid` | Có giá trị: chỉ trả Works của chiến dịch này (bao gồm cả lead Work). Bỏ trống: ẩn mọi lead Work (Work được `campaign_customer.work_id` tham chiếu) khỏi danh sách mặc định. |
 | `priority` | `string` | `Low`, `Medium`, `High`, `Critical` (không phân biệt hoa/thường). |
-| `keyword` | `string` | Chứa trong mã hoặc tiêu đề (không phân biệt hoa/thường). |
+| `keyword` | `string` | Chứa trong mã, tiêu đề, tên khách, CIF, số điện thoại hoặc mã giao dịch của công việc (không phân biệt hoa/thường). |
+| `tab` | `string` | `TODO` (đang mở và nhân viên còn phải làm: chưa nộp, hoặc đã nộp nhưng có chỗ phải sửa), `WAITING` (đã nộp, không có gì phải sửa), `CLOSED`. |
+| `column` | `string` | Cột trên bảng: `NEW` (mới, được bàn giao), `DOING` (đang làm, quá hạn, phải sửa), `REVIEW` (chờ thẩm định), `CLOSED`. |
+| `due` | `string` | Theo hạn đang áp dụng của việc đang mở: `LATE`, `TODAY`, `WEEK` (hôm nay tới 7 ngày sau), `MONTH` (tháng này). `LATE` bỏ việc đang chờ thẩm định. Việc đã đóng luôn được giữ. |
+| `source` | `string` | `CAMPAIGN` hoặc `OTHER`. |
+| `newCustomers` | `bool` (mặc định `false`) | `true`: chỉ khách mới, cùng quy tắc `isNew` của §3.8 (chưa có CIF, hoặc CIF mở trong quý này). |
+| `customerStage` | `string` | `AGREED`: bỏ việc của khách chiến dịch chưa đồng ý hoặc không thành công. `SETTLED`: chỉ bỏ việc **đang mở** của các khách đó. Việc đã có mã giao dịch hoặc hồ sơ luôn được giữ. |
+| `sort` | `string` | `URGENCY`: quá hạn, chờ thẩm định, phải sửa, còn lại, đã đóng; trong mỗi nhóm theo hạn. Bỏ qua khi có `tab` hoặc `column`. |
 | `hideLongOverdue` | `bool` (mặc định `false`) | `true`: bỏ công việc trễ hạn quá số ngày của tham số `dashboardOverdueMaxDays` (mặc định 7). Việc không có hạn vẫn giữ. |
 | `includeCampaignCustomers` | `bool` (mặc định `false`) | `true`: khi bỏ trống `campaignId` vẫn trả cả việc của khách chiến dịch. |
 | `customerGroup` | `string` | Chỉ việc của khách chiến dịch thuộc nhóm này (năm nhóm, `CAMPAIGN_CONTRACT.md` §5.8). |
@@ -229,7 +236,11 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `page` | `int` (mặc định 1) | Trang, tối thiểu 1. |
 | `pageSize` | `int` (mặc định 20) | Kích thước trang, giới hạn 1..100. |
 
-Giá trị `status`/`priority` không hợp lệ -> 400 `VALIDATION_ERROR`. Sắp xếp: `updatedAt` giảm dần, rồi `code`.
+Giá trị `status`, `priority`, `tab`, `column`, `due`, `source`, `customerStage`, `sort` không hợp lệ -> 400 `VALIDATION_ERROR`.
+
+Sắp xếp mặc định: `updatedAt` giảm dần, rồi `code`. Có `tab` hoặc `column` thì: `TODO` theo nhóm (xem `group`) rồi theo hạn; `WAITING`/`REVIEW` theo lần nộp cũ nhất; `CLOSED` thành công trước, rồi mới đóng nhất; `NEW`/`DOING` theo hạn, việc không có hạn ở cuối.
+
+"Phải sửa" nghĩa là việc đang mở và: hồ sơ mới nhất bị trả lại, hoặc có mã bị Core trả `PRODUCT_MISMATCH` hay `CUSTOMER_MISMATCH`. Các lý do khác không do nhân viên tự sửa được nên không tính.
 
 #### Response `200 OK` (`PagedResult<WorkListItemDto>`)
 
@@ -255,22 +266,40 @@ Giá trị `status`/`priority` không hợp lệ -> 400 `VALIDATION_ERROR`. Sắ
 ```
 
 `priority` là PascalCase, `status` là `UPPER_SNAKE`, giống `WorkDetailDto`. Danh sách không trả `description`/`estimatedHours`; dùng `GET /works/{id}` để xem chi tiết.
-Mỗi dòng còn có `customerCif`, `customerName`, `customerPhone`, `customerGroup` (null nếu không phải khách chiến dịch), `nextStepType`, `nextStepAt`.
+Mỗi dòng còn có `customerCif`, `customerName`, `customerPhone`, `customerGroup` (null nếu không phải khách chiến dịch), `nextStepType`, `nextStepAt`, và các trường chỉ đọc cho màn Công việc:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `campaignCode`, `campaignName` | null nếu việc ngoài chiến dịch. |
+| `isNewCustomer` | Quy tắc `isNew` của §3.8; `false` khi việc không gắn khách. |
+| `group` | Việc đang mở: `FIX` (phải sửa), `LATE`, `TODAY`, `NEXT` (gồm việc không có hạn). Việc đã đóng: `WON`, `LOST`. |
+| `column` | Cột trên bảng, cùng giá trị với tham số `column`. |
+| `transactionCode` | Mã giao dịch nhập đầu tiên, bỏ mã nhập nhầm. |
+| `wrongCode` | `{ transactionCode, reason }` của mã đầu tiên nhân viên phải sửa; null khi không có hoặc việc đã đóng. |
+| `latestSubmission` | `{ id, submissionNo, status, submittedAt, returnReason, returnedBy }` của lần nộp mới nhất, kể cả đã thu hồi. Hai trường cuối chỉ có khi lần nộp đó bị trả lại. |
+
 Lỗi: 400 `VALIDATION_ERROR`, 401, 403 (không có quyền `work:read`, tài khoản khóa, hoặc `departmentId` ngoài phạm vi), 404 (`departmentId` không tồn tại).
 
 ---
 
 #### `GET /works/summary`
 
-Nhận cùng bộ lọc, bỏ qua `status`, `page`, `pageSize`. Số trên tab và biểu đồ vì vậy luôn khớp với danh sách đang lọc.
+Nhận cùng bộ lọc, bỏ qua `status`, `tab`, `column`, `sort`, `page`, `pageSize`. Số trên tab và biểu đồ vì vậy luôn khớp với danh sách đang lọc.
 
 ```json
 {
   "byStatus": [{ "status": "NEW", "count": 4 }],
   "openByAssignee": [{ "employeeId": "…", "employeeCode": "NV004", "employeeName": "…",
-    "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2 }]
+    "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2 }],
+  "tabs": { "todo": 10, "waiting": 2, "closed": 6, "all": 18 },
+  "groups": { "FIX": 1, "LATE": 3, "TODAY": 2, "NEXT": 4, "WON": 5, "LOST": 1 },
+  "columns": [{ "column": "NEW", "total": 3, "late": 1, "today": 1, "next": 1, "noDate": 0 }],
+  "sources": { "campaign": 11, "other": 7 },
+  "output": { "submitted": 5, "waitingReview": 2, "confirmed": 3 }
 }
 ```
+
+`groups` chỉ có nhóm khác 0. `columns` luôn đủ bốn cột. `sources` đếm khi bỏ bộ lọc `source`. `output.submitted` là số việc có lần nộp trong khoảng `completedFrom`..`completedTo` (bỏ trống thì mọi lúc); `output.confirmed` là số việc mà mọi mã đều được Core xác nhận.
 
 `byStatus` luôn đủ mọi trạng thái. Mỗi việc đang mở chỉ nằm trong một trong bốn số của `openByAssignee`, xét theo thứ tự: chờ duyệt (`SUBMITTED`), trễ hạn (hạn trước hôm nay hoặc `OVERDUE`), chưa bắt đầu (`NEW`), còn lại là đang làm. Ví dụ: việc đã nộp nhưng quá hạn nằm ở `waitingReview`, không nằm ở `overdue`.
 

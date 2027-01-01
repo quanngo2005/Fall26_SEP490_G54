@@ -25,20 +25,26 @@ public sealed partial class WorkService
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var statuses = ParseStatuses(filter.Status);
+        var tab = WorkListView.Parse(filter.Tab, "tab", WorkListView.TabTodo, WorkListView.TabWaiting, WorkListView.Closed);
+        var column = WorkListView.Parse(
+            filter.Column, "column", WorkListView.ColumnNew, WorkListView.ColumnDoing, WorkListView.ColumnReview, WorkListView.Closed);
+        var sort = WorkListView.Parse(filter.Sort, "sort", WorkListView.SortUrgency);
+        var today = time.GetBusinessToday();
+        var quarterStart = QuarterStart(today);
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
-        var query = await FilterAsync(caller, filter, cancellationToken);
+        var query = InSource(await FilterAsync(caller, filter, cancellationToken), filter);
         if (statuses.Count > 0)
         {
             query = query.Where(w => statuses.Contains(w.Status));
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
-        var rows = await query
-            .OrderByDescending(w => w.UpdatedAt)
-            .ThenBy(w => w.Code)
+        var view = query.Classify(db.WorkTransactions).InTab(tab).InColumn(column).DueIn(ParseDue(filter), today);
+        var totalCount = await view.CountAsync(cancellationToken);
+        var rows = await view
+            .Order(tab, column, sort, today)
+            .ThenBy(w => w.Work.Code)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .WithDeadline()
             .Select(w => new
             {
                 w.Work.Id,
@@ -76,6 +82,25 @@ public sealed partial class WorkService
                 w.Work.NextStepAt,
                 HasResult = db.WorkTransactions.Any(t => t.WorkId == w.Work.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
                     || w.Work.ResultSubmissions.Any(s => s.Status != SubmissionStatus.Withdrawn),
+                w.NeedsFix,
+                CampaignCode = w.Work.BusinessCampaign != null ? w.Work.BusinessCampaign.Code : null,
+                CampaignName = w.Work.BusinessCampaign != null ? w.Work.BusinessCampaign.Name : null,
+                CifOpenedOn = db.Customers.Where(c => c.Id == w.Work.CustomerId).Select(c => c.CifOpenedOn).FirstOrDefault(),
+                TransactionCode = db.WorkTransactions
+                    .Where(t => t.WorkId == w.Work.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
+                    .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode).Select(t => t.TransactionCode).FirstOrDefault(),
+                WrongCode = db.WorkTransactions
+                    .Where(t => t.WorkId == w.Work.Id && t.Status == WorkTransactionStatus.NotMatched
+                        && WorkListView.FixableReasons.Contains(t.Reason))
+                    .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode)
+                    .Select(t => new WorkWrongCodeDto(t.TransactionCode, t.Reason!)).FirstOrDefault(),
+                LatestSubmission = w.Work.ResultSubmissions.OrderByDescending(s => s.SubmissionNo)
+                    .Select(s => new { s.Id, s.SubmissionNo, s.Status, s.SubmittedAt }).FirstOrDefault(),
+                Return = w.Work.ResultSubmissions.Where(s => s.Status == SubmissionStatus.UnderReview)
+                    .SelectMany(s => s.Verifications)
+                    .Where(v => v.Decision == VerificationDecision.NeedMoreInfo)
+                    .OrderByDescending(v => v.VerifiedAt)
+                    .Select(v => new { v.ResultSubmissionId, v.Comment, By = v.VerifierEmployee.FullName }).FirstOrDefault(),
             })
             .ToListAsync(cancellationToken);
 
@@ -113,7 +138,24 @@ public sealed partial class WorkService
                 r.CustomerPhone,
                 r.LeadStatus is { } leadStatus ? CustomerGroups.Of(leadStatus, r.LeadCallAnswered) : null,
                 r.NextStepType,
-                r.NextStepAt))
+                r.NextStepAt,
+                r.CampaignCode,
+                r.CampaignName,
+                (r.CustomerCif ?? r.CustomerName ?? r.CustomerPhone) is not null
+                    && (r.CustomerCif is null || (r.CifOpenedOn >= quarterStart && r.CifOpenedOn <= today)),
+                WorkListView.GroupOf(r.Status, r.Outcome, r.NeedsFix, r.Deadline, today),
+                WorkListView.ColumnOf(r.Status, r.NeedsFix),
+                r.TransactionCode,
+                WorkStatusGroups.Open.Contains(r.Status) ? r.WrongCode : null,
+                r.LatestSubmission is { } sent
+                    ? new WorkLatestSubmissionDto(
+                        sent.Id,
+                        sent.SubmissionNo,
+                        sent.Status.ToEnumString(),
+                        sent.SubmittedAt,
+                        r.Return?.ResultSubmissionId == sent.Id ? r.Return.Comment : null,
+                        r.Return?.ResultSubmissionId == sent.Id ? r.Return.By : null)
+                    : null))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);
@@ -222,11 +264,48 @@ public sealed partial class WorkService
         if (!string.IsNullOrWhiteSpace(filter.Keyword))
         {
             var keyword = filter.Keyword.Trim().ToLowerInvariant();
-            query = query.Where(w => w.Code.ToLower().Contains(keyword) || w.Title.ToLower().Contains(keyword));
+            query = query.Where(w => w.Code.ToLower().Contains(keyword)
+                || w.Title.ToLower().Contains(keyword)
+                || (w.CustomerName != null && w.CustomerName.ToLower().Contains(keyword))
+                || (w.CustomerCif != null && w.CustomerCif.ToLower().Contains(keyword))
+                || (w.CustomerPhone != null && w.CustomerPhone.Contains(keyword))
+                || db.WorkTransactions.Any(t => t.WorkId == w.Id && t.TransactionCode.ToLower().Contains(keyword)));
+        }
+
+        if (filter.NewCustomers)
+        {
+            var today = time.GetBusinessToday();
+            var quarterStart = QuarterStart(today);
+            query = query.Where(w => w.CustomerCif == null
+                ? w.CustomerName != null || w.CustomerPhone != null
+                : db.Customers.Any(c => c.Id == w.CustomerId && c.CifOpenedOn >= quarterStart && c.CifOpenedOn <= today));
+        }
+
+        var stage = WorkListView.Parse(filter.CustomerStage, "customerStage", WorkListView.StageAgreed, WorkListView.StageSettled);
+        if (stage is not null)
+        {
+            var keepEnded = stage == WorkListView.StageSettled;
+            query = query.Where(w => (keepEnded && !WorkStatusGroups.Open.Contains(w.Status))
+                || !db.CampaignCustomers.Any(c => c.WorkId == w.Id && c.ContactStatus != CampaignContactStatus.Closed)
+                || db.WorkTransactions.Any(t => t.WorkId == w.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
+                || w.ResultSubmissions.Any(s => s.Status != SubmissionStatus.Withdrawn));
         }
 
         return query;
     }
+
+    private static DateOnly QuarterStart(DateOnly day) => new(day.Year, (day.Month - 1) / 3 * 3 + 1, 1);
+
+    private static string? ParseDue(WorkFilterDto filter) => WorkListView.Parse(
+        filter.Due, "due", WorkListView.Late, WorkListView.Today, WorkListView.DueWeek, WorkListView.DueMonth);
+
+    private static IQueryable<Work> InSource(IQueryable<Work> works, WorkFilterDto filter) =>
+        WorkListView.Parse(filter.Source, "source", WorkListView.SourceCampaign, WorkListView.SourceOther) switch
+        {
+            WorkListView.SourceCampaign => works.Where(w => w.BusinessCampaignId != null),
+            WorkListView.SourceOther => works.Where(w => w.BusinessCampaignId == null),
+            _ => works,
+        };
 
     private static DateTimeOffset StartOf(DateOnly day) => new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeProviderExtensions.BusinessUtcOffset).ToUniversalTime();
 
@@ -234,13 +313,17 @@ public sealed partial class WorkService
     {
         ArgumentNullException.ThrowIfNull(filter);
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
-        var query = await FilterAsync(caller, filter, cancellationToken);
+        var today = time.GetBusinessToday();
+        var due = ParseDue(filter);
+        var anySource = (await FilterAsync(caller, filter, cancellationToken)).Classify(db.WorkTransactions).DueIn(due, today).Select(r => r.Work);
+        var query = InSource(anySource, filter);
+        var inCampaign = await anySource.CountAsync(w => w.BusinessCampaignId != null, cancellationToken);
+        var outside = await anySource.CountAsync(w => w.BusinessCampaignId == null, cancellationToken);
         var byStatus = await query
             .GroupBy(w => w.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken);
 
-        var today = time.GetBusinessToday();
         var open = await query
             .Where(w => WorkStatusGroups.Open.Contains(w.Status))
             .WithDeadline()
@@ -253,6 +336,7 @@ public sealed partial class WorkService
             .Where(e => employeeIds.Contains(e.Id))
             .Select(e => new { e.Id, e.EmployeeCode, e.FullName })
             .ToListAsync(cancellationToken);
+        var view = await CountViewAsync(query, today, cancellationToken);
         return new WorkSummaryDto(
             Enum.GetValues<WorkStatus>()
                 .Select(s => new CampaignCustomerStatusCountDto(s.ToEnumString(), byStatus.FirstOrDefault(x => x.Status == s)?.Count ?? 0))
@@ -268,7 +352,66 @@ public sealed partial class WorkService
                     var total = mine.Sum(w => w.Count);
                     return new WorkLoadDto(e.Id, e.EmployeeCode, e.FullName, total, waiting, late, total - waiting - late - notStarted, notStarted);
                 })
-                .ToList());
+                .ToList(),
+            new WorkTabCountsDto(
+                view.Where(v => v.Column != WorkListView.Closed && v.Column != WorkListView.ColumnReview).Sum(v => v.Count),
+                InColumn(WorkListView.ColumnReview).Sum(v => v.Count),
+                InColumn(WorkListView.Closed).Sum(v => v.Count),
+                view.Sum(v => v.Count)),
+            view.Where(v => v.Column != WorkListView.ColumnReview).GroupBy(v => v.Group).ToDictionary(g => g.Key, g => g.Sum(v => v.Count)),
+            new[] { WorkListView.ColumnNew, WorkListView.ColumnDoing, WorkListView.ColumnReview, WorkListView.Closed }
+                .Select(c => new WorkColumnCountDto(
+                    c,
+                    InColumn(c).Sum(v => v.Count),
+                    InColumn(c).Where(v => v.Timing == -1).Sum(v => v.Count),
+                    InColumn(c).Where(v => v.Timing == 0).Sum(v => v.Count),
+                    InColumn(c).Where(v => v.Timing == 1).Sum(v => v.Count),
+                    InColumn(c).Where(v => v.Timing == null).Sum(v => v.Count)))
+                .ToList(),
+            new WorkSourceCountsDto(inCampaign, outside),
+            await CountOutputAsync(query, filter, InColumn(WorkListView.ColumnReview).Sum(v => v.Count), cancellationToken));
+
+        IEnumerable<WorkViewCount> InColumn(string column) => view.Where(v => v.Column == column);
+    }
+
+    private sealed record WorkViewCount(string Column, string Group, int? Timing, int Count);
+
+    private async Task<List<WorkViewCount>> CountViewAsync(IQueryable<Work> query, DateOnly today, CancellationToken cancellationToken)
+    {
+        var counts = await query
+            .Classify(db.WorkTransactions)
+            .Select(r => new
+            {
+                r.Work.Status,
+                r.Work.Outcome,
+                r.NeedsFix,
+                Timing = r.Deadline == null ? (int?)null : r.Deadline < today ? -1 : r.Deadline == today ? 0 : 1,
+            })
+            .GroupBy(r => r)
+            .Select(g => new { g.Key.Status, g.Key.Outcome, g.Key.NeedsFix, g.Key.Timing, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return counts
+            .Select(c => new WorkViewCount(
+                WorkListView.ColumnOf(c.Status, c.NeedsFix),
+                WorkListView.GroupOf(c.Status, c.Outcome, c.NeedsFix, c.Timing is { } days ? today.AddDays(days) : null, today),
+                c.Timing,
+                c.Count))
+            .ToList();
+    }
+
+    private async Task<WorkOutputDto> CountOutputAsync(
+        IQueryable<Work> query, WorkFilterDto filter, int waitingReview, CancellationToken cancellationToken)
+    {
+        var from = filter.CompletedFrom is { } first ? StartOf(first) : DateTimeOffset.MinValue;
+        var until = filter.CompletedTo is { } last ? StartOf(last.AddDays(1)) : DateTimeOffset.MaxValue;
+        var submitted = await query.CountAsync(w => w.ResultSubmissions.Any(s => s.SubmittedAt >= from && s.SubmittedAt < until), cancellationToken);
+        var codes = db.WorkTransactions.Where(t => t.Reason != WorkTransactionReason.EnteredByMistake);
+        var confirmed = await query.CountAsync(
+            w => w.WorkType!.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
+                && codes.Any(t => t.WorkId == w.Id)
+                && !codes.Any(t => t.WorkId == w.Id && t.Status != WorkTransactionStatus.Matched),
+            cancellationToken);
+        return new WorkOutputDto(submitted, waitingReview, confirmed);
     }
 
     private static List<WorkStatus> ParseStatuses(List<string>? raw)

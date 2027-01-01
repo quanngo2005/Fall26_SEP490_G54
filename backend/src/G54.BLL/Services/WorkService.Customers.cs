@@ -30,7 +30,7 @@ public sealed partial class WorkService
         var group = CustomerGroups.Parse(filter.Group);
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
         var today = time.GetBusinessToday();
-        var quarterStart = new DateOnly(today.Year, (today.Month - 1) / 3 * 3 + 1, 1);
+        var quarterStart = QuarterStart(today);
         var rows = await LoadMyCustomerWorksAsync(caller.EmployeeId, filter, cancellationToken);
 
         // One employee holds hundreds of works, so the works of one customer are put together here rather than in SQL.

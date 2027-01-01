@@ -67,7 +67,26 @@ public sealed record ServiceHistoryItemDto(
     WorkKpiStatusDto? Kpi);
 
 /// <summary>Counts for the tabs and the load chart, with the filters of the list except its statuses.</summary>
-public sealed record WorkSummaryDto(IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus, IReadOnlyList<WorkLoadDto> OpenByAssignee);
+public sealed record WorkSummaryDto(
+    IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
+    IReadOnlyList<WorkLoadDto> OpenByAssignee,
+    WorkTabCountsDto Tabs,
+    IReadOnlyDictionary<string, int> Groups,
+    IReadOnlyList<WorkColumnCountDto> Columns,
+    WorkSourceCountsDto Sources,
+    WorkOutputDto Output);
+
+public sealed record WorkTabCountsDto(int Todo, int Waiting, int Closed, int All);
+
+/// <summary>One board column; the four deadline counts add up to the total and matter only for works still to be done.</summary>
+public sealed record WorkColumnCountDto(string Column, int Total, int Late, int Today, int Next, int NoDate);
+
+/// <summary>Counted without the source filter, so both choices show what they would return.</summary>
+public sealed record WorkSourceCountsDto(int Campaign, int Other);
+
+/// <param name="Submitted">Works with a result sent between completedFrom and completedTo.</param>
+/// <param name="Confirmed">Works whose every code was matched by Core.</param>
+public sealed record WorkOutputDto(int Submitted, int WaitingReview, int Confirmed);
 
 /// <summary>Open works of one employee; every work is in exactly one of the four counts.</summary>
 public sealed record WorkLoadDto(

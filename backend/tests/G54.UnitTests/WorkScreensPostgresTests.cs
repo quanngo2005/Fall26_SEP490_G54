@@ -178,6 +178,84 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
             _checkerAccount, new WorkFilterDto { CompletedFrom = Today, CompletedTo = Today.AddDays(-1) }));
     }
 
+    // §3.1a · tabs, groups and board columns come from one rule, so the rows of a tab always match its count.
+    [PostgresFact]
+    public async Task TabsGroupsAndColumns_MatchTheirCounts()
+    {
+        var late = await AddWorkAsync("T1", WorkStatus.New, plannedEnd: Today.AddDays(-2));
+        var today = await AddWorkAsync("T2", WorkStatus.InProgress, plannedEnd: Today);
+        var next = await AddWorkAsync("T3", WorkStatus.New, plannedEnd: Today.AddDays(5));
+        var noDate = await AddWorkAsync("T4", WorkStatus.New);
+        var returned = await AddWorkAsync("T5", WorkStatus.InProgress, plannedEnd: Today.AddDays(-9));
+        await AddSubmissionAsync(returned, 1, SubmissionStatus.UnderReview, "Thiếu chữ ký");
+        var waiting = await AddWorkAsync("T6", WorkStatus.Submitted, plannedEnd: Today.AddDays(-1));
+        await AddSubmissionAsync(waiting, 1, SubmissionStatus.Submitted);
+        var wrong = await AddWorkAsync("T7", WorkStatus.Submitted, plannedEnd: Today.AddDays(30));
+        await AddSubmissionAsync(wrong, 1, SubmissionStatus.Submitted);
+        await AddCodeAsync(wrong.Id, "FT-WRONG", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH");
+        var resent = await AddWorkAsync("T8", WorkStatus.Submitted);
+        await AddSubmissionAsync(resent, 1, SubmissionStatus.UnderReview, "Bổ sung");
+        await AddSubmissionAsync(resent, 2, SubmissionStatus.Submitted);
+        var won = await AddWorkAsync("T9", WorkStatus.Done, outcome: WorkOutcome.Success);
+        var refused = await AddWorkAsync("T10", WorkStatus.Done, outcome: WorkOutcome.Refused);
+        var service = Works("Dept");
+        async Task<Guid[]> IdsAsync(WorkFilterDto filter) =>
+            (await service.GetWorksAsync(_checkerAccount, filter)).Items.Select(w => w.Id).ToArray();
+
+        var todo = (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto { Tab = "todo" })).Items;
+        Assert.Equal([returned.Id, wrong.Id, late.Id, today.Id, next.Id, noDate.Id], todo.Select(w => w.Id));
+        Assert.Equal(["FIX", "FIX", "LATE", "TODAY", "NEXT", "NEXT"], todo.Select(w => w.Group));
+        Assert.Equal(("UNDER_REVIEW", "Thiếu chữ ký"), (todo[0].LatestSubmission!.Status, todo[0].LatestSubmission!.ReturnReason));
+        Assert.Equal(new WorkWrongCodeDto("FT-WRONG", "PRODUCT_MISMATCH"), todo[1].WrongCode);
+
+        var inReview = (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto { Tab = "WAITING" })).Items;
+        Assert.Equal([waiting.Id, resent.Id], inReview.Select(w => w.Id));
+        Assert.Null(inReview[1].LatestSubmission!.ReturnReason);
+        Assert.Equal([won.Id, refused.Id], await IdsAsync(new WorkFilterDto { Tab = "CLOSED" }));
+        Assert.Equal([returned.Id, today.Id, wrong.Id], await IdsAsync(new WorkFilterDto { Column = "DOING" }));
+        Assert.Equal([returned.Id, late.Id, won.Id, refused.Id], (await IdsAsync(new WorkFilterDto { Due = "LATE", Sort = "URGENCY" }))
+            .OrderBy(id => Array.IndexOf([returned.Id, late.Id, won.Id, refused.Id], id)));
+        Assert.Equal([returned.Id, late.Id], (await IdsAsync(new WorkFilterDto { Sort = "URGENCY" })).Take(2));
+
+        var summary = await service.GetSummaryAsync(_checkerAccount, new WorkFilterDto());
+        Assert.Equal(new WorkTabCountsDto(6, 2, 2, 10), summary.Tabs);
+        Assert.Equal((2, 1, 1, 2, 1, 1), (summary.Groups["FIX"], summary.Groups["LATE"], summary.Groups["TODAY"], summary.Groups["NEXT"],
+            summary.Groups["WON"], summary.Groups["LOST"]));
+        Assert.Equal(new WorkColumnCountDto("NEW", 3, 1, 0, 1, 1), summary.Columns[0]);
+        Assert.Equal(new WorkColumnCountDto("DOING", 3, 1, 1, 1, 0), summary.Columns[1]);
+        Assert.Equal((4, 2), (summary.Output.Submitted, summary.Output.WaitingReview));
+    }
+
+    // §3.1a · works of customers still being invited belong to the customer screen, unless a result already hangs on them.
+    [PostgresFact]
+    public async Task SourceStageAndKeyword_NarrowTheList()
+    {
+        var own = await AddWorkAsync("K1", WorkStatus.New, phone: "0900000111");
+        var agreed = (await AddLeadAsync("K2", CampaignContactStatus.Closed, WorkStatus.InProgress)).WorkId!.Value;
+        var invited = (await AddLeadAsync("K3", CampaignContactStatus.Called, WorkStatus.New)).WorkId!.Value;
+        var withCode = (await AddLeadAsync("K4", CampaignContactStatus.Met, WorkStatus.InProgress)).WorkId!.Value;
+        await AddCodeAsync(withCode, "FT-KEEP", WorkTransactionStatus.Matched);
+        var refused = (await AddLeadAsync(null, CampaignContactStatus.Lost, WorkStatus.Done, phone: "0900000222")).WorkId!.Value;
+        var service = Works("Dept");
+        async Task<HashSet<Guid>> IdsAsync(Action<WorkFilterDto> change)
+        {
+            var filter = new WorkFilterDto { IncludeCampaignCustomers = true };
+            change(filter);
+            return (await service.GetWorksAsync(_checkerAccount, filter)).Items.Select(w => w.Id).ToHashSet();
+        }
+
+        Assert.Equal([own.Id, agreed, withCode], await IdsAsync(f => f.CustomerStage = "AGREED"));
+        Assert.Equal([own.Id, agreed, withCode, refused], await IdsAsync(f => f.CustomerStage = "SETTLED"));
+        Assert.Equal([own.Id], await IdsAsync(f => f.Source = "OTHER"));
+        Assert.Equal([refused], await IdsAsync(f => f.NewCustomers = true));
+        Assert.Equal([withCode], await IdsAsync(f => f.Keyword = "ft-keep"));
+        Assert.Equal([own.Id], await IdsAsync(f => f.Keyword = "0900000111"));
+        Assert.Equal([invited], await IdsAsync(f => f.Keyword = "khách k3"));
+        Assert.Equal(new WorkSourceCountsDto(4, 1),
+            (await service.GetSummaryAsync(_checkerAccount, new WorkFilterDto { IncludeCampaignCustomers = true, Source = "OTHER" })).Sources);
+        await Assert.ThrowsAsync<ValidationException>(() => IdsAsync(f => f.Tab = "LATER"));
+    }
+
     // Campaign §5.8 · groups and Core counts are the same for the manager and the employee, and filter the list.
     [PostgresFact]
     public async Task CampaignFigures_CountGroupsAndCore()
@@ -427,7 +505,38 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await _db.SaveChangesAsync();
     }
 
-    private async Task AddCodeAsync(Guid workId, string code, string status)
+    private async Task AddSubmissionAsync(Work work, int number, SubmissionStatus status, string? returnedFor = null)
+    {
+        var at = Clock.GetUtcNow().AddMinutes(++_codes);
+        var submission = new ResultSubmission
+        {
+            Id = Guid.NewGuid(),
+            WorkId = work.Id,
+            SubmitterEmployeeId = _maker.Id,
+            SubmissionNo = number,
+            SubmittedAt = at,
+            UpdatedAt = at,
+            Status = status,
+        };
+        if (returnedFor is not null)
+        {
+            submission.Verifications.Add(new Verification
+            {
+                Id = Guid.NewGuid(),
+                VerifierEmployeeId = _checker.Id,
+                RoundNo = 1,
+                Comment = returnedFor,
+                VerifiedAt = at,
+                UpdatedAt = at,
+                Decision = VerificationDecision.NeedMoreInfo,
+            });
+        }
+
+        _db.ResultSubmissions.Add(submission);
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task AddCodeAsync(Guid workId, string code, string status, string? reason = null)
     {
         _db.WorkTransactions.Add(new WorkTransaction
         {
@@ -435,6 +544,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
             WorkId = workId,
             TransactionCode = code,
             Status = status,
+            Reason = reason,
             CreatedAt = Clock.GetUtcNow(),
             UpdatedAt = Clock.GetUtcNow(),
         });
