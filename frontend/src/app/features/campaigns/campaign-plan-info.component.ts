@@ -52,7 +52,9 @@ export class CampaignPlanInfoComponent extends LocalizedComponent {
     const { metrics, participants } = this.campaign();
     if (!metrics.customerTotal || !participants.length) return '';
     return fillTemplate(this.localization.campaign.averageCustomers, {
-      count: this.i18n.formatNumber(Math.round((metrics.customerTotal / participants.length) * 10) / 10),
+      count: this.i18n.formatNumber(
+        Math.round((metrics.customerTotal / participants.length) * 10) / 10,
+      ),
     });
   }
 }
