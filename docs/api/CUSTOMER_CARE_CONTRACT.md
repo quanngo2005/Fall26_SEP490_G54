@@ -48,7 +48,7 @@ Nhờ tách hai bảng, khách có hai lời mời chỉ có một lần gọi t
 | `work` | Thêm `source_contact_id` (null): việc sinh từ lần liên hệ nào, dùng cho Hoàn tác. Ngừng ghi `next_step_*`, chưa xóa cột |
 | `work_activity` | Liên hệ mới không ghi vào đây nữa. Dòng cũ giữ nguyên |
 | `work_type` | Seed thêm `WT_SUPPORT` "Hỗ trợ khách hàng" và `WT_COMPLAINT` "Xử lý khiếu nại", không gắn KPI |
-| `result_submission` | Giá trị đã khai đang nằm trong chuỗi JSON của `comment`. Thêm bảng `submission_declared_value` (`submission_id`, `kpi_definition_id`, `value`, `denominator`), mỗi KPI một dòng. Cần vì "Bảo hiểm" và "Mở tài khoản" đều có hai KPI |
+| `result_submission` | Giá trị đã khai đang nằm trong chuỗi JSON của `comment`. Đề xuất bảng `submission_declared_value` (`submission_id`, `kpi_definition_id`, `value`, `denominator`), mỗi KPI một dòng, vì bảo hiểm có hai số khai bắt buộc. **Chưa được duyệt, chưa làm** (câu 13, §9.2) |
 
 `work.code` không đổi cách sinh.
 
@@ -114,7 +114,7 @@ Lý do cần liên hệ (`reasons`), xếp theo thứ tự này, rồi theo gi�
 | `NOT_CONTACTED` | Được giao quá N ngày, chưa liên hệ, chưa có lịch |
 | `NO_FOLLOW_UP` | Đang mời, lần liên hệ cuối quá N ngày, chưa có lịch |
 
-N là tham số hệ thống mới `customerUnattendedDays`, mặc định 7. Ví dụ N = 7: giao ngày 15/12, tới 23/12 mới hiện lý do (8 ngày). Nhắc khách đang dùng dịch vụ chưa làm vì chưa chốt ngưỡng (câu 4, §9).
+N là tham số hệ thống mới `customerUnattendedDays`, mặc định 7. Ví dụ N = 7: giao ngày 15/12, tới 23/12 mới hiện lý do (8 ngày). Nhắc khách đang dùng dịch vụ chưa làm vì chưa chốt ngưỡng (câu 10, §9.2).
 
 ```json
 {
@@ -297,23 +297,45 @@ Chạy một lần trong migration, một giao dịch. Chạy lại không sinh 
 - Tiến độ theo tuần tính theo liên hệ của khách. Người tham gia đếm khách thay cho công việc.
 - Khách đã phân bổ nhưng chưa đồng ý không còn xuất hiện ở Công việc của tôi.
 - `POST /works/{id}/contacts`, `/undo` và `GET /works/my-customers` bị bỏ. Ghi liên hệ cho việc ngoài chiến dịch đi qua khách.
-- `PATCH /my-campaigns/{campaignId}/customers/{customerId}/contact` còn được màn Chiến dịch của tôi (M6, ngoài phạm vi) dùng, xem câu 3, §9.
+- `PATCH /my-campaigns/{campaignId}/customers/{customerId}/contact` còn được màn Chiến dịch của tôi (M6, ngoài phạm vi) dùng, xem câu 9, §9.2.
 - Phần cho M7 (số theo nhân viên, lọc theo phòng, phân bổ một phần) không làm ở đây.
 
-## 9. Câu cần người dùng quyết
+## 9. Điểm kỹ thuật và điểm nghiệp vụ
 
-Mỗi câu có đề xuất. Duyệt bản nháp mà không nói gì thêm là đồng ý với đề xuất.
+### 9.1 Điểm kỹ thuật: hiện thực quyết định đã có
 
-1. **Công việc tạo sẵn của chiến dịch đã hoàn thành có đổi sang "Tạo nhầm" không?** 13.959 việc này đã ngừng từ trước. Đề xuất: không đụng, chỉ xử lý chiến dịch đang chạy hoặc chưa chạy. Lý do: báo cáo các kỳ cũ giữ nguyên số.
-2. **Hai nhân viên phụ trách cùng một khách ở hai chiến dịch có thấy liên hệ của nhau không?** Đề xuất: cùng chi nhánh thì thấy ngày, kênh, kết quả và người liên hệ, không thấy ghi chú; chỉ ghi được lời mời của mình. Lý do: tránh gọi trùng.
-3. **Màn Chiến dịch của tôi cũ xử lý ra sao khi luật mới chạy?** Hộp cũ không có ô hạn và cho nhảy bước. Đề xuất: bỏ nút ghi liên hệ ở màn đó, thay bằng nút mở Khách hàng của tôi đã lọc theo chiến dịch; bỏ luôn API cũ. Lý do: chỉ còn một chỗ ghi, không có hai bộ luật.
-4. **Bao lâu thì nhắc khách đang dùng dịch vụ?** Mockup giả định 90 ngày. Đề xuất: chưa nhắc nhóm này cho tới khi chốt số ngày.
-5. **Hẹn gặp của khách có hai lời mời** (câu 4 trong danh sách sáng 02/01). Nháp này theo mockup: khóa theo từng lời mời. Đề xuất của danh sách đó là xét theo khách. Đổi hướng chỉ sửa luật kiểm, không đổi bảng.
-6. **Hoàn tác xóa hẳn công việc vừa tạo?** Đề xuất: có, trong 5 phút và khi chưa ai đụng tới. Lý do: không để lại việc rác; dòng liên hệ vẫn còn dấu vết. Cách khác: đóng "Tạo nhầm".
-7. **Nhân viên có được xem sự kiện rủi ro trên công việc của mình không?** (từ Phần A) Đề xuất: có, chỉ xem.
-8. **Cho nhập CIF lần đầu ở công việc ngoài chiến dịch?** (từ Phần A) Đề xuất: có, dùng API sửa CIF hiện có, không cần lý do ở lần đầu.
+| Điểm | Quyết định gốc |
+|---|---|
+| `customer` cho phép chưa có CIF, chặn trùng theo CIF hoặc số điện thoại, người phụ trách là người tạo (§2.1) | 10/12/2026, bảng khách dùng chung |
+| Phân bổ không tạo việc; đồng ý mới tạo, mỗi dịch vụ một việc có hạn (§1, §4.4) | Luồng hai nhánh |
+| Liên hệ gắn với khách, khách ở hai chiến dịch có một lịch sử, kết quả riêng từng lời mời (§2.2) | "Một hộp lưu cả liên hệ và công việc" |
+| Chặn nhảy bước ở backend (§5) | 31/12/2026, cách B "không cần gặp" |
+| Hoàn tác trong 5 phút, gỡ cả việc vừa tạo (§4.5) | Quyết định Hoàn tác 5 phút |
+| Chuyển liên hệ trước, rồi đóng việc "Tạo nhầm", không xóa (§7) | Quyết định về việc cũ |
+| Hai loại việc hỗ trợ, khiếu nại không có KPI (§2.3) | Quyết định hai loại việc mới |
+| Không xem được mã và KPI của dịch vụ do người khác xử lý (§3) | Quyết định lịch sử dịch vụ |
 
-Vẫn để mở, không chặn việc: cảnh báo khi giá trị khai lệch Core; nhãn "Chưa có lịch".
+Cần người rà kiểm riêng, vì quyết định gốc không nói rõ:
+- Hai quyền mới `customer:read`, `customer:contact` (§3).
+- Hoàn tác xóa hẳn dòng công việc, không đóng "Tạo nhầm" (§4.5).
+- Khách được tính là "của tôi" theo ba điều kiện ở §3.
+
+### 9.2 Điểm nghiệp vụ mới: chờ người dùng
+
+Chưa code phần nào, trừ cách tạm giữ hành vi hiện tại. Số câu theo `.ai-local/plans/cau-hoi-sang-02-01.md`.
+
+| Câu | Cách tạm | Đề xuất |
+|---|---|---|
+| 4. Hẹn gặp của khách có hai lời mời | Khóa theo từng lời mời, như mockup | Xét theo khách |
+| 7. Công việc tạo sẵn của chiến dịch đã hoàn thành có đổi sang "Tạo nhầm" không? 13.959 việc này đã ngừng sẵn | Không đụng, chỉ xử lý chiến dịch chưa kết thúc | Giữ như cách tạm, để báo cáo kỳ cũ không đổi |
+| 8. Hai nhân viên giữ cùng một khách ở hai chiến dịch có thấy liên hệ của nhau không? | Chỉ thấy liên hệ của mình | Cùng chi nhánh thì thấy ngày, kênh, kết quả, người liên hệ; không thấy ghi chú |
+| 9. Màn Chiến dịch của tôi cũ | Giữ màn, chỉ đọc; nút ghi liên hệ dẫn sang Khách hàng của tôi | Bỏ hẳn màn |
+| 10. Bao lâu thì nhắc khách đang dùng dịch vụ (mockup giả định 90 ngày) | Chưa nhắc | Chốt số ngày rồi mới làm |
+| 11. Nhân viên xem sự kiện rủi ro trên việc của mình | Chưa cho xem | Cho xem, không sửa |
+| 12. Nhập CIF lần đầu ở việc ngoài chiến dịch | Chưa có nút | Cho nhập, không cần lý do ở lần đầu |
+| 13. Cột riêng cho giá trị khai | Vẫn lưu trong `comment`, chưa tạo bảng | Tạo bảng ở §2.3 |
+
+Câu 7 sửa lại bảng ở §7: cho tới khi người dùng chốt, migration chỉ đổi việc của chiến dịch chưa kết thúc.
 
 ## 10. Hợp đồng phải sửa sau khi duyệt
 
