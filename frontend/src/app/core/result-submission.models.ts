@@ -31,6 +31,12 @@ export interface SubmissionDetail {
   updatedAt: string;
   evidences: SubmissionEvidence[];
   metrics: SubmissionMetricItem[];
+  approvedBy?: 'MANAGER' | 'CORE' | null;
+  reviewedByName?: string | null;
+  /** The three below are set only on a returned submission. */
+  returnReason?: string | null;
+  returnCategory?: 'EMPLOYEE_ERROR' | 'CUSTOMER_REQUEST' | null;
+  resubmitDeadline?: string | null;
 }
 
 /** One KPI the work type is scored on (`GET /works/{id}/submission-context`). */

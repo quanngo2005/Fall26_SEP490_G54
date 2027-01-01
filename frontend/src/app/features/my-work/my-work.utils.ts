@@ -21,7 +21,7 @@ export const ACTION_ICON: Readonly<Record<WorkAction, string>> = {
 export type WorkStateKey =
   'done' | 'verified' | 'stopped' | 'late' | 'fix' | 'new' | 'doing' | 'review';
 
-const STATE_TONE: Readonly<Record<WorkStateKey, StatusBadgeTone>> = {
+export const STATE_TONE: Readonly<Record<WorkStateKey, StatusBadgeTone>> = {
   done: 'success',
   verified: 'info',
   stopped: 'neutral',
@@ -40,9 +40,12 @@ export function isClosed(work: WorkListItem): boolean {
 export function actionOf(work: WorkListItem, me: string | null): WorkAction {
   if (isClosed(work)) return 'view';
   if (work.assigneeEmployeeId !== me) {
-    return work.status === 'SUBMITTED' && work.latestSubmission?.status === 'SUBMITTED'
-      ? 'review'
-      : 'transfer';
+    if (work.status === 'SUBMITTED' && work.latestSubmission?.status === 'SUBMITTED')
+      return 'review';
+    // The server hands over only these; campaign work follows its customer.
+    return !work.businessCampaignId && ['NEW', 'IN_PROGRESS'].includes(work.status)
+      ? 'transfer'
+      : 'view';
   }
   if (work.wrongCode) return 'fix';
   if (work.group === 'FIX') return 'resubmit';

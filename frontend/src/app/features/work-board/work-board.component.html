@@ -2,7 +2,11 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content work-page" [attr.aria-busy]="refreshing() || profileLoading()">
+    <main
+      class="workspace-content work-page"
+      [class.has-drawer]="!!selectedId()"
+      [attr.aria-busy]="refreshing() || profileLoading()"
+    >
       @if (refreshing()) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
@@ -479,7 +483,12 @@
 }
 
 @if (selectedId(); as id) {
-  <app-work-detail-drawer [workId]="id" (closed)="closeDetail()" (changed)="applyServerFilters()" />
+  <app-work-detail-drawer
+    [workId]="id"
+    (openWork)="selectedId.set($event)"
+    (closed)="closeDetail()"
+    (changed)="applyServerFilters()"
+  />
 }
 
 @if (handoverOpen()) {

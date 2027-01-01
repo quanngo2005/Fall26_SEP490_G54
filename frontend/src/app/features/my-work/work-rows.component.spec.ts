@@ -45,7 +45,7 @@ describe('WorkRowsComponent', () => {
   });
 
   it('names the assignee and the source for a manager, in both languages', () => {
-    render([work({ campaignCode: 'CD-01', businessCampaignId: 'c1' })], {
+    render([work({ campaignCode: 'CD-01', businessCampaignId: 'c1' }), work({ id: 'w2' })], {
       layout: 'team',
       me: 'm1',
     });

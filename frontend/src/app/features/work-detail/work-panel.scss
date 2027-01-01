@@ -1,0 +1,59 @@
+/* Shared by the parts of the work panel. */
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: #0f172a;
+    font-size: 14px;
+  }
+}
+
+.between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.muted,
+.hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.link {
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 4px;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:disabled {
+    color: #94a3b8;
+    cursor: default;
+  }
+}
+
+.field-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+}

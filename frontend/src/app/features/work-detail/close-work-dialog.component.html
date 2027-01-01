@@ -1,0 +1,150 @@
+@let text = localization.workClose;
+<div
+  animate.leave="g54-leave-fade"
+  class="dialog-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
+<form
+  animate.leave="g54-leave-pop"
+  class="dialog work-dialog"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="close-title"
+  novalidate
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (ngSubmit)="submit()"
+>
+  <header class="dialog-head">
+    <h2 id="close-title">{{title()}}</h2>
+    <button
+      type="button"
+      class="dialog-close"
+      [attr.aria-label]="localization.common.close"
+      [disabled]="saving()"
+      (click)="close()"
+    >
+      ×
+    </button>
+  </header>
+
+  <div class="dialog-body">
+    <p class="subject">{{label(work())}}</p>
+    @if (pending()) {
+      <p class="warning" role="alert">
+        <b>{{text.pending}}</b> {{text.pendingHint}}
+      </p>
+    } @else {
+      <fieldset class="group">
+        <legend>{{text.question}} <b aria-hidden="true">*</b></legend>
+        @for (group of groups(); track group.name) {
+          @if (group.name) {
+            <span class="muted">{{group.name}}</span>
+          }
+          <div class="options">
+            @for (option of group.options; track option) {
+              <label class="option">
+                <input
+                  type="radio"
+                  name="outcome"
+                  [value]="option"
+                  [disabled]="saving()"
+                  [ngModel]="outcome()"
+                  (ngModelChange)="outcome.set($event)"
+                />
+                <span>
+                  {{localization.myWork.outcome[option]}}
+                  @if (hint(option); as line) {
+                    <small>{{line}}</small>
+                  }
+                </span>
+              </label>
+            }
+          </div>
+        }
+        @if (attempted() && !outcome()) {
+          <span class="field-error" role="alert">{{text.errors.outcome}}</span>
+        }
+      </fieldset>
+
+      @if (needsCode()) {
+        <p class="warning">
+          {{text.noCode}}
+          <button type="button" class="link" (click)="submitFirst.emit()">
+            {{text.submitFirst}}
+          </button>
+        </p>
+      }
+      @if (waiting(); as line) {
+        <p class="warning">
+          <b>{{line}}</b> {{text.waitingStop}} {{canRemoveCode() ? text.waitingMany : ''}}
+        </p>
+      }
+      @if (suspect(); as code) {
+        <label class="option">
+          <input
+            type="checkbox"
+            name="mistaken"
+            [disabled]="saving()"
+            [ngModel]="mistaken()"
+            (ngModelChange)="mistaken.set($event)"
+          />
+          <span>
+            {{i18n.translate('workClose.mistake', { code: code.transactionCode })}}
+            <small>{{text.mistakeHint}}</small>
+          </span>
+        </label>
+      }
+      @if (needsReason()) {
+        <div class="group">
+          <label for="close-reason">
+            {{isStop() ? text.reason : text.mistakeWhy}} <b aria-hidden="true">*</b>
+          </label>
+          <textarea
+            id="close-reason"
+            name="reason"
+            class="input"
+            rows="3"
+            required
+            [attr.maxlength]="maxReason"
+            [class.is-invalid]="attempted() && !reason().trim()"
+            [disabled]="saving()"
+            [ngModel]="reason()"
+            (ngModelChange)="reason.set($event)"
+          ></textarea>
+          @if (attempted() && !reason().trim()) {
+            <span class="field-error" role="alert">
+              {{isStop() ? text.errors.reason : text.errors.mistake}}
+            </span>
+          }
+          <span class="muted counter">{{reason().length}}/{{maxReason}}</span>
+        </div>
+      }
+      @if (returned()) {
+        <p class="muted">{{text.returned}}</p>
+      }
+      <p class="muted">{{text.kpiNote}} {{isStop() ? text.rateNote : ''}}</p>
+      @if (errorText(); as message) {
+        <p class="form-error" role="alert">{{message}}</p>
+      }
+    }
+  </div>
+
+  <footer class="dialog-foot">
+    <div class="actions">
+      <button type="button" class="button button-secondary" [disabled]="saving()" (click)="close()">
+        {{text.cancel}}
+      </button>
+      @if (pending()) {
+        <button type="button" class="button button-primary" (click)="withdraw.emit()">
+          {{text.withdraw}}
+        </button>
+      } @else {
+        <button type="submit" class="button button-primary" [disabled]="saving()">
+          {{saving() ? text.saving : title()}}
+        </button>
+      }
+    </div>
+  </footer>
+</form>

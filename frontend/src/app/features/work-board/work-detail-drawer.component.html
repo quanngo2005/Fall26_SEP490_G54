@@ -1,4 +1,4 @@
-@let text = localization.work.detail;
+@let text = localization.workPanel;
 <button
   type="button"
   class="drawer-backdrop"
@@ -6,23 +6,24 @@
   (click)="closed.emit()"
   [attr.aria-label]="localization.common.close"
 ></button>
-<aside
-  animate.leave="g54-leave-drawer"
-  class="drawer"
-  role="dialog"
-  aria-modal="true"
-  [attr.aria-label]="localization.work.drawer.title"
->
+<aside animate.leave="g54-leave-drawer" class="drawer" role="dialog" [attr.aria-label]="text.title">
   <header class="drawer-head">
     <div>
-      <p class="drawer-eyebrow">{{localization.work.drawer.title}}</p>
       @if (work(); as w) {
-        <p class="drawer-code mono">{{w.code}}</p>
+        <h2>{{w.customerName || w.title}}</h2>
+        <p>
+          @if (service(w); as name) {
+            {{name}} ·
+          }
+          <span class="code">{{w.code}}</span>
+        </p>
+      } @else {
+        <h2>{{text.title}}</h2>
       }
     </div>
     <button
       type="button"
-      class="drawer-close"
+      class="icon-button"
       (click)="closed.emit()"
       [attr.aria-label]="localization.common.close"
     >
@@ -31,176 +32,118 @@
   </header>
 
   <div class="drawer-body" [attr.aria-busy]="loading()">
-    @if (loading()) {
-      <div class="drawer-state" role="status">
-        <span class="spinner" aria-hidden="true"></span>
-        <p>{{localization.work.drawer.loading}}</p>
+    @if (failed()) {
+      <div class="state" role="alert">
+        <p>{{text.loadError}}</p>
+        <button type="button" class="button button-secondary" (click)="reload()">
+          {{text.retry}}
+        </button>
       </div>
-    } @else if (failed() || !work()) {
-      <div class="drawer-state drawer-error" role="alert">
-        <p>{{localization.work.drawer.error}}</p>
-        <button type="button" class="drawer-action" (click)="reload()">{{text.retry}}</button>
-      </div>
+    } @else if (!work()) {
+      <p class="muted" role="status">{{text.loading}}</p>
     } @else {
       @let w = work()!;
-
       @if (notice(); as message) {
-        <div class="notice-bar" [class.is-error]="message.kind === 'error'" role="status">
+        <p class="toast" [class.is-error]="message.isError" role="status">
           <span>{{message.text}}</span>
           <button
             type="button"
-            class="notice-close"
+            class="icon-button"
             [attr.aria-label]="localization.common.close"
-            (click)="dismissNotice()"
+            (click)="notice.set(null)"
           >
             ×
           </button>
-        </div>
+        </p>
       }
 
-      <h2 class="drawer-title">{{w.title}}</h2>
-      <div class="drawer-badges">
-        <span class="pill" [attr.data-status]="w.status">{{localization.work.status[w.status]}}</span>
-        <span class="pill" [attr.data-priority]="w.priority">
-          {{localization.work.priority[w.priority]}}
-        </span>
-      </div>
-      <p class="meta">
-        <span>{{deadlineText(w)}}</span>
-        @if (timeText(w); as left) {
-          <span [class.is-late]="isLate(w)">{{left}}</span>
-        }
-        <span>{{byLine(w)}}</span>
-      </p>
+      <app-work-summary
+        [work]="w"
+        [submissions]="submissions() ?? []"
+        [latest]="latest()"
+        [today]="today()"
+        [isAssignee]="isAssignee()"
+        (reopen)="dialog.set('reopen')"
+      />
 
-      @if (canHandover() || canSubmit() || w.canEditPlan) {
-        <div class="drawer-actions">
-          @if (canHandover()) {
-            <button type="button" class="drawer-action" (click)="handoverOpen.set(true)">
-              {{text.actions.handover}}
-            </button>
-          }
-          @if (canSubmit()) {
-            <button type="button" class="drawer-action is-primary" (click)="submitOpen.set(true)">
-              {{text.actions.submit}}
-            </button>
-          }
-          @if (w.canEditPlan) {
-            <button type="button" class="drawer-action is-primary" (click)="planOpen.set(true)">
-              {{text.actions.editPlan}}
-            </button>
-          }
-        </div>
-      }
-
-      <section class="section" aria-labelledby="drawer-request">
-        <header class="section-head">
-          <h3 id="drawer-request">{{text.request.title}}</h3>
-          <span class="tag">{{assignedTag(w)}}</span>
-        </header>
-        <dl class="detail-fields">
-          <div>
-            <dt>{{localization.work.drawer.workType}}</dt>
-            <dd>{{orNone(w.workTypeName)}}</dd>
-          </div>
-          <div>
-            <dt>{{text.request.customer}}</dt>
-            <dd>{{orNone(w.customerName)}}</dd>
-          </div>
-          <div>
-            <dt>{{text.request.cif}}</dt>
-            <dd class="mono">{{orNone(w.customerCif)}}</dd>
-            @if (canCorrectCif()) {
-              <dd class="code-actions">
-                <button type="button" class="drawer-action" (click)="cifOpen.set(true)">
-                  {{text.cif.open}}
-                </button>
+      <section class="section">
+        <dl class="info-grid">
+          @if (w.customerName || w.customerCif || w.customerPhone) {
+            <div>
+              <dt>{{text.facts.phone}}</dt>
+              <dd>
+                @if (w.customerPhone; as phone) {
+                  <a [href]="'tel:' + phone">{{phone}}</a>
+                } @else {
+                  {{text.none}}
+                }
               </dd>
-            }
+            </div>
+            <div>
+              <dt>{{text.facts.cif}}</dt>
+              <dd>
+                {{w.customerCif || text.none}}
+                @if (canCorrectCif()) {
+                  <button type="button" class="link" (click)="dialog.set('cif')">
+                    {{text.facts.cifEdit}}
+                  </button>
+                } @else if (cifLocked()) {
+                  <small class="muted">{{text.facts.cifLocked}}</small>
+                }
+              </dd>
+            </div>
+          }
+          <div>
+            <dt>{{text.facts.assignee}}</dt>
+            <dd>{{w.assigneeEmployeeName || text.none}}</dd>
           </div>
           <div>
-            <dt>{{text.request.kpi}}</dt>
-            <dd>
-              @for (kpi of w.relatedKpis ?? []; track kpi.code) {
-                <span class="kpi">
-                  <span class="mono">{{kpi.code}}</span> ·
-                  {{text.request.creditRole[kpi.creditRole] ?? kpi.creditRole}}
-                </span>
-              } @empty {
-                {{text.request.notProvided}}
-              }
-            </dd>
+            <dt>{{text.facts.due}}</dt>
+            <dd>{{w.plannedEndDate ? day(w.plannedEndDate) : localization.myWork.noDue}}</dd>
           </div>
-          <div>
-            <dt>{{localization.work.drawer.campaign}}</dt>
-            <dd>{{orNone(w.businessCampaignName)}}</dd>
-          </div>
-          <div>
-            <dt>{{localization.work.drawer.assignee}}</dt>
-            <dd>
-              {{orNone(w.assigneeEmployeeName)}}
-              @if (w.assigneeEmployeeCode) {
-                <span class="mono muted">({{w.assigneeEmployeeCode}})</span>
-              }
-            </dd>
-          </div>
-          <div>
-            <dt>{{text.request.assignedAt}}</dt>
-            <dd class="mono">{{when(w.assignedAt)}}</dd>
-          </div>
-          <div>
-            <dt>{{localization.work.drawer.estimatedHours}}</dt>
-            <dd class="mono">
-              {{w.estimatedHours === null ? localization.department.notAvailable : w.estimatedHours}}
-            </dd>
-          </div>
-          <div>
-            <dt>{{localization.work.drawer.plannedStart}}</dt>
-            <dd class="mono">{{day(w.plannedStartDate)}}</dd>
-          </div>
-          <div>
-            <dt>{{localization.work.drawer.plannedEnd}}</dt>
-            <dd class="mono">{{day(w.plannedEndDate)}}</dd>
-          </div>
-          <div>
-            <dt>{{localization.work.drawer.updatedAt}}</dt>
-            <dd class="mono">{{when(w.updatedAt)}}</dd>
-          </div>
+          @if (isReturned() && latest()?.resubmitDeadline; as date) {
+            <div>
+              <dt>{{text.facts.more}}</dt>
+              <dd>
+                <strong>{{day(date)}}</strong>
+              </dd>
+            </div>
+          }
+          @if (w.businessCampaignName) {
+            <div>
+              <dt>{{text.facts.campaign}}</dt>
+              <dd>{{w.businessCampaignCode}} {{w.businessCampaignName}}</dd>
+            </div>
+          }
+          @if (w.creationSource === 'SELF') {
+            <div>
+              <dt>{{text.facts.source}}</dt>
+              <dd>{{text.facts.self}}</dd>
+            </div>
+          }
         </dl>
-        <h4 class="sub-title">{{localization.work.drawer.description}}</h4>
-        <p class="description-text">{{w.description?.trim() || text.request.noDescription}}</p>
+        @if (w.description?.trim()) {
+          <div class="description">
+            <span class="muted">{{text.facts.description}}</span>
+            <p>{{w.description}}</p>
+          </div>
+        }
       </section>
 
-      <section class="section" aria-labelledby="drawer-progress">
-        <header class="section-head">
-          <h3 id="drawer-progress">{{text.progress.title}}</h3>
-          <span class="percent">{{progress()}}%</span>
-        </header>
-        <div
-          class="bar"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          [attr.aria-valuenow]="progress()"
-          [attr.aria-label]="text.progress.title"
-        >
-          <span [style.width.%]="progress()"></span>
-        </div>
-        @if (checklist().length > 0) {
-          <p class="muted summary">
-            {{i18n.translate('work.detail.progress.summary', {
-                done: doneCount(),
-                total: checklist().length,
-              })}}
-          </p>
-          <ul class="checklist" [attr.aria-label]="text.progress.listLabel">
+      @if (checklist().length > 0) {
+        <section class="section">
+          <div class="between">
+            <h3>{{text.checklist.title}}</h3>
+            <span class="muted">{{checklistDone()}}</span>
+          </div>
+          <ul class="checklist">
             @for (item of checklist(); track item.id) {
               <li>
                 <label>
                   <input
                     type="checkbox"
                     [checked]="item.isDone"
-                    [disabled]="!w.canUpdateChecklist || savingItem() !== null"
+                    [disabled]="!w.canUpdateChecklist || busy()"
                     (change)="tick(item, $event)"
                   />
                   <span [class.is-done]="item.isDone">{{item.title}}</span>
@@ -208,175 +151,110 @@
               </li>
             }
           </ul>
-        } @else {
-          <p class="muted summary">
-            {{teamView() ? text.progress.emptyManager : text.progress.empty}}
-          </p>
-        }
-      </section>
+        </section>
+      }
 
-      <section class="section" aria-labelledby="drawer-submissions">
-        <header class="section-head">
-          <h3 id="drawer-submissions">{{text.submissions.title}}</h3>
-          @if (submissionsState() === 'ready' && submissions().length === 0) {
-            <span class="muted">{{text.submissions.none}}</span>
-          }
-        </header>
-        @switch (submissionsState()) {
-          @case ('loading') {
-            <p class="muted" role="status">{{localization.work.drawer.loading}}</p>
-          }
-          @case ('error') {
-            <p class="drawer-error-text" role="alert">{{text.submissions.error}}</p>
-          }
-          @default {
-            @if (submissions().length > 0) {
-              <ul class="submission-list">
-                @for (row of submissions(); track row.id) {
-                  <li>
-                    <div class="submission-top">
-                      <strong>
-                        {{i18n.translate('work.detail.submissions.versionLabel', {
-                            n: row.versionNo,
-                          })}}
-                      </strong>
-                      <span class="badge" [attr.data-tone]="row.tone">{{row.label}}</span>
-                    </div>
-                    <p class="submission-meta">
-                      {{when(row.submittedAt)}}
-                      @if (row.cif) {
-                        · <span class="mono">{{row.cif}}</span>
-                      }
-                    </p>
-                  </li>
-                }
-              </ul>
-            } @else {
-              <p class="muted">
-                {{isAssignee() ? text.submissions.emptyEmployee : text.submissions.emptyManager}}
-              </p>
-            }
-          }
-        }
-        @if (codesState() === 'error') {
-          <p class="drawer-error-text" role="alert">{{text.codes.loadError}}</p>
-        }
-        @if (codes().length > 0) {
-          <h4 class="sub-title">{{text.codes.title}}</h4>
-          <ul class="submission-list">
-            @for (code of codes(); track code.id) {
-              <li>
-                <div class="submission-top">
-                  <span class="mono code-value">{{code.transactionCode}}</span>
-                  <span class="badge" [attr.data-tone]="toneOf(code.status)">
-                    {{text.submissions.match[code.status]}}
-                  </span>
-                </div>
-                @if (confirmingCode() === code.id) {
-                  <p class="submission-meta">
-                    {{isLastCode() ? text.codes.confirmLast : text.codes.confirm}}
-                  </p>
-                  <div class="code-actions">
-                    <button
-                      type="button"
-                      class="drawer-action"
-                      [disabled]="removingCode()"
-                      (click)="confirmingCode.set(null)"
-                    >
-                      {{text.codes.keep}}
-                    </button>
-                    <button
-                      type="button"
-                      class="drawer-action is-primary"
-                      [disabled]="removingCode()"
-                      (click)="removeCode(code)"
-                    >
-                      {{text.codes.confirmRemove}}
-                    </button>
-                  </div>
-                } @else if (code.status !== 'MATCHED') {
-                  <div class="code-actions">
-                    <button
-                      type="button"
-                      class="drawer-action"
-                      [disabled]="removingCode()"
-                      [attr.aria-label]="
-                        i18n.translate('work.detail.codes.removeLabel', {
-                          code: code.transactionCode,
-                        })
-                      "
-                      (click)="confirmingCode.set(code.id)"
-                    >
-                      {{text.codes.remove}}
-                    </button>
-                  </div>
-                }
-              </li>
-            }
-          </ul>
-        }
-      </section>
-
-      <section class="section" aria-labelledby="drawer-activity">
-        <header class="section-head">
-          <h3 id="drawer-activity">{{text.activity.title}}</h3>
-        </header>
-        @switch (activitiesState()) {
-          @case ('loading') {
-            <p class="muted" role="status">{{localization.work.drawer.loading}}</p>
-          }
-          @case ('error') {
-            <p class="drawer-error-text" role="alert">{{text.activity.error}}</p>
-          }
-          @default {
-            <ol class="timeline">
-              @for (entry of activities(); track entry.id) {
-                <li [class.is-first]="entry.action === 'ASSIGNED'">
-                  <p class="timeline-text">{{entry.message}}</p>
-                  <p class="timeline-meta">{{when(entry.createdAt)}} · {{actor(entry)}}</p>
-                </li>
-              } @empty {
-                <li class="muted">{{text.activity.empty}}</li>
-              }
-            </ol>
-          }
-        }
-      </section>
-
-      <p class="note" role="note">{{teamView() ? text.notes.manager : text.notes.employee}}</p>
+      <app-work-results
+        [work]="w"
+        [submissions]="submissions()"
+        [isAssignee]="isAssignee()"
+        [busy]="busy()"
+        (remove)="removeCode($event)"
+      />
+      <app-work-history [work]="w" (openWork)="openWork.emit($event)" />
     }
   </div>
 
-  <div class="dialog-layer">
-    @if (planOpen() && work(); as w) {
-      <app-work-plan-dialog
-        [work]="w"
-        (closed)="planOpen.set(false)"
-        (saved)="onPlanSaved($event)"
-      />
-    }
-    @if (submitOpen() && work(); as w) {
+  @if (work() && (actions().length > 0 || step())) {
+    <footer class="drawer-foot">
+      @if (actions().length > 0) {
+        <div class="secondary">
+          @for (action of actions(); track action.key) {
+            <span>
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!!action.locked || busy()"
+                [attr.aria-describedby]="action.locked ? 'locked-' + action.key : null"
+                (click)="act(action.key)"
+              >
+                <app-layout-icon [name]="action.icon" />{{action.label}}
+              </button>
+              @if (action.locked) {
+                <small [id]="'locked-' + action.key">{{action.locked}}</small>
+              }
+            </span>
+          }
+        </div>
+      }
+      @if (step(); as next) {
+        <button
+          type="button"
+          class="button button-primary primary"
+          [disabled]="busy()"
+          (click)="take(next)"
+        >
+          {{text.actions[next]}}
+        </button>
+      }
+    </footer>
+  }
+</aside>
+
+@if (work(); as w) {
+  @switch (dialog()) {
+    @case ('submit') {
       <app-submit-result-dialog
         [work]="w"
-        (closed)="submitOpen.set(false)"
-        (submittedResult)="onResultSubmitted($event)"
+        [latest]="latest()"
+        (closed)="dialog.set(null)"
+        (submittedResult)="onSubmitted($event)"
       />
     }
-    @if (cifOpen() && work(); as w) {
+    @case ('close') {
+      <app-close-work-dialog
+        [work]="w"
+        [latest]="latest()"
+        (closed)="dialog.set(null)"
+        (submitFirst)="dialog.set('submit')"
+        (withdraw)="withdraw()"
+        (saved)="onClosed($event)"
+      />
+    }
+    @case ('reopen') {
+      <app-reopen-work-dialog
+        mode="reopen"
+        [work]="w"
+        (closed)="dialog.set(null)"
+        (saved)="finish('reopened')"
+      />
+    }
+    @case ('exclude') {
+      <app-reopen-work-dialog
+        mode="exclude"
+        [work]="w"
+        (closed)="dialog.set(null)"
+        (saved)="finish('excluded')"
+      />
+    }
+    @case ('cif') {
       <app-correct-cif-dialog
         [work]="w"
-        (closed)="cifOpen.set(false)"
+        (closed)="dialog.set(null)"
         (saved)="onCifSaved()"
         (locked)="onCifLocked()"
       />
     }
-    @if (handoverOpen() && work(); as w) {
+    @case ('handover') {
       <app-handover-dialog
         [works]="handoverWorks()"
         [initialWorkId]="w.id"
-        (closed)="handoverOpen.set(false)"
-        (requested)="onHandoverRequested($event)"
+        (closed)="dialog.set(null)"
+        (requested)="finish('handedOver')"
       />
     }
-  </div>
-</aside>
+    @case ('plan') {
+      <app-work-plan-dialog [work]="w" (closed)="dialog.set(null)" (saved)="onPlanSaved()" />
+    }
+  }
+}

@@ -1,0 +1,81 @@
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.codes {
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-top: 1px solid #f1f5f9;
+    font-size: 13px;
+    padding: 8px 10px;
+
+    &:first-child {
+      border-top: 0;
+    }
+  }
+
+  div {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.versions {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+
+  li {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  li + li {
+    border-top: 1px dashed #e2e8f0;
+    padding-top: 10px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .between .muted {
+    font-weight: 400;
+  }
+}
+
+.note {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-left: 0;
+    text-align: left;
+  }
+
+  app-layout-icon {
+    width: 16px;
+    height: 16px;
+  }
+}

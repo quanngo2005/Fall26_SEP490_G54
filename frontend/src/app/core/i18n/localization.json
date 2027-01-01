@@ -1682,6 +1682,289 @@
         },
         "sortHint": "Bấm để sắp xếp theo cột này"
       },
+      "workPanel": {
+        "title": "Chi tiết công việc",
+        "loading": "Đang tải…",
+        "loadError": "Không tải được công việc này. Thử lại hoặc đóng ngăn.",
+        "retry": "Thử lại",
+        "none": "Chưa có",
+        "close": "Đóng",
+        "time": {
+          "late": "Quá hạn {count} ngày",
+          "today": "Đến hạn hôm nay",
+          "left": "Còn {count} ngày",
+          "due": "Hạn {date}",
+          "more": "Bổ sung trước {date}"
+        },
+        "three": {
+          "work": "Trạng thái công việc",
+          "submission": "Hồ sơ kết quả",
+          "noKpi": "Không phát sinh",
+          "noCode": "Chưa có mã"
+        },
+        "submission": {
+          "NONE": "Chưa nộp",
+          "SUBMITTED": "Chờ thẩm định",
+          "UNDER_REVIEW": "Bị trả lại",
+          "REJECTED": "Bị trả lại",
+          "APPROVED": "Đã duyệt",
+          "WITHDRAWN": "Đã thu hồi"
+        },
+        "coreThrough": "Dữ liệu Core đến {date}",
+        "coreNone": "Chưa có dữ liệu Core",
+        "outcome": "Kết quả",
+        "remind": {
+          "returnedBy": "Cần bổ sung trước {date} ({relative}).",
+          "returnedOpen": "Cần bổ sung.",
+          "category": {
+            "EMPLOYEE_ERROR": "Lỗi hoặc thiếu hồ sơ do nhân viên. Đúng hạn vẫn tính theo hạn gốc.",
+            "CUSTOMER_REQUEST": "Khách hoặc ngân hàng yêu cầu thêm. Đúng hạn tính theo hạn bổ sung."
+          },
+          "wrong": {
+            "PRODUCT_MISMATCH": "Mã {code} sai sản phẩm.",
+            "CUSTOMER_MISMATCH": "Mã {code}: CIF không khớp."
+          },
+          "coreSays": "Core ghi “{core}”, công việc này là “{work}”.",
+          "fixSelf": "Thay bằng mã đúng.",
+          "fixTeam": "Nhân viên cần sửa mã.",
+          "overdue": "Quá hạn {count} ngày.",
+          "overdueSelf": "Bạn vẫn nộp được, kết quả tính là trễ.",
+          "overdueTeam": "Nhân viên vẫn nộp được, kết quả tính là trễ.",
+          "stopped": "Đã ngừng",
+          "unsuccessful": "Không thành công",
+          "excluded": "Đã loại khỏi tỷ lệ đúng hạn ngày {date}.",
+          "counted": "Vẫn tính trong tỷ lệ đúng hạn cho tới khi trưởng phòng xác nhận loại.",
+          "reopenTeam": "Nhân viên xử lý mở lại được.",
+          "reopenCampaign": "Mở lại từ khách hàng trong Chiến dịch của tôi, khi chiến dịch còn chạy.",
+          "partial": "{matched}/{total} mã đã khớp.",
+          "partialWait": "Còn {code} chờ file Core, không cần làm gì thêm.",
+          "submitted": "Chờ trưởng phòng thẩm định.",
+          "submittedCode": "Chờ trưởng phòng thẩm định, hoặc tự duyệt khi Core khớp đủ mã.",
+          "waitingCore": "Công việc đã xong. KPI tự cộng khi mã có trong file Core, không cần làm gì thêm.",
+          "note": "Mở lại để ghi chú. Ngày hoàn thành vẫn là {date}."
+        },
+        "risk": {
+          "title": "Sự kiện rủi ro",
+          "penalty": "Điểm trừ"
+        },
+        "need": {
+          "title": "Cần có",
+          "value": "Giá trị đạt được",
+          "proof": "Mã giao dịch hoặc tệp",
+          "has": "Đã có",
+          "missing": "Còn thiếu"
+        },
+        "facts": {
+          "label": "Thông tin",
+          "phone": "SĐT",
+          "cif": "CIF",
+          "cifEdit": "Sửa",
+          "cifLocked": "Đã có mã khớp Core",
+          "assignee": "Người xử lý",
+          "due": "Hạn gốc",
+          "more": "Hạn bổ sung",
+          "campaign": "Chiến dịch",
+          "source": "Nguồn",
+          "self": "Tự tạo, không tính vào tỷ lệ đúng hạn",
+          "description": "Mô tả"
+        },
+        "checklist": {
+          "title": "Danh mục kiểm tra",
+          "done": "{done}/{total} mục đã xong"
+        },
+        "results": {
+          "title": "Kết quả và giao dịch",
+          "none": "Chưa nộp kết quả.",
+          "error": "Chưa tải được các lần nộp.",
+          "version": "Lần nộp {no}",
+          "byCore": "Core khớp đủ mã, tự duyệt",
+          "byManager": "{name} duyệt",
+          "returnedBy": "{name}: {reason}",
+          "value": "Giá trị đạt được",
+          "openFile": "Mở tệp {name}",
+          "fileError": "Chưa mở được tệp. Thử lại.",
+          "kpiHint": "KPI “{kpi}” chỉ lấy từ file Core.",
+          "noKpi": "Loại công việc này không tính KPI."
+        },
+        "codes": {
+          "status": {
+            "IN_REVIEW": "Chờ Core",
+            "CHECK": "Chờ kiểm tra",
+            "MATCHED": "Khớp",
+            "NOT_MATCHED": "Không khớp",
+            "MISTAKE": "Nhập nhầm"
+          },
+          "waiting": "chưa có trong file Core",
+          "mistake": "không khớp Core, không tính KPI",
+          "dismissed": "trưởng phòng đã bác, không tính KPI",
+          "late": "chờ file Core quá lâu",
+          "remove": "Gỡ",
+          "removeLabel": "Gỡ mã {code}",
+          "last": "Mã cuối cùng chỉ thay được, không gỡ được."
+        },
+        "services": {
+          "title": "Dịch vụ đã dùng",
+          "noCif": "Chưa có CIF",
+          "none": "Chưa có dịch vụ nào khác",
+          "error": "Chưa tải được lịch sử dịch vụ.",
+          "more": "Xem thêm",
+          "used": "Đã sử dụng",
+          "outside": "Ngoài chiến dịch"
+        },
+        "history": {
+          "title": "Lịch sử",
+          "empty": "Chưa có hoạt động nào.",
+          "error": "Chưa tải được lịch sử.",
+          "system": "Hệ thống"
+        },
+        "actions": {
+          "start": "Bắt đầu",
+          "submit": "Nộp kết quả",
+          "fix": "Sửa mã giao dịch",
+          "resubmit": "Nộp lại",
+          "close": "Đóng công việc",
+          "reopen": "Mở lại",
+          "review": "Thẩm định",
+          "closeOrStop": "Đóng hoặc ngừng",
+          "handover": "Đề nghị bàn giao",
+          "transfer": "Chuyển công việc",
+          "withdraw": "Thu hồi hồ sơ",
+          "exclude": "Loại khỏi tỷ lệ đúng hạn",
+          "editPlan": "Sửa kế hoạch"
+        },
+        "locked": {
+          "pending": "Hồ sơ còn chờ thẩm định",
+          "matched": "Đã có mã khớp Core",
+          "campaign": "Công việc chiến dịch không bàn giao ở đây",
+          "status": "Chỉ khi chưa làm hoặc đang làm"
+        },
+        "done": {
+          "started": "Đã bắt đầu: {work}.",
+          "withdrawn": "Đã thu hồi hồ sơ: {work}. Công việc trở lại “Cần làm”.",
+          "submitted": "Đã nộp kết quả: {work}.",
+          "fixed": "Đã thay mã: {work}. Chờ file Core đối soát lại.",
+          "oldCodeKept": "Đã lưu kết quả: {work}. Chưa gỡ được mã cũ, gỡ lại trong danh sách mã.",
+          "codeRemoved": "Đã gỡ mã {code}.",
+          "closed": "Đã đóng công việc: {work}.",
+          "stopped": "Đã ngừng công việc: {work}.",
+          "reopened": "Đã mở lại công việc: {work}.",
+          "excluded": "Đã loại khỏi tỷ lệ đúng hạn: {work}.",
+          "handedOver": "Đã gửi yêu cầu bàn giao: {work}."
+        },
+        "failed": {
+          "generic": "Chưa lưu được. Thử lại sau.",
+          "stale": "Công việc vừa thay đổi. Xem lại trạng thái mới rồi thử lại.",
+          "denied": "Bạn không có quyền làm việc này."
+        }
+      },
+      "workSubmit": {
+        "title": "Nộp kết quả",
+        "resubmitTitle": "Nộp lại kết quả",
+        "fixTitle": "Sửa mã giao dịch",
+        "loading": "Đang tải…",
+        "loadError": "Chưa tải được thông tin để nộp. Đóng hộp rồi thử lại.",
+        "value": "Giá trị đạt được",
+        "vnd": "đồng",
+        "base": "Mẫu số",
+        "codes": "Mã giao dịch",
+        "rightCode": "Mã đúng",
+        "codesHint": "Mỗi dòng một mã, tối đa {max} mã.",
+        "cif": "CIF",
+        "cifHint": "Khách chưa có CIF. Cần CIF để đối soát mã với Core.",
+        "files": "Minh chứng",
+        "filesHint": "Cần khi không có mã. {types}, tối đa {max} tệp.",
+        "choose": "Chọn tệp",
+        "removeFile": "Bỏ tệp {name}",
+        "note": "Mô tả",
+        "optional": "không bắt buộc",
+        "cancel": "Hủy",
+        "saving": "Đang lưu…",
+        "submit": "Nộp kết quả",
+        "resubmit": "Nộp lại",
+        "fix": "Lưu mã mới",
+        "errors": {
+          "value": "Nhập giá trị đạt được.",
+          "base": "Nhập mẫu số lớn hơn 0.",
+          "tooMany": "Tối đa {max} mã giao dịch.",
+          "tooLong": "Mỗi mã tối đa {max} ký tự.",
+          "sameWrong": "Mã {code} đã báo không khớp. Nhập mã khác.",
+          "needOne": "Nhập ít nhất một mã giao dịch hoặc đính kèm một tệp.",
+          "needCode": "Nhập mã đúng để thay mã cũ.",
+          "cif": "Trường này bắt buộc.",
+          "cifTaken": "CIF này đã có ở khách khác. Kiểm tra lại số.",
+          "duplicate": "Có mã đã được dùng cho một công việc. Kiểm tra lại mã.",
+          "fileType": "Tệp {name} không đúng định dạng.",
+          "fileEmpty": "Tệp {name} đang trống.",
+          "fileSize": "Tệp {name} lớn hơn {max} MB.",
+          "fileCount": "Tối đa {max} tệp.",
+          "stale": "Công việc vừa thay đổi nên chưa nộp được. Đóng hộp rồi xem lại.",
+          "denied": "Chỉ người xử lý mới nộp được kết quả.",
+          "invalid": "Thông tin nộp chưa hợp lệ. Kiểm tra lại.",
+          "generic": "Chưa nộp được. Thử lại sau."
+        }
+      },
+      "workClose": {
+        "title": "Đóng công việc",
+        "stopTitle": "Ngừng công việc",
+        "cancel": "Hủy",
+        "saving": "Đang lưu…",
+        "pending": "Chưa đóng được: hồ sơ còn chờ thẩm định.",
+        "pendingHint": "Chờ trưởng phòng xử lý, hoặc thu hồi hồ sơ rồi đóng.",
+        "withdraw": "Thu hồi hồ sơ",
+        "question": "Công việc này kết thúc thế nào?",
+        "finished": "Hoàn thành",
+        "stop": "Ngừng công việc",
+        "hint": {
+          "SUCCESS": "Đã bán được, KPI chờ Core",
+          "REFUSED": "Tính là đã làm, doanh số 0",
+          "noKpi": "Đã làm xong, loại công việc này không tính KPI"
+        },
+        "reason": "Lý do",
+        "optional": "không bắt buộc",
+        "noCode": "Chưa có mã giao dịch nên Core không có gì để cộng KPI.",
+        "submitFirst": "Nộp kết quả trước",
+        "waiting": "Mã {codes} còn chờ Core.",
+        "waitingStop": "Nếu mã khớp sau khi đóng hoặc ngừng, giao dịch vào “Giao dịch cần kiểm tra”, không tự cộng KPI.",
+        "waitingMany": "Nếu nhập nhầm mã, hãy gỡ mã trước khi đóng.",
+        "mistake": "Mã {code} nhập nhầm",
+        "mistakeHint": "Mã vẫn còn trong lịch sử nhưng không khớp Core và không tính KPI.",
+        "mistakeWhy": "Vì sao nhập nhầm?",
+        "returned": "Hồ sơ đang cần bổ sung sẽ chuyển thành “Đã thu hồi”.",
+        "kpiNote": "Đóng hay mở lại công việc không làm thay đổi KPI.",
+        "rateNote": "Công việc ngừng vẫn tính trong tỷ lệ đúng hạn cho tới khi trưởng phòng xác nhận loại.",
+        "errors": {
+          "outcome": "Chọn kết quả của công việc.",
+          "reason": "Ghi lý do ngừng công việc.",
+          "mistake": "Ghi vì sao mã này nhập nhầm.",
+          "code": "Chọn lý do mở lại.",
+          "required": "Trường này bắt buộc."
+        },
+        "reopen": {
+          "title": "Mở lại công việc",
+          "save": "Mở lại",
+          "oldOutcome": "Kết quả cũ",
+          "endedOn": "Ngày kết thúc",
+          "question": "Vì sao mở lại?",
+          "reasons": {
+            "NOTE_ONLY": "Chỉ bổ sung ghi chú",
+            "CLOSED_BY_MISTAKE": "Đóng nhầm",
+            "MORE_WORK": "Còn việc phải làm"
+          },
+          "keeps": "Giữ nguyên ngày hoàn thành",
+          "resets": "Xét lại ngày hoàn thành ở lần đóng sau",
+          "note": "Ghi chú",
+          "details": "Lý do cụ thể",
+          "agreed": "Chỉ mở lại công việc. Khách vẫn ở “Khách đồng ý”, đóng lại bằng “Thành công”."
+        },
+        "exclude": {
+          "title": "Loại khỏi tỷ lệ đúng hạn",
+          "save": "Xác nhận loại",
+          "outcome": "Kết quả",
+          "employeeReason": "Lý do nhân viên ghi",
+          "why": "Lý do xác nhận",
+          "note": "Mở lại công việc thì xác nhận này bị xóa."
+        }
+      },
       "myWork": {
         "title": "Công việc của tôi",
         "teamTitle": "Công việc của nhóm",
@@ -2742,72 +3025,8 @@
           "completeFailed": "Không thể hoàn thành công việc.",
           "completeForbidden": "Chỉ quản lý trực tiếp mới được hoàn thành công việc."
         },
-        "drawer": {
-          "title": "Chi tiết công việc",
-          "loading": "Đang tải chi tiết…",
-          "error": "Không tải được chi tiết công việc.",
-          "workType": "Loại việc",
-          "campaign": "Chiến dịch",
-          "assignee": "Người thực hiện",
-          "estimatedHours": "Giờ ước tính",
-          "plannedStart": "Bắt đầu dự kiến",
-          "plannedEnd": "Hạn hoàn thành",
-          "updatedAt": "Cập nhật lần cuối",
-          "description": "Mô tả"
-        },
         "detail": {
-          "retry": "Tải lại",
-          "deadline": "Hạn {date} 23:59:59",
-          "noDeadline": "Chưa đặt hạn",
-          "timeLeft": "Còn {time}",
-          "timeOver": "Đã trễ {time}",
-          "dueToday": "Hết hạn vào cuối hôm nay",
-          "units": {
-            "day": "{n} ngày",
-            "hour": "{n} giờ",
-            "minute": "{n} phút"
-          },
-          "assignedBy": "Giao bởi {name}",
-          "assignedByRole": "Giao bởi {name} ({role})",
-          "assigneeLine": "Người thực hiện: {name}",
-          "actions": {
-            "handover": "Chuyển giao việc",
-            "submit": "Nộp kết quả",
-            "editPlan": "Sửa kế hoạch"
-          },
-          "request": {
-            "title": "Yêu cầu công việc",
-            "assignedTag": "Do {role} giao",
-            "assignedTagFallback": "Do quản lý giao",
-            "workType": "Loại việc",
-            "customer": "Khách hàng",
-            "cif": "Mã CIF",
-            "kpi": "KPI liên quan",
-            "assignedAt": "Ngày giao",
-            "assignee": "Người thực hiện",
-            "notProvided": "Chưa có",
-            "noDescription": "Công việc này chưa có mô tả.",
-            "creditRole": {
-              "PROCESSOR": "Xử lý",
-              "REFERRER": "Giới thiệu"
-            }
-          },
-          "progress": {
-            "title": "Tiến độ",
-            "summary": "{done}/{total} mục đã xong",
-            "empty": "Công việc này chưa có danh mục kiểm tra.",
-            "emptyManager": "Công việc này chưa có danh mục kiểm tra. Bạn có thể thêm khi sửa kế hoạch.",
-            "tickError": "Chưa cập nhật được mục này. Bạn thử lại.",
-            "listLabel": "Danh mục kiểm tra"
-          },
-          "activity": {
-            "title": "Nhật ký hoạt động",
-            "empty": "Chưa có hoạt động nào.",
-            "error": "Chưa tải được nhật ký hoạt động.",
-            "system": "Hệ thống"
-          },
           "cif": {
-            "open": "Sửa CIF",
             "title": "Sửa CIF khách hàng",
             "current": "CIF hiện tại",
             "correct": "CIF đúng",
@@ -2825,53 +3044,8 @@
             "errorGeneric": "Chưa lưu được CIF. Bạn thử lại sau.",
             "saved": "Đã sửa CIF và đối soát lại các mã giao dịch."
           },
-          "codes": {
-            "title": "Mã giao dịch",
-            "loadError": "Chưa tải được danh sách mã giao dịch.",
-            "remove": "Gỡ mã",
-            "removeLabel": "Gỡ mã {code}",
-            "confirm": "Gỡ mã này khỏi việc? Hệ thống sẽ không đối soát mã này cho việc nữa.",
-            "confirmLast": "Đây là mã cuối cùng. Gỡ mã thì việc trở lại Đang thực hiện để bạn nộp lại.",
-            "confirmRemove": "Xác nhận gỡ",
-            "keep": "Giữ lại",
-            "removed": "Đã gỡ mã {code}.",
-            "campaignLocked": "Chưa gỡ được. Khách chiến dịch đã chốt phải còn ít nhất một mã giao dịch.",
-            "removeError": "Chưa gỡ được mã. Bạn kiểm tra lại trạng thái của mã rồi thử lại."
-          },
-          "submissions": {
-            "title": "Bài nộp & đối soát",
-            "none": "Chưa có bài nộp",
-            "version": "Phiên bản",
-            "codes": "Mã giao dịch / CIF",
-            "submittedAt": "Thời điểm nộp",
-            "reconcile": "Đối soát",
-            "versionLabel": "Bản {n}",
-            "emptyEmployee": "Bấm “Nộp kết quả” để nộp bản đầu tiên. Hệ thống sẽ so mã giao dịch của bạn với dữ liệu đã nhập.",
-            "emptyManager": "Nhân viên chưa nộp kết quả. Khi có bài nộp, bạn sẽ thấy ở đây.",
-            "error": "Chưa tải được danh sách bài nộp.",
-            "match": {
-              "MATCHED": "Đã khớp",
-              "NOT_MATCHED": "Không khớp",
-              "IN_REVIEW": "Chờ đối chiếu",
-              "NONE": "Chưa có mã giao dịch"
-            },
-            "status": {
-              "DRAFT": "Bản nháp",
-              "SUBMITTED": "Đã nộp",
-              "UNDER_REVIEW": "Đang được duyệt",
-              "APPROVED": "Đã duyệt",
-              "REJECTED": "Bị từ chối",
-              "WITHDRAWN": "Đã thu hồi"
-            }
-          },
-          "notes": {
-            "employee": "Việc này do quản lý giao nên bạn không cần chấp nhận hay từ chối. Bạn chỉ cần làm theo danh mục kiểm tra và nộp kết quả đúng hạn.",
-            "manager": "Bạn có thể đổi hạn, mức ưu tiên và danh mục kiểm tra. Nhân viên tự nộp kết quả; với việc có mã giao dịch, hệ thống sẽ tự đối soát với dữ liệu đã nhập."
-          },
           "toast": {
-            "planSaved": "Đã lưu kế hoạch mới. Nhân viên sẽ nhận được thông báo.",
-            "resultSubmitted": "Đã nộp kết quả. Hệ thống đang đối soát mã giao dịch.",
-            "resultSubmittedCodesFailed": "Đã nộp kết quả, nhưng chưa lưu được mã giao dịch. Bạn kiểm tra lại mã rồi báo quản lý."
+            "planSaved": "Đã lưu kế hoạch mới. Nhân viên sẽ nhận được thông báo."
           },
           "plan": {
             "title": "Sửa kế hoạch",
@@ -2902,53 +3076,6 @@
             "errorClosed": "Công việc này đã nộp hoặc đã đóng nên không sửa kế hoạch được nữa.",
             "errorInvalid": "Thông tin chưa hợp lệ. Bạn kiểm tra lại giúp mình.",
             "errorGeneric": "Chưa lưu được. Bạn thử lại sau một lúc."
-          },
-          "submit": {
-            "title": "Nộp kết quả · {code}",
-            "subtitle": "{type} · Phiên bản {no}",
-            "noWorkType": "Ngoài loại việc",
-            "loading": "Đang tải thông tin nộp…",
-            "loadError": "Chưa tải được thông tin nộp kết quả. Bạn đóng lại rồi thử lại.",
-            "deadline": "Hạn nộp {date}.",
-            "deadlineLate": "Việc này đã quá hạn nộp ({date}).",
-            "codesTitle": "Mã đối soát",
-            "codesLabel": "Mã giao dịch",
-            "codesPlaceholder": "Ví dụ: TXN-88342, TXN-88343",
-            "codesHint": "Tối đa 10 mã, cách nhau bằng dấu phẩy hoặc khoảng trắng. Hệ thống sẽ so các mã này với dữ liệu giao dịch đã nhập.",
-            "metricsTitle": "Số liệu KPI bắt buộc",
-            "evidenceDate": "Ngày phát sinh kết quả",
-            "evidenceDateHint": "Theo ngày trên chứng từ. KPI được tính theo giao dịch trong file Core, không theo ngày này.",
-            "denominator": "Mẫu số",
-            "result": "Kết quả",
-            "resultPlaceholder": "Bạn đã làm được gì? Ví dụ: Đã đăng ký và kích hoạt E-banking cho khách hàng.",
-            "evidence": "Minh chứng",
-            "dropHint": "Kéo thả tệp vào đây hoặc",
-            "dropPick": "chọn tệp",
-            "dropLimit": "{types} tối đa {size} MB",
-            "removeFile": "Bỏ tệp {name}",
-            "infoTitle": "Hệ thống tự đối soát",
-            "infoBody": "Sau khi nộp, việc chuyển sang Đã nộp. Mã giao dịch nào khớp với dữ liệu đã nhập thì được tính KPI ngay, không cần quản lý duyệt. Mã nào chưa có trong dữ liệu sẽ giữ ở trạng thái Chờ đối chiếu.",
-            "escHint": "Esc để đóng",
-            "cancel": "Hủy",
-            "submit": "Nộp kết quả",
-            "submitting": "Đang nộp…",
-            "errors": {
-              "resultRequired": "Bạn nhập kết quả đã làm giúp mình.",
-              "nothingToCheck": "Bạn nhập mã giao dịch hoặc đính kèm minh chứng để quản lý có cái để kiểm tra.",
-              "tooManyCodes": "Chỉ nhập tối đa {max} mã giao dịch.",
-              "codeTooLong": "Mỗi mã giao dịch tối đa 100 ký tự.",
-              "evidenceDate": "Bạn chọn ngày phát sinh kết quả.",
-              "metric": "Bạn nhập số liệu từ 0 trở lên.",
-              "ratio": "Bạn nhập cả tử số và mẫu số (mẫu số lớn hơn 0).",
-              "fileType": "Tệp {name} không đúng định dạng cho phép.",
-              "fileEmpty": "Tệp {name} đang trống.",
-              "fileSize": "Tệp {name} lớn hơn {max} MB.",
-              "fileCount": "Bạn chỉ đính kèm được tối đa {max} tệp.",
-              "forbidden": "Chỉ người được giao việc mới nộp được kết quả.",
-              "conflict": "Việc này không còn ở trạng thái nộp được nữa. Bạn tải lại trang để xem tình trạng mới.",
-              "invalid": "Thông tin nộp chưa hợp lệ. Bạn kiểm tra lại giúp mình.",
-              "generic": "Chưa nộp được. Bạn thử lại sau một lúc."
-            }
           }
         },
         "team": {
@@ -10074,72 +10201,8 @@
           "completeFailed": "The work status could not be changed.",
           "completeForbidden": "Only direct manager can complete this work."
         },
-        "drawer": {
-          "title": "Work details",
-          "loading": "Loading details…",
-          "error": "The work details could not be loaded.",
-          "workType": "Work type",
-          "campaign": "Campaign",
-          "assignee": "Assignee",
-          "estimatedHours": "Estimated hours",
-          "plannedStart": "Planned start",
-          "plannedEnd": "Due date",
-          "updatedAt": "Last updated",
-          "description": "Description"
-        },
         "detail": {
-          "retry": "Try again",
-          "deadline": "Due {date} 23:59:59",
-          "noDeadline": "No due date set",
-          "timeLeft": "{time} left",
-          "timeOver": "{time} overdue",
-          "dueToday": "Due at the end of today",
-          "units": {
-            "day": "{n} d",
-            "hour": "{n} h",
-            "minute": "{n} min"
-          },
-          "assignedBy": "Assigned by {name}",
-          "assignedByRole": "Assigned by {name} ({role})",
-          "assigneeLine": "Assignee: {name}",
-          "actions": {
-            "handover": "Hand over",
-            "submit": "Submit result",
-            "editPlan": "Edit plan"
-          },
-          "request": {
-            "title": "Work request",
-            "assignedTag": "Assigned by {role}",
-            "assignedTagFallback": "Assigned by a manager",
-            "workType": "Work type",
-            "customer": "Customer",
-            "cif": "CIF code",
-            "kpi": "Related KPI",
-            "assignedAt": "Assigned on",
-            "assignee": "Assignee",
-            "notProvided": "Not provided",
-            "noDescription": "This work has no description.",
-            "creditRole": {
-              "PROCESSOR": "Processing",
-              "REFERRER": "Referral"
-            }
-          },
-          "progress": {
-            "title": "Progress",
-            "summary": "{done}/{total} items done",
-            "empty": "This work has no checklist.",
-            "emptyManager": "This work has no checklist. You can add one when you edit the plan.",
-            "tickError": "This item could not be updated. Please try again.",
-            "listLabel": "Checklist"
-          },
-          "activity": {
-            "title": "Activity log",
-            "empty": "No activity yet.",
-            "error": "The activity log could not be loaded.",
-            "system": "System"
-          },
           "cif": {
-            "open": "Correct CIF",
             "title": "Correct the customer CIF",
             "current": "Current CIF",
             "correct": "Correct CIF",
@@ -10157,53 +10220,8 @@
             "errorGeneric": "The CIF could not be saved. Please try again later.",
             "saved": "The CIF was corrected and the transaction codes were reconciled again."
           },
-          "codes": {
-            "title": "Transaction codes",
-            "loadError": "The transaction codes could not be loaded.",
-            "remove": "Remove code",
-            "removeLabel": "Remove code {code}",
-            "confirm": "Remove this code from the work? It will no longer be reconciled for this work.",
-            "confirmLast": "This is the last code. Removing it moves the work back to In progress so you can submit again.",
-            "confirmRemove": "Confirm removal",
-            "keep": "Keep",
-            "removed": "Code {code} was removed.",
-            "campaignLocked": "Not removed. A closed campaign customer must keep at least one transaction code.",
-            "removeError": "The code could not be removed. Check its status and try again."
-          },
-          "submissions": {
-            "title": "Submissions & reconciliation",
-            "none": "No submission yet",
-            "version": "Version",
-            "codes": "Transaction / CIF code",
-            "submittedAt": "Submitted at",
-            "reconcile": "Reconciliation",
-            "versionLabel": "Version {n}",
-            "emptyEmployee": "Choose “Submit result” to send your first version. The system will compare your transaction codes with the imported data.",
-            "emptyManager": "The employee has not submitted a result yet. Submissions will show up here.",
-            "error": "The submissions could not be loaded.",
-            "match": {
-              "MATCHED": "Matched",
-              "NOT_MATCHED": "Not matched",
-              "IN_REVIEW": "Waiting for matching",
-              "NONE": "No transaction code yet"
-            },
-            "status": {
-              "DRAFT": "Draft",
-              "SUBMITTED": "Submitted",
-              "UNDER_REVIEW": "Being reviewed",
-              "APPROVED": "Approved",
-              "REJECTED": "Rejected",
-              "WITHDRAWN": "Withdrawn"
-            }
-          },
-          "notes": {
-            "employee": "This work was assigned by your manager, so there is nothing to accept or decline. Follow the checklist and submit your result on time.",
-            "manager": "You can change the deadline, priority and checklist. The employee submits the result; for works with transaction codes, the system reconciles them with the imported data automatically."
-          },
           "toast": {
-            "planSaved": "The new plan is saved. The employee will be notified.",
-            "resultSubmitted": "Result submitted. The system is reconciling the transaction codes.",
-            "resultSubmittedCodesFailed": "Result submitted, but the transaction codes could not be saved. Please check them and tell your manager."
+            "planSaved": "The new plan is saved. The employee will be notified."
           },
           "plan": {
             "title": "Edit plan",
@@ -10234,53 +10252,6 @@
             "errorClosed": "This work is already submitted or closed, so its plan can no longer be edited.",
             "errorInvalid": "Some details are not valid. Please check and try again.",
             "errorGeneric": "Could not save. Please try again in a moment."
-          },
-          "submit": {
-            "title": "Submit result · {code}",
-            "subtitle": "{type} · Version {no}",
-            "noWorkType": "Outside work types",
-            "loading": "Loading…",
-            "loadError": "Could not load the submission details. Please close this and try again.",
-            "deadline": "Due {date}.",
-            "deadlineLate": "This work is past its due date ({date}).",
-            "codesTitle": "Reconciliation code",
-            "codesLabel": "Transaction code",
-            "codesPlaceholder": "For example: TXN-88342, TXN-88343",
-            "codesHint": "Up to 10 codes, separated by commas or spaces. The system compares them with the imported transactions.",
-            "metricsTitle": "Required KPI values",
-            "evidenceDate": "Date of the result",
-            "evidenceDateHint": "Use the date on the evidence. The KPI comes from the transaction in the Core file, not from this date.",
-            "denominator": "Denominator",
-            "result": "Result",
-            "resultPlaceholder": "What did you get done? For example: E-banking registered and activated for the customer.",
-            "evidence": "Evidence",
-            "dropHint": "Drag files here or",
-            "dropPick": "choose files",
-            "dropLimit": "{types}, up to {size} MB each",
-            "removeFile": "Remove {name}",
-            "infoTitle": "Reconciled automatically",
-            "infoBody": "After you submit, the work moves to Submitted. Codes that match the imported data are credited to your KPI right away, with no manager approval. Codes that are not in the data yet stay as Waiting for matching.",
-            "escHint": "Esc to close",
-            "cancel": "Cancel",
-            "submit": "Submit result",
-            "submitting": "Submitting…",
-            "errors": {
-              "resultRequired": "Please describe the result.",
-              "nothingToCheck": "Add a transaction code or attach evidence so your manager has something to check.",
-              "tooManyCodes": "You can enter at most {max} transaction codes.",
-              "codeTooLong": "A transaction code can have at most 100 characters.",
-              "evidenceDate": "Choose the date of the result.",
-              "metric": "Enter a value of 0 or more.",
-              "ratio": "Enter both the numerator and a denominator greater than 0.",
-              "fileType": "{name} is not an allowed file type.",
-              "fileEmpty": "{name} is empty.",
-              "fileSize": "{name} is larger than {max} MB.",
-              "fileCount": "You can attach at most {max} files.",
-              "forbidden": "Only the person the work is assigned to can submit a result.",
-              "conflict": "This work can no longer be submitted. Reload the page to see its current state.",
-              "invalid": "Some details are not valid. Please check and try again.",
-              "generic": "Could not submit. Please try again in a moment."
-            }
           }
         },
         "team": {
@@ -13343,6 +13314,289 @@
           "transitionInvalidState": "The event has changed status, so this action cannot be done. Reload to see its current status."
         },
         "sortHint": "Click to sort by this column"
+      },
+      "workPanel": {
+        "title": "Work details",
+        "loading": "Loading…",
+        "loadError": "Could not load this work. Retry or close the panel.",
+        "retry": "Retry",
+        "none": "None",
+        "close": "Close",
+        "time": {
+          "late": "{count} day(s) overdue",
+          "today": "Due today",
+          "left": "{count} day(s) left",
+          "due": "Due {date}",
+          "more": "More needed by {date}"
+        },
+        "three": {
+          "work": "Work status",
+          "submission": "Submission",
+          "noKpi": "None earned",
+          "noCode": "No code yet"
+        },
+        "submission": {
+          "NONE": "Not submitted",
+          "SUBMITTED": "Awaiting review",
+          "UNDER_REVIEW": "Returned",
+          "REJECTED": "Returned",
+          "APPROVED": "Approved",
+          "WITHDRAWN": "Withdrawn"
+        },
+        "coreThrough": "Core data through {date}",
+        "coreNone": "No Core data yet",
+        "outcome": "Outcome",
+        "remind": {
+          "returnedBy": "More needed by {date} ({relative}).",
+          "returnedOpen": "More needed.",
+          "category": {
+            "EMPLOYEE_ERROR": "Employee error or missing papers. On-time is still judged by the original due date.",
+            "CUSTOMER_REQUEST": "Extra request from the customer or bank. On-time is judged by the new date."
+          },
+          "wrong": {
+            "PRODUCT_MISMATCH": "Code {code}: wrong product.",
+            "CUSTOMER_MISMATCH": "Code {code}: the CIF does not match."
+          },
+          "coreSays": "Core says “{core}”, this work is “{work}”.",
+          "fixSelf": "Replace it with the right code.",
+          "fixTeam": "The employee needs to fix it.",
+          "overdue": "{count} day(s) overdue.",
+          "overdueSelf": "You can still submit it; it counts as late.",
+          "overdueTeam": "The employee can still submit it; it counts as late.",
+          "stopped": "Stopped",
+          "unsuccessful": "Unsuccessful",
+          "excluded": "Excluded from the on-time rate on {date}.",
+          "counted": "Still counts in the on-time rate until the manager confirms its exclusion.",
+          "reopenTeam": "The assigned employee can reopen it.",
+          "reopenCampaign": "Reopen it from the customer in My campaigns while the campaign is running.",
+          "partial": "{matched} of {total} codes matched.",
+          "partialWait": "{code} is waiting for the Core file. Nothing to do.",
+          "submitted": "Waiting for the manager.",
+          "submittedCode": "Waiting for the manager, or approved automatically when Core matches every code.",
+          "waitingCore": "The work is done. The KPI is added when the code appears in the Core file. Nothing to do.",
+          "note": "Reopened for a note. The completion date stays {date}."
+        },
+        "risk": {
+          "title": "Risk events",
+          "penalty": "Penalty"
+        },
+        "need": {
+          "title": "Required",
+          "value": "Achieved value",
+          "proof": "Transaction code or file",
+          "has": "Provided",
+          "missing": "Missing"
+        },
+        "facts": {
+          "label": "Details",
+          "phone": "Phone",
+          "cif": "CIF",
+          "cifEdit": "Edit",
+          "cifLocked": "A code already matched Core",
+          "assignee": "Handled by",
+          "due": "Original due",
+          "more": "Extended due",
+          "campaign": "Campaign",
+          "source": "Source",
+          "self": "Self-created, not in the on-time rate",
+          "description": "Description"
+        },
+        "checklist": {
+          "title": "Checklist",
+          "done": "{done} of {total} done"
+        },
+        "results": {
+          "title": "Results and transactions",
+          "none": "No result submitted.",
+          "error": "The submissions could not be loaded.",
+          "version": "Version {no}",
+          "byCore": "Core matched every code, approved automatically",
+          "byManager": "Approved by {name}",
+          "returnedBy": "{name}: {reason}",
+          "value": "Achieved value",
+          "openFile": "Open file {name}",
+          "fileError": "The file could not be opened. Try again.",
+          "kpiHint": "The KPI “{kpi}” comes only from the Core file.",
+          "noKpi": "This work type has no KPI."
+        },
+        "codes": {
+          "status": {
+            "IN_REVIEW": "Awaiting Core",
+            "CHECK": "Under check",
+            "MATCHED": "Matched",
+            "NOT_MATCHED": "Not matched",
+            "MISTAKE": "Entered by mistake"
+          },
+          "waiting": "not in the Core file yet",
+          "mistake": "not matched with Core, no KPI",
+          "dismissed": "dismissed by the manager, no KPI",
+          "late": "the Core file is late",
+          "remove": "Remove",
+          "removeLabel": "Remove code {code}",
+          "last": "The last code can be replaced but not removed."
+        },
+        "services": {
+          "title": "Services used",
+          "noCif": "No CIF yet",
+          "none": "No other services yet",
+          "error": "The service history could not be loaded.",
+          "more": "Show more",
+          "used": "Used",
+          "outside": "Outside campaigns"
+        },
+        "history": {
+          "title": "History",
+          "empty": "No activity yet.",
+          "error": "The history could not be loaded.",
+          "system": "System"
+        },
+        "actions": {
+          "start": "Start",
+          "submit": "Submit result",
+          "fix": "Fix the code",
+          "resubmit": "Resubmit",
+          "close": "Close work",
+          "reopen": "Reopen",
+          "review": "Review",
+          "closeOrStop": "Close or stop",
+          "handover": "Request a handover",
+          "transfer": "Transfer work",
+          "withdraw": "Withdraw submission",
+          "exclude": "Exclude from on-time rate",
+          "editPlan": "Edit plan"
+        },
+        "locked": {
+          "pending": "The submission is still under review",
+          "matched": "A code already matched Core",
+          "campaign": "Campaign work cannot be handed over here",
+          "status": "Only when to do or in progress"
+        },
+        "done": {
+          "started": "Started: {work}.",
+          "withdrawn": "Submission withdrawn: {work}. The work is back in “To do”.",
+          "submitted": "Result submitted: {work}.",
+          "fixed": "Code replaced: {work}. Waiting for the next Core file.",
+          "oldCodeKept": "Saved: {work}. The old code could not be removed; remove it in the code list.",
+          "codeRemoved": "Code {code} removed.",
+          "closed": "Work closed: {work}.",
+          "stopped": "Work stopped: {work}.",
+          "reopened": "Work reopened: {work}.",
+          "excluded": "Excluded from the on-time rate: {work}.",
+          "handedOver": "Handover requested: {work}."
+        },
+        "failed": {
+          "generic": "Could not save. Try again later.",
+          "stale": "The work has just changed. Check its new status and try again.",
+          "denied": "You are not allowed to do this."
+        }
+      },
+      "workSubmit": {
+        "title": "Submit result",
+        "resubmitTitle": "Resubmit result",
+        "fixTitle": "Fix the transaction code",
+        "loading": "Loading…",
+        "loadError": "The form could not be loaded. Close it and try again.",
+        "value": "Achieved value",
+        "vnd": "VND",
+        "base": "Denominator",
+        "codes": "Transaction codes",
+        "rightCode": "Right code",
+        "codesHint": "One code per line, up to {max}.",
+        "cif": "CIF",
+        "cifHint": "This customer has no CIF yet. It is needed to match the code with Core.",
+        "files": "Evidence",
+        "filesHint": "Needed when there is no code. {types}, up to {max} files.",
+        "choose": "Choose files",
+        "removeFile": "Remove file {name}",
+        "note": "Description",
+        "optional": "optional",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "submit": "Submit result",
+        "resubmit": "Resubmit",
+        "fix": "Save new code",
+        "errors": {
+          "value": "Enter the achieved value.",
+          "base": "Enter a denominator above 0.",
+          "tooMany": "Up to {max} transaction codes.",
+          "tooLong": "Each code can have up to {max} characters.",
+          "sameWrong": "Code {code} did not match. Enter another one.",
+          "needOne": "Enter at least one transaction code or attach a file.",
+          "needCode": "Enter the right code to replace the old one.",
+          "cif": "This field is required.",
+          "cifTaken": "This CIF belongs to another customer. Check the number.",
+          "duplicate": "A code is already used by a work. Check the codes.",
+          "fileType": "File {name} has a type that is not allowed.",
+          "fileEmpty": "File {name} is empty.",
+          "fileSize": "File {name} is larger than {max} MB.",
+          "fileCount": "Up to {max} files.",
+          "stale": "The work has just changed, so it was not submitted. Close this and check it.",
+          "denied": "Only the assigned employee can submit the result.",
+          "invalid": "The form is not valid. Check it again.",
+          "generic": "Could not submit. Try again later."
+        }
+      },
+      "workClose": {
+        "title": "Close work",
+        "stopTitle": "Stop work",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "pending": "Cannot close yet: the submission is under review.",
+        "pendingHint": "Wait for the manager, or withdraw the submission first.",
+        "withdraw": "Withdraw submission",
+        "question": "How did this work end?",
+        "finished": "Done",
+        "stop": "Stop work",
+        "hint": {
+          "SUCCESS": "Sold, KPI waits for Core",
+          "REFUSED": "Counts as done, zero sales",
+          "noKpi": "Done, this work type has no KPI"
+        },
+        "reason": "Reason",
+        "optional": "optional",
+        "noCode": "There is no transaction code, so Core has nothing to add to the KPI.",
+        "submitFirst": "Submit a result first",
+        "waiting": "{codes}: still awaiting Core.",
+        "waitingStop": "If it matches after the work is closed or stopped, the transaction goes to “Transactions to check” and does not add to the KPI automatically.",
+        "waitingMany": "If a code is wrong, remove it before closing.",
+        "mistake": "{code} was entered by mistake",
+        "mistakeHint": "The code stays in the history but is not matched with Core and gives no KPI.",
+        "mistakeWhy": "Why is it a mistake?",
+        "returned": "The returned submission will become “Withdrawn”.",
+        "kpiNote": "Closing or reopening work does not change the KPI.",
+        "rateNote": "Stopped work still counts in the on-time rate until the manager confirms its exclusion.",
+        "errors": {
+          "outcome": "Choose how the work ended.",
+          "reason": "Enter why the work stops.",
+          "mistake": "Enter why this code is a mistake.",
+          "code": "Choose why you reopen it.",
+          "required": "This field is required."
+        },
+        "reopen": {
+          "title": "Reopen work",
+          "save": "Reopen",
+          "oldOutcome": "Previous outcome",
+          "endedOn": "Ended on",
+          "question": "Why reopen it?",
+          "reasons": {
+            "NOTE_ONLY": "Add a note only",
+            "CLOSED_BY_MISTAKE": "Closed by mistake",
+            "MORE_WORK": "More work to do"
+          },
+          "keeps": "Keeps the completion date",
+          "resets": "Completion date is set again at the next close",
+          "note": "Note",
+          "details": "Details",
+          "agreed": "Only the work is reopened. The customer stays “Agreed”; close it again as “Successful”."
+        },
+        "exclude": {
+          "title": "Exclude from the on-time rate",
+          "save": "Confirm exclusion",
+          "outcome": "Outcome",
+          "employeeReason": "Reason from the employee",
+          "why": "Reason for the exclusion",
+          "note": "Reopening the work removes this confirmation."
+        }
       },
       "myWork": {
         "title": "My work",

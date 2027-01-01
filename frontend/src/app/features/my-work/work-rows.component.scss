@@ -1,3 +1,7 @@
+.ui-table-wrap {
+  container: rows / inline-size;
+}
+
 .ui-table td {
   height: auto;
   padding-top: 10px;
@@ -124,7 +128,19 @@
 }
 
 /* The pane, not the window: the table also narrows when the work panel is open beside it. */
-@container (max-width: 760px) {
+/* Beside the open work panel: fewer columns, still a table. */
+@media (min-width: 1181px) {
+  .ui-table-wrap.is-compact {
+    container-name: none;
+
+    .kpi,
+    .acts {
+      display: none;
+    }
+  }
+}
+
+@container rows (max-width: 760px) {
   .ui-table thead {
     display: none;
   }

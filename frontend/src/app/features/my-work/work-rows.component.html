@@ -1,5 +1,5 @@
 @let text = localization.myWork;
-<div class="ui-table-wrap">
+<div class="ui-table-wrap" [class.is-compact]="!!selectedId()">
   <table class="ui-table">
     <thead>
       <tr>
@@ -16,8 +16,8 @@
           <th scope="col">{{text.columns.due}}</th>
         }
         <th scope="col">{{showOutcome() ? text.columns.outcome : text.columns.status}}</th>
-        <th scope="col">{{text.columns.kpi}}</th>
-        <th scope="col" [attr.aria-label]="localization.common.actions"></th>
+        <th scope="col" class="kpi">{{text.columns.kpi}}</th>
+        <th scope="col" class="acts" [attr.aria-label]="localization.common.actions"></th>
       </tr>
     </thead>
     @for (group of groups(); track group.key) {
@@ -117,7 +117,7 @@
                 }
               }
             </td>
-            <td [attr.data-label]="text.columns.kpi">
+            <td class="kpi" [attr.data-label]="text.columns.kpi">
               @if (kpi(work); as k) {
                 <app-status-badge [tone]="k.tone">{{k.label}}</app-status-badge>
                 @if (k.why) {

@@ -124,6 +124,7 @@ const emptyColumn = (loading: boolean): ColumnState => ({
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/drawer.scss',
     './work-board.component.scss',
     './work-board.component.part2.scss',
     './work-board.component.part3.scss',

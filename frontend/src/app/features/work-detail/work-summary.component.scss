@@ -1,0 +1,159 @@
+:host {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+p,
+dl,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+.time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  padding: 12px 14px;
+
+  strong {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  span {
+    margin-left: auto;
+    font-size: 13px;
+  }
+
+  &[data-tone='soon'] {
+    border-color: #fcd34d;
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  &[data-tone='late'] {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+}
+
+.three {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+
+  dt {
+    color: #64748b;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  dd {
+    margin: 3px 0 0;
+  }
+}
+
+.outcome strong {
+  color: #047857;
+  font-size: 14px;
+}
+
+.notice {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  line-height: 19px;
+  padding: 10px 12px;
+
+  small {
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  &[data-tone='warning'] {
+    border-color: #fcd34d;
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  &[data-tone='danger'] {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+}
+
+.risk-title app-layout-icon {
+  width: 16px;
+  height: 16px;
+  color: #be123c;
+}
+
+.count {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.risk {
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #94a3b8;
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 10px 12px;
+
+  p {
+    margin: 6px 0;
+  }
+
+  small {
+    color: #64748b;
+  }
+
+  &[data-tone='warning'] {
+    border-left-color: #b45309;
+  }
+
+  &[data-tone='danger'] {
+    border-left-color: #be123c;
+  }
+}
+
+.needs {
+  list-style: none;
+  font-size: 13px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+  }
+
+  app-layout-icon {
+    width: 16px;
+    height: 16px;
+    color: #92400e;
+  }
+
+  strong {
+    margin-left: auto;
+    color: #92400e;
+  }
+
+  .is-ok :is(app-layout-icon, strong) {
+    color: #166534;
+  }
+}

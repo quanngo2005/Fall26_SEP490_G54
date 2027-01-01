@@ -216,4 +216,21 @@ describe('WorkService', () => {
 
     expect(deadline).toBe('2026-10-27');
   });
+
+  it('excludes a stopped work and reads the service history of its customer', () => {
+    service.excludeFromOnTimeRate('w1', 'Khách đã mất số').subscribe();
+    const exclusion = http.expectOne(`${url}/w1/exclusion-confirmation`);
+    expect(exclusion.request.method).toBe('POST');
+    expect(exclusion.request.body).toEqual({ reason: 'Khách đã mất số' });
+    exclusion.flush({ success: true, status: 200, data: detail });
+
+    let count = -1;
+    service.serviceHistory('w1').subscribe((history) => (count = history.items.length));
+    http.expectOne(`${url}/w1/service-history`).flush({
+      success: true,
+      status: 200,
+      data: { customerCif: null, unavailableReason: 'NO_CIF', items: [] },
+    });
+    expect(count).toBe(0);
+  });
 });

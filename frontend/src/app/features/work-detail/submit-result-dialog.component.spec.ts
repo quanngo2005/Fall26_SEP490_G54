@@ -1,9 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ComponentRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { SubmissionContext } from '../../core/result-submission.models';
+import { SubmissionDetail, WorkTransactions } from '../../core/result-submission.models';
 import { ResultSubmissionService } from '../../core/result-submission.service';
 import { WorkDetail } from '../../core/work.models';
 import {
@@ -12,393 +11,215 @@ import {
   ResultSubmitted,
   SubmitResultDialogComponent,
 } from './submit-result-dialog.component';
+import { code, detail, submissionContext, submitted } from './work-panel.testing';
 
-const work = {
-  id: 'w1',
-  code: 'WK-1038',
-  title: 'E-banking - Đăng ký',
-  status: 'IN_PROGRESS',
-  plannedStartDate: '2026-10-24',
-  plannedEndDate: '2026-10-25',
-} as unknown as WorkDetail;
-
-const context: SubmissionContext = {
-  workId: 'w1',
-  workCode: 'WK-1038',
-  workTitle: 'E-banking - Đăng ký',
-  workStatus: 'IN_PROGRESS',
-  assigneeEmployeeId: 'e1',
-  assigneeEmployeeName: 'Nguyễn Văn A',
-  assigneeEmployeeCode: 'NV001',
-  workTypeId: 't1',
-  workTypeName: 'E-banking',
-  nextSubmissionNo: 1,
-  previousSubmissionsCount: 0,
-  kpiCriteria: [
-    {
-      kpiDefinitionId: 'k1',
-      code: 'KPI-EBK-P',
-      name: 'Số tài khoản mới',
-      description: null,
-      unit: 'tài khoản',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_IS_BETTER',
-      isRequired: true,
-      formula: null,
-    },
-    {
-      kpiDefinitionId: 'k2',
-      code: 'KPI-OPT',
-      name: 'Chỉ số tùy chọn',
-      description: null,
-      unit: 'điểm',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_IS_BETTER',
-      isRequired: false,
-      formula: null,
-    },
-    {
-      kpiDefinitionId: 'k3',
-      code: 'KPI-RATIO',
-      name: 'Tỷ lệ thành công',
-      description: null,
-      unit: '%',
-      aggregationType: 'RATIO',
-      direction: 'HIGHER_IS_BETTER',
-      isRequired: true,
-      formula: null,
-    },
-  ],
-  allowedFileTypes: ['.pdf', '.jpg', '.png'],
-  maxFileSizeBytes: 10 * 1024 * 1024,
-  maxFileCount: 2,
-};
-
-describe('parseTransactionCodes', () => {
-  it('splits on commas, semicolons, spaces and line breaks, trims and drops duplicates', () => {
-    expect(parseTransactionCodes(' TXN-1, TXN-2;TXN-1\nTXN-3  ')).toEqual([
-      'TXN-1',
-      'TXN-2',
-      'TXN-3',
-    ]);
-    expect(parseTransactionCodes('   ')).toEqual([]);
-  });
-
-  it('reads the extension in lower case', () => {
-    expect(fileExtension('Phieu.PDF')).toBe('.pdf');
-    expect(fileExtension('noext')).toBe('');
-  });
-});
+const CODES: WorkTransactions = { workId: 'w1', workStatus: 'SUBMITTED', items: [] };
 
 describe('SubmitResultDialogComponent', () => {
-  const api = {
-    getSubmissionContext: jasmine.createSpy('getSubmissionContext'),
-    createSubmission: jasmine.createSpy('createSubmission'),
-    addTransactionCodes: jasmine.createSpy('addTransactionCodes'),
-  };
   let fixture: ComponentFixture<SubmitResultDialogComponent>;
-  let element: HTMLElement;
-  let outcomes: ResultSubmitted[];
-  let closes: number;
+  let api: jasmine.SpyObj<ResultSubmissionService>;
+  let saved: jasmine.Spy<(result: ResultSubmitted) => void>;
+  const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const text = (): string => root().textContent!.replace(/\s+/g, ' ');
+  const sent = (): FormData => api.createSubmission.calls.mostRecent().args[1];
 
-  type Internals = {
-    codesText: string;
-    evidenceDate: string;
-    result: string;
-    files: { set(files: File[]): void };
-    setMetric(index: number, field: 'value' | 'denominator', text: string): void;
-    submit(): void;
-    onPick(event: Event): void;
-  };
-  const internals = () => fixture.componentInstance as unknown as Internals;
-
-  async function setup(ctx: SubmissionContext | 'error' = context): Promise<void> {
-    api.getSubmissionContext.calls.reset();
-    api.createSubmission.calls.reset();
-    api.addTransactionCodes.calls.reset();
-    api.getSubmissionContext.and.returnValue(
-      ctx === 'error' ? throwError(() => new HttpErrorResponse({ status: 500 })) : of(ctx),
-    );
-    api.createSubmission.and.returnValue(
-      of({ submissionId: 's1', workId: 'w1', status: 'SUBMITTED' }),
-    );
-    api.addTransactionCodes.and.returnValue(
-      of({ workId: 'w1', workStatus: 'SUBMITTED', items: [] }),
-    );
-    outcomes = [];
-    closes = 0;
-    await TestBed.configureTestingModule({
-      imports: [SubmitResultDialogComponent],
-      providers: [{ provide: ResultSubmissionService, useValue: api }],
-    }).compileComponents();
-    TestBed.inject(I18nService).setLanguage('vi');
-    fixture = TestBed.createComponent(SubmitResultDialogComponent);
-    const ref: ComponentRef<SubmitResultDialogComponent> = fixture.componentRef;
-    ref.setInput('work', work);
-    fixture.componentInstance.submittedResult.subscribe((o) => outcomes.push(o));
-    fixture.componentInstance.closed.subscribe(() => closes++);
-    element = fixture.nativeElement as HTMLElement;
+  async function settle(): Promise<void> {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  async function show(work: WorkDetail, latest: SubmissionDetail | null = null): Promise<void> {
+    fixture = TestBed.createComponent(SubmitResultDialogComponent);
+    fixture.componentRef.setInput('work', work);
+    fixture.componentRef.setInput('latest', latest);
+    saved = jasmine.createSpy();
+    fixture.componentInstance.submittedResult.subscribe(saved);
+    await settle();
+  }
+  async function type(selector: string, value: string): Promise<void> {
+    const box = root().querySelector<HTMLInputElement>(selector)!;
+    box.value = value;
+    box.dispatchEvent(new Event('input'));
+    await settle();
+  }
+  async function pick(...files: File[]): Promise<void> {
+    const box = root().querySelector<HTMLInputElement>('input[type=file]')!;
+    const list = new DataTransfer();
+    files.forEach((file) => list.items.add(file));
+    box.files = list.files;
+    box.dispatchEvent(new Event('change'));
+    await settle();
+  }
+  async function save(): Promise<void> {
+    root().querySelector('form')!.dispatchEvent(new Event('submit'));
+    await settle();
+  }
 
-  const fill = (codes: string, result: string) => {
-    internals().codesText = codes;
-    internals().result = result;
-  };
-  const submit = () => {
-    internals().submit();
-    fixture.detectChanges();
-  };
-  const pdf = (name = 'phieu.pdf', size = 240 * 1024) =>
-    new File([new Uint8Array(size)], name, { type: 'application/pdf' });
-  const errors = () =>
-    Array.from(element.querySelectorAll('.field-error, .form-error')).map((e) =>
-      (e.textContent ?? '').trim(),
-    );
-
-  it('shows the title, the work type and version, and the due date', async () => {
-    await setup();
-
-    expect(element.querySelector('#submit-title')?.textContent).toContain('Nộp kết quả · WK-1038');
-    expect(element.querySelector('.dialog-head p')?.textContent).toContain(
-      'E-banking · Phiên bản 1',
-    );
-    expect(element.querySelector('.deadline')?.textContent).toContain('nộp');
-  });
-
-  it('takes the file limits from the server and shows them in the drop zone', async () => {
-    await setup();
-
-    expect(element.querySelector('.drop-zone')?.textContent).toContain(
-      'PDF, JPG, PNG tối đa 10 MB',
-    );
-    expect(element.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe(
-      '.pdf,.jpg,.png',
-    );
-  });
-
-  it('asks only for the required KPIs, with a denominator for a ratio', async () => {
-    await setup();
-
-    expect(element.querySelectorAll('.metric-row').length).toBe(2);
-    expect(element.textContent).toContain('KPI-EBK-P');
-    expect(element.textContent).toContain('KPI-RATIO');
-    expect(element.textContent).not.toContain('KPI-OPT');
-    expect(element.querySelector('#metric-den-1')).not.toBeNull();
-    expect(element.querySelector('#metric-den-0')).toBeNull();
-  });
-
-  it('hides the KPI block when the work type has no required KPI', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-
-    expect(element.querySelector('.metrics-box')).toBeNull();
-  });
-
-  it('does not submit without a result and tells the employee what is missing', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    fill('TXN-1', '   ');
-
-    submit();
-
-    expect(api.createSubmission).not.toHaveBeenCalled();
-    expect(errors()).toContain('Bạn nhập kết quả đã làm giúp mình.');
-  });
-
-  it('needs a transaction code or an evidence file', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    fill('', 'Đã đăng ký xong.');
-
-    submit();
-
-    expect(api.createSubmission).not.toHaveBeenCalled();
-    expect(errors().join(' ')).toContain('mã giao dịch hoặc đính kèm minh chứng');
-  });
-
-  it('rejects more than ten transaction codes', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    fill(Array.from({ length: 11 }, (_, i) => `TXN-${i}`).join(','), 'Xong.');
-
-    submit();
-
-    expect(api.createSubmission).not.toHaveBeenCalled();
-    expect(errors().join(' ')).toContain('tối đa 10 mã giao dịch');
-  });
-
-  it('requires every required KPI value, and a positive denominator for a ratio', async () => {
-    await setup();
-    fill('TXN-1', 'Xong.');
-
-    submit();
-    expect(api.createSubmission).not.toHaveBeenCalled();
-    expect(errors().length).toBeGreaterThan(0);
-
-    internals().setMetric(0, 'value', '5');
-    internals().setMetric(1, 'value', '8');
-    internals().setMetric(1, 'denominator', '0');
-    submit();
-    expect(api.createSubmission).not.toHaveBeenCalled();
-
-    internals().setMetric(1, 'denominator', '10');
-    submit();
-    expect(api.createSubmission).not.toHaveBeenCalled();
-    expect(errors()).toEqual(['Bạn chọn ngày phát sinh kết quả.']);
-
-    const date = element.querySelector<HTMLInputElement>('#submit-evidence-date')!;
-    date.value = '2026-10-24';
-    date.dispatchEvent(new Event('input'));
-    submit();
-    expect(api.createSubmission).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends the result, KPI values and files, then attaches the transaction codes', async () => {
-    await setup();
-    fill('TXN-88342, TXN-88343', '  Đã đăng ký xong.  ');
-    internals().setMetric(0, 'value', '5');
-    internals().setMetric(1, 'value', '8');
-    internals().setMetric(1, 'denominator', '10');
-    internals().evidenceDate = '2026-10-24';
-    internals().files.set([pdf()]);
-
-    submit();
-    await fixture.whenStable();
-
-    const [workId, form] = api.createSubmission.calls.mostRecent().args as [string, FormData];
-    expect(workId).toBe('w1');
-    expect(form.get('comment')).toBe('Đã đăng ký xong.');
-    expect(form.get('evidenceDate')).toBe('2026-10-24');
-    expect(JSON.parse(form.get('metricItemsJson') as string)).toEqual([
-      { kpiDefinitionId: 'k1', value: 5 },
-      { kpiDefinitionId: 'k3', value: 8, denominator: 10 },
+  beforeEach(() => {
+    api = jasmine.createSpyObj<ResultSubmissionService>('ResultSubmissionService', [
+      'getSubmissionContext',
+      'createSubmission',
+      'addTransactionCodes',
+      'removeTransactionCode',
     ]);
-    expect((form.getAll('files') as File[]).map((f) => f.name)).toEqual(['phieu.pdf']);
-    expect(api.addTransactionCodes).toHaveBeenCalledWith('w1', ['TXN-88342', 'TXN-88343']);
-    expect(outcomes).toEqual([{ submissionId: 's1', codesFailed: false }]);
-  });
-
-  it('submits evidence alone without calling the transactions endpoint', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    fill('', 'Xong.');
-    internals().files.set([pdf()]);
-
-    submit();
-    await fixture.whenStable();
-
-    expect(api.createSubmission).toHaveBeenCalledTimes(1);
-    expect(api.addTransactionCodes).not.toHaveBeenCalled();
-    expect(outcomes[0].codesFailed).toBeFalse();
-  });
-
-  it('keeps the saved result and reports it when the codes cannot be attached', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    api.addTransactionCodes.and.returnValue(
-      throwError(() => new HttpErrorResponse({ status: 409 })),
-    );
-    fill('TXN-1', 'Xong.');
-
-    submit();
-    await fixture.whenStable();
-
-    expect(outcomes).toEqual([{ submissionId: 's1', codesFailed: true }]);
-  });
-
-  it('shows the first server validation message for a 400', async () => {
-    await setup({ ...context, kpiCriteria: [] });
+    api.getSubmissionContext.and.returnValue(of(submissionContext()));
     api.createSubmission.and.returnValue(
-      throwError(
-        () =>
-          new HttpErrorResponse({
-            status: 400,
-            error: { errors: ['MetricItems: Tiêu chí KPI bắt buộc chưa được nhập.'] },
-          }),
-      ),
+      of({ submissionId: 's', workId: 'w1', status: 'SUBMITTED' }),
     );
-    fill('TXN-1', 'Xong.');
+    api.addTransactionCodes.and.returnValue(of(CODES));
+    api.removeTransactionCode.and.returnValue(of(CODES));
+    TestBed.configureTestingModule({
+      providers: [{ provide: ResultSubmissionService, useValue: api }],
+    });
+    TestBed.inject(I18nService).setLanguage('vi');
+  });
 
-    submit();
-    await fixture.whenStable();
-    fixture.detectChanges();
+  it('reads one code per line and file extensions', () => {
+    expect(parseTransactionCodes(' ft1 \nFT1\n\nft2')).toEqual(['FT1', 'FT2']);
+    expect(fileExtension('A.PDF')).toBe('.pdf');
+    expect(fileExtension('none')).toBe('');
+  });
 
-    expect(outcomes.length).toBe(0);
-    expect(element.querySelector('.form-error')?.textContent?.trim()).toBe(
-      'Tiêu chí KPI bắt buộc chưa được nhập.',
+  it('needs a value and a code or a file, then sends all of it at once', async () => {
+    await show(detail());
+    await save();
+    expect(text()).toContain('Nhập giá trị đạt được.');
+    expect(text()).toContain('Nhập ít nhất một mã giao dịch hoặc đính kèm một tệp.');
+    expect(api.createSubmission).not.toHaveBeenCalled();
+
+    await type('#metric-value-0', '12000000');
+    expect(root().querySelector<HTMLInputElement>('#metric-value-0')!.value).toBe('12.000.000');
+    await type('#submit-codes', 'ft1\nft2');
+    await type('#submit-note', ' Xong ');
+    await save();
+    expect(sent().getAll('transactionCodes')).toEqual(['FT1', 'FT2']);
+    expect(sent().get('comment')).toBe('Xong');
+    expect(sent().get('customerCif')).toBeNull();
+    expect(JSON.parse(sent().get('metricItemsJson') as string)).toEqual([
+      { kpiDefinitionId: 'k0', value: 12000000 },
+    ]);
+    expect(saved).toHaveBeenCalledWith({ mode: 'submit', oldCodeKept: false });
+  });
+
+  it('asks one value for each required KPI, with its unit', async () => {
+    api.getSubmissionContext.and.returnValue(of(submissionContext(['VND', 'HĐ'])));
+    await show(detail());
+    expect(text()).toContain('KPI 0 (đồng)');
+    expect(text()).toContain('KPI 1 (HĐ)');
+  });
+
+  it('asks the first CIF of a campaign customer once there is a code', async () => {
+    await show(detail({ customerCif: null, businessCampaignId: 'c1' }));
+    await type('#metric-value-0', '1');
+    await type('#submit-codes', 'FT1');
+    await save();
+    expect(text()).toContain('Trường này bắt buộc.');
+    await type('#submit-cif', '0099');
+    await save();
+    expect(sent().get('customerCif')).toBe('0099');
+  });
+
+  it('resubmits only new codes and takes the dropped one off afterwards', async () => {
+    await show(
+      detail({ status: 'REJECTED', transactions: [code('FT1'), code('FT2')] }),
+      submitted({ status: 'UNDER_REVIEW', returnReason: 'Ảnh mờ' }),
     );
-    expect(element.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBeFalse();
+    expect(text()).toContain('Nộp lại kết quả');
+    expect(text()).toContain('Ảnh mờ');
+    api.removeTransactionCode.and.returnValue(throwError(() => new Error()));
+    await type('#metric-value-0', '1');
+    await type('#submit-codes', 'FT1\nFT3');
+    await save();
+    expect(sent().getAll('transactionCodes')).toEqual(['FT3']);
+    expect(api.removeTransactionCode).toHaveBeenCalledOnceWith('w1', 'id-FT2');
+    expect(saved).toHaveBeenCalledWith({ mode: 'resubmit', oldCodeKept: true });
   });
 
-  it('explains a 403 and a 409 in plain words', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    fill('TXN-1', 'Xong.');
-
-    api.createSubmission.and.returnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
-    submit();
-    fixture.detectChanges();
-    expect(element.querySelector('.form-error')?.textContent).toContain(
-      'Chỉ người được giao việc mới nộp được kết quả.',
+  it('clears the codes before sending files only', async () => {
+    const order: string[] = [];
+    const track = <T>(name: string, value: T): Observable<T> =>
+      new Observable((subscriber) => {
+        order.push(name);
+        subscriber.next(value);
+        subscriber.complete();
+      });
+    api.removeTransactionCode.and.returnValue(track('remove', CODES));
+    api.createSubmission.and.returnValue(
+      track('send', { submissionId: 's', workId: 'w1', status: 'SUBMITTED' }),
     );
+    await show(detail({ transactions: [code('FT1')] }));
+    await type('#metric-value-0', '1');
+    await type('#submit-codes', '');
+    await pick(new File(['x'], 'a.pdf'));
+    await save();
+    expect(order).toEqual(['remove', 'send']);
+    expect((sent().get('files') as File).name).toBe('a.pdf');
+  });
 
-    api.createSubmission.and.returnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
-    submit();
-    fixture.detectChanges();
-    expect(element.querySelector('.form-error')?.textContent).toContain(
-      'không còn ở trạng thái nộp được',
+  it('replaces a wrong code: new one first, then the old one goes', async () => {
+    const wrong = code('BAD', 'NOT_MATCHED', 'PRODUCT_MISMATCH');
+    await show(detail({ transactions: [wrong] }));
+    expect(api.getSubmissionContext).not.toHaveBeenCalled();
+    expect(text()).toContain('Mã BAD sai sản phẩm.');
+    await save();
+    expect(text()).toContain('Nhập mã đúng để thay mã cũ.');
+    await type('#submit-codes', 'bad');
+    expect(text()).toContain('Mã BAD đã báo không khớp.');
+    await type('#submit-codes', 'GOOD');
+    await save();
+    expect(api.addTransactionCodes).toHaveBeenCalledWith('w1', ['GOOD']);
+    expect(api.removeTransactionCode).toHaveBeenCalledWith('w1', 'id-BAD');
+    expect(saved).toHaveBeenCalledWith({ mode: 'fix', oldCodeKept: false });
+  });
+
+  it('refuses files of the wrong type, empty, too big or too many', async () => {
+    await show(detail());
+    await pick(
+      new File(['x'], 'a.exe'),
+      new File([], 'b.pdf'),
+      new File([new Uint8Array(1_048_577)], 'c.pdf'),
+      new File(['x'], 'd.pdf'),
+      new File(['x'], 'e.pdf'),
+      new File(['x'], 'f.pdf'),
     );
+    expect(text()).toContain('Tệp a.exe không đúng định dạng.');
+    expect(text()).toContain('Tệp b.pdf đang trống.');
+    expect(text()).toContain('Tệp c.pdf lớn hơn 1 MB.');
+    expect(text()).toContain('Tối đa 2 tệp.');
+    root().querySelector<HTMLButtonElement>('.file button')!.click();
+    await settle();
+    expect(root().querySelectorAll('.file').length).toBe(1);
   });
 
-  it('refuses files of the wrong type, too large, or beyond the count limit', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    const input = document.createElement('input');
-    const pick = (files: File[]) => {
-      Object.defineProperty(input, 'files', { value: files, configurable: true });
-      internals().onPick({ target: input } as unknown as Event);
-      fixture.detectChanges();
-    };
-
-    pick([new File(['x'], 'macro.exe')]);
-    expect(errors().join(' ')).toContain('macro.exe không đúng định dạng');
-
-    pick([pdf('big.pdf', 11 * 1024 * 1024)]);
-    expect(errors().join(' ')).toContain('big.pdf lớn hơn 10 MB');
-
-    pick([pdf('a.pdf', 10), pdf('b.pdf', 10), pdf('c.pdf', 10)]);
-    expect(element.querySelectorAll('.file-row').length).toBe(2);
-    expect(errors().join(' ')).toContain('tối đa 2 tệp');
+  it('limits the codes and explains what the server refused', async () => {
+    await show(detail());
+    await type('#metric-value-0', '1');
+    await type('#submit-codes', Array.from({ length: 11 }, (_, i) => `C${i}`).join('\n'));
+    await save();
+    expect(text()).toContain('Tối đa 10 mã giao dịch.');
+    await type('#submit-codes', 'FT1');
+    const cases: [number, string | null, string][] = [
+      [409, 'WORK_TRANSACTION_DUPLICATE', 'Có mã đã được dùng'],
+      [409, 'CAMPAIGN_CUSTOMER_CIF_TAKEN', 'CIF này đã có ở khách khác'],
+      [409, 'WORK_TRANSACTION_LIMIT', 'Tối đa 10 mã'],
+      [409, null, 'Công việc vừa thay đổi'],
+      [403, null, 'Chỉ người xử lý'],
+      [400, null, 'chưa hợp lệ'],
+      [500, null, 'Thử lại sau'],
+    ];
+    for (const [status, errorCode, message] of cases) {
+      api.createSubmission.and.returnValue(
+        throwError(() => new HttpErrorResponse({ status, error: { errorCode } })),
+      );
+      await save();
+      expect(text()).toContain(message);
+    }
+    expect(saved).not.toHaveBeenCalled();
   });
 
-  it('removes a chosen file from the list', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-    internals().files.set([pdf('a.pdf'), pdf('b.pdf')]);
-    fixture.detectChanges();
-
-    element.querySelector<HTMLButtonElement>('.file-remove')?.click();
-    fixture.detectChanges();
-
-    const names = Array.from(element.querySelectorAll('.file-name')).map((n) => n.textContent);
-    expect(names).toEqual(['b.pdf']);
-  });
-
-  it('closes on the cancel button and on Escape, but not while saving', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-
-    element.querySelector<HTMLButtonElement>('button.button-secondary')?.click();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(closes).toBe(2);
-  });
-
-  it('shows a friendly message and blocks the submit button when the context cannot load', async () => {
-    await setup('error');
-
-    expect(element.querySelector('.form-error')?.textContent).toContain(
-      'Chưa tải được thông tin nộp kết quả',
-    );
-    expect(element.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBeTrue();
-  });
-
-  it('marks the due date as late once it has passed', async () => {
-    await setup({ ...context, kpiCriteria: [] });
-
-    expect(element.querySelector('.deadline')?.classList.contains('is-late')).toBeTrue();
-    expect(element.querySelector('.deadline')?.textContent).toContain('quá hạn');
+  it('says when the form could not be loaded', async () => {
+    api.getSubmissionContext.and.returnValue(throwError(() => new Error()));
+    await show(detail());
+    expect(text()).toContain('Chưa tải được thông tin để nộp.');
   });
 });

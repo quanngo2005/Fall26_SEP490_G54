@@ -6,6 +6,7 @@ import { ApiResponse } from './api-response.model';
 import { PagedResult } from './paged-result.model';
 import {
   CreateWorkRequest,
+  ServiceHistory,
   UpdateWorkPlanRequest,
   WorkActivity,
   WorkDetail,
@@ -73,6 +74,23 @@ export class WorkService {
   changeStatus(id: string, change: WorkStatusChange): Observable<WorkDetail> {
     return this.http
       .patch<ApiResponse<WorkDetail>>(`${this.url}/${encodeURIComponent(id)}/status`, change)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** A manager confirms that a stopped work no longer counts in the on-time rate. */
+  excludeFromOnTimeRate(id: string, reason: string): Observable<WorkDetail> {
+    return this.http
+      .post<ApiResponse<WorkDetail>>(
+        `${this.url}/${encodeURIComponent(id)}/exclusion-confirmation`,
+        { reason },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Every work of the same customer, by CIF. */
+  serviceHistory(id: string): Observable<ServiceHistory> {
+    return this.http
+      .get<ApiResponse<ServiceHistory>>(`${this.url}/${encodeURIComponent(id)}/service-history`)
       .pipe(map((response) => this.unwrap(response)));
   }
 

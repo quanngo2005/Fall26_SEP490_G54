@@ -1,0 +1,169 @@
+@let text = localization.workPanel;
+@let remind = text.remind;
+@let w = work();
+
+@if (time(); as left) {
+  <div class="time" [attr.data-tone]="left.tone">
+    <app-layout-icon name="clock" />
+    <strong>{{left.text}}</strong>
+    <span>{{left.due}}</span>
+  </div>
+}
+
+<dl class="three">
+  <div>
+    <dt>{{text.three.work}}</dt>
+    <dd>
+      <app-status-badge [tone]="state().tone">{{state().label}}</app-status-badge>
+    </dd>
+  </div>
+  <div>
+    <dt>{{text.three.submission}}</dt>
+    <dd>
+      <app-status-badge [tone]="submission().tone">{{submission().label}}</app-status-badge>
+    </dd>
+  </div>
+  <div>
+    <dt>{{localization.myWork.columns.kpi}}</dt>
+    <dd>
+      @if (kpi(); as k) {
+        <app-status-badge [tone]="k.tone">{{k.label}}</app-status-badge>
+      } @else {
+        <span class="muted">{{stopped() ? text.three.noKpi : text.three.noCode}}</span>
+      }
+    </dd>
+  </div>
+</dl>
+@if (core(); as line) {
+  <p class="muted">{{line}}</p>
+}
+
+@if (w.outcome === 'SUCCESS') {
+  <p class="outcome">
+    <span class="muted">{{text.outcome}}</span> <strong>{{outcome()}}</strong>
+  </p>
+}
+
+@switch (reminder()) {
+  @case ('returned') {
+    <div class="notice" [attr.data-tone]="returnedLate() ? 'danger' : 'warning'">
+      <p>
+        <strong>{{returned()}}</strong> {{latest()?.returnReason}}
+      </p>
+      @if (latest()?.returnCategory; as category) {
+        <small>{{remind.category[category]}}</small>
+      }
+    </div>
+  }
+  @case ('wrongCode') {
+    <div class="notice" data-tone="danger">
+      <p>
+        <strong>{{wrong()?.title}}</strong> {{wrong()?.core}}
+        {{isAssignee() ? remind.fixSelf : remind.fixTeam}}
+      </p>
+    </div>
+  }
+  @case ('overdue') {
+    <div class="notice" data-tone="danger">
+      <p>
+        <strong>{{overdueText()}}</strong>
+        {{isAssignee() ? remind.overdueSelf : remind.overdueTeam}}
+      </p>
+    </div>
+  }
+  @case ('stopped') {
+    <div class="notice">
+      <p>
+        <strong>
+          {{w.status === 'CANCELLED' ? remind.stopped : remind.unsuccessful}}{{w.outcome ? ': ' + outcome() : ''}}.
+        </strong>
+        {{w.closing?.reason}}
+      </p>
+      @if (w.closing; as closing) {
+        <small>{{closing.byName}} · {{i18n.formatDate(closing.at, 'DD/MM/YYYY HH:mm')}}</small>
+      }
+      @if (w.status === 'CANCELLED') {
+        <small>
+          @if (w.exclusionConfirmedAt; as at) {
+            {{i18n.translate('workPanel.remind.excluded', { date: i18n.formatDate(at) })}}
+          } @else {
+            {{remind.counted}}
+          }
+        </small>
+      }
+      @if (w.canReopen) {
+        <button type="button" class="button button-secondary" (click)="reopen.emit()">
+          {{text.actions.reopen}}
+        </button>
+      } @else {
+        <small>{{isAssignee() ? remind.reopenCampaign : remind.reopenTeam}}</small>
+      }
+    </div>
+  }
+  @case ('partial') {
+    <div class="notice">
+      <p>
+        <strong>{{partial().title}}</strong> {{partial().wait}}
+      </p>
+    </div>
+  }
+  @case ('submitted') {
+    <div class="notice">
+      <p>{{submittedText()}}</p>
+    </div>
+  }
+  @case ('waitingCore') {
+    <div class="notice">
+      <p>{{remind.waitingCore}}</p>
+    </div>
+  }
+  @case ('note') {
+    <div class="notice">
+      <p>
+        {{i18n.translate('workPanel.remind.note', { date: i18n.formatDate(w.completedAt ?? '') })}}
+      </p>
+    </div>
+  }
+}
+
+@if (risks().length > 0) {
+  <section class="section">
+    <h3 class="risk-title">
+      <app-layout-icon name="bell" />{{text.risk.title}}
+      <span class="count">{{risks().length}}</span>
+    </h3>
+    @for (event of risks(); track event.id) {
+      <article class="risk" [attr.data-tone]="severityTone[event.severity]">
+        <div class="between">
+          <strong>{{riskName(event)}}</strong>
+          <app-status-badge [tone]="severityTone[event.severity]">
+            {{localization.riskEvents.severity[event.severity]}}
+          </app-status-badge>
+        </div>
+        <p>{{event.description}}</p>
+        <small>
+          {{event.code}} · {{i18n.formatDate(event.occurredAt)}} ·
+          {{localization.riskEvents.status[event.status]}}
+          @if (event.penaltyPoints) {
+            · {{text.risk.penalty}} −{{i18n.formatNumber(event.penaltyPoints)}}
+          }
+        </small>
+      </article>
+    }
+  </section>
+}
+
+@if (needs().length > 0) {
+  <section class="section">
+    <h3>{{text.need.title}}</h3>
+    <ul class="needs">
+      @for (need of needs(); track need.name) {
+        <li [class.is-ok]="need.ok">
+          <app-layout-icon [name]="need.ok ? 'check' : 'close'" />
+          <span>{{need.name}}</span>
+          <strong>{{need.ok ? text.need.has : text.need.missing}}</strong>
+        </li>
+      }
+    </ul>
+  </section>
+}

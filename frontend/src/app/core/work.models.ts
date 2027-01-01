@@ -163,6 +163,66 @@ export interface WorkDetail {
   canEditPlan?: boolean;
   /** The caller may tick checklist items (the assignee, while the work is open). */
   canUpdateChecklist?: boolean;
+  kpi?: WorkKpiStatus;
+  /** The resubmit deadline while a returned result is open, otherwise `plannedEndDate`. */
+  effectiveDeadline?: string | null;
+  outcome?: WorkOutcome | null;
+  /** Kept on an open work that was reopened only for a note. */
+  completedAt?: string | null;
+  canClose?: boolean;
+  canReopen?: boolean;
+  creationSource?: string | null;
+  exclusionConfirmedAt?: string | null;
+  customerPhone?: string | null;
+  businessCampaignCode?: string | null;
+  closing?: { byName: string | null; at: string; reason: string | null } | null;
+  /** The last day the Core files cover, `YYYY-MM-DD`; null when none was imported. */
+  coreDataThrough?: string | null;
+  transactions?: WorkDetailTransaction[] | null;
+  /** Null when the caller may not read the risk events of the assignee. */
+  riskEvents?: WorkRiskEvent[] | null;
+}
+
+export interface WorkDetailTransaction {
+  id: string;
+  transactionCode: string;
+  status: 'IN_REVIEW' | 'MATCHED' | 'NOT_MATCHED';
+  reason: string | null;
+  /** The day in the Core file; null until the code matches. */
+  transactionDate: string | null;
+  amount: number | null;
+  /** What Core recorded instead, for a code of another product. */
+  coreWorkTypeName: string | null;
+}
+
+export interface WorkRiskEvent {
+  id: string;
+  code: string;
+  eventType: string;
+  description: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  status: 'OPEN' | 'CONFIRMED' | 'RESOLVED';
+  occurredAt: string;
+  penaltyPoints: number | null;
+}
+
+/** `GET /works/{id}/service-history`: what the bank has done for the same customer, newest first. */
+export interface ServiceHistory {
+  customerCif: string | null;
+  unavailableReason: string | null;
+  items: ServiceHistoryItem[];
+}
+
+/** `workId` is null for a work the caller may not read. */
+export interface ServiceHistoryItem {
+  workTypeName: string | null;
+  campaignName: string | null;
+  handledBy: string | null;
+  status: WorkStatus;
+  outcome: WorkOutcome | null;
+  completedAt: string | null;
+  updatedAt: string;
+  workId: string | null;
 }
 
 export interface WorkChecklistItem {
@@ -245,9 +305,16 @@ export type WorkManualStatus = 'IN_PROGRESS' | 'DONE' | 'CANCELLED';
 
 export interface WorkStatusChange {
   status: WorkManualStatus;
+  /** How the work ended; the assignee must send it when closing or stopping. */
+  outcome?: WorkOutcome;
+  reasonCode?: WorkReopenReason;
   /** Required when cancelling; at most 500 characters. */
   reason?: string;
+  /** Codes of this work that were typed by mistake; they are never matched with Core again. */
+  mistakenTransactionIds?: string[];
 }
+
+export type WorkReopenReason = 'NOTE_ONLY' | 'CLOSED_BY_MISTAKE' | 'MORE_WORK';
 
 /** `POST /works` body (`CreateWorkRequestDto`). Dates are `YYYY-MM-DD`. */
 export interface CreateWorkRequest {

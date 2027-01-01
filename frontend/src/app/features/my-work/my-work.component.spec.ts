@@ -29,8 +29,10 @@ class SidebarStub {}
 class DrawerStub {
   readonly workId = input.required<string>();
   readonly startSubmit = input(false);
+  readonly today = input('');
   readonly closed = output<void>();
   readonly changed = output<void>();
+  readonly openWork = output<string>();
 }
 
 @Component({ selector: 'app-handover-dialog', template: '' })
@@ -217,6 +219,9 @@ describe('MyWorkComponent', () => {
   it('opens the work another screen pointed at', async () => {
     await open('EMPLOYEE', {}, { workId: 'w7' });
     expect(root().querySelector('app-work-detail-drawer')!.textContent).toBe('false');
+    root().querySelector<HTMLElement>('tbody tr')!.click();
+    fixture.detectChanges();
+    expect(root().querySelector('.workspace-content')!.classList).toContain('has-drawer');
   });
 
   it('shows a manager the team with the open works per employee', async () => {

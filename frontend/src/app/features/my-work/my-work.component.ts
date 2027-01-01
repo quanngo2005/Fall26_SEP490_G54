@@ -110,6 +110,7 @@ const NO_CARDS: BoardColumns = { NEW: [], DOING: [], REVIEW: [], CLOSED: [] };
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/drawer.scss',
     './my-work.component.scss',
   ],
 })
@@ -372,6 +373,11 @@ export class MyWorkComponent extends LocalizedComponent {
       this.openSubmit.set(action !== 'view');
       this.selectedId.set(work.id);
     }
+  }
+
+  protected showWork(id: string): void {
+    this.openSubmit.set(false);
+    this.selectedId.set(id);
   }
 
   protected closeWork(): void {

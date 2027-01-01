@@ -1,0 +1,119 @@
+@let text = localization.workClose;
+<div
+  animate.leave="g54-leave-fade"
+  class="dialog-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
+<form
+  animate.leave="g54-leave-pop"
+  class="dialog work-dialog"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="reopen-title"
+  novalidate
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (ngSubmit)="submit()"
+>
+  <header class="dialog-head">
+    <h2 id="reopen-title">{{isReopen() ? text.reopen.title : text.exclude.title}}</h2>
+    <button
+      type="button"
+      class="dialog-close"
+      [attr.aria-label]="localization.common.close"
+      [disabled]="saving()"
+      (click)="close()"
+    >
+      ×
+    </button>
+  </header>
+
+  <div class="dialog-body">
+    <p class="subject">{{label(work())}}</p>
+    <dl class="old">
+      <div>
+        <dt>{{isReopen() ? text.reopen.oldOutcome : text.exclude.outcome}}</dt>
+        <dd>{{outcome()}}</dd>
+      </div>
+      <div>
+        @if (isReopen()) {
+          <dt>{{text.reopen.endedOn}}</dt>
+          <dd>{{endedOn()}}</dd>
+        } @else {
+          <dt>{{text.exclude.employeeReason}}</dt>
+          <dd>{{work().closing?.reason || localization.workPanel.none}}</dd>
+        }
+      </div>
+    </dl>
+
+    @if (isReopen()) {
+      <fieldset class="group">
+        <legend>{{text.reopen.question}} <b aria-hidden="true">*</b></legend>
+        @for (option of reasons; track option) {
+          <label class="option">
+            <input
+              type="radio"
+              name="code"
+              [value]="option"
+              [disabled]="saving()"
+              [ngModel]="code()"
+              (ngModelChange)="code.set($event)"
+            />
+            <span>
+              {{text.reopen.reasons[option]}}
+              <small>{{option === 'NOTE_ONLY' ? text.reopen.keeps : text.reopen.resets}}</small>
+            </span>
+          </label>
+        }
+        @if (attempted() && !code()) {
+          <span class="field-error" role="alert">{{text.errors.code}}</span>
+        }
+      </fieldset>
+    }
+
+    <div class="group">
+      <label for="reopen-reason">
+        {{reasonLabel()}}
+        @if (needsReason()) {
+          <b aria-hidden="true">*</b>
+        } @else {
+          <span class="muted">({{text.optional}})</span>
+        }
+      </label>
+      <textarea
+        id="reopen-reason"
+        name="reason"
+        class="input"
+        rows="3"
+        [attr.maxlength]="maxReason"
+        [class.is-invalid]="attempted() && needsReason() && !reason().trim()"
+        [disabled]="saving()"
+        [ngModel]="reason()"
+        (ngModelChange)="reason.set($event)"
+      ></textarea>
+      @if (attempted() && needsReason() && !reason().trim()) {
+        <span class="field-error" role="alert">{{text.errors.required}}</span>
+      }
+      <span class="muted counter">{{reason().length}}/{{maxReason}}</span>
+    </div>
+    @if (isReopen() && work().businessCampaignId) {
+      <p class="muted">{{text.reopen.agreed}}</p>
+    }
+    <p class="muted">{{isReopen() ? text.kpiNote : text.exclude.note}}</p>
+    @if (errorText(); as message) {
+      <p class="form-error" role="alert">{{message}}</p>
+    }
+  </div>
+
+  <footer class="dialog-foot">
+    <div class="actions">
+      <button type="button" class="button button-secondary" [disabled]="saving()" (click)="close()">
+        {{text.cancel}}
+      </button>
+      <button type="submit" class="button button-primary" [disabled]="saving()">
+        {{saving() ? text.saving : isReopen() ? text.reopen.save : text.exclude.save}}
+      </button>
+    </div>
+  </footer>
+</form>

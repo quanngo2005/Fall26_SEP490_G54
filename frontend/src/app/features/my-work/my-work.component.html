@@ -3,7 +3,11 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
+    <main
+      class="workspace-content"
+      [class.has-drawer]="!!selectedId()"
+      [attr.aria-busy]="loading()"
+    >
       @if (loading() && !isEmpty()) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
@@ -254,6 +258,8 @@
   <app-work-detail-drawer
     [workId]="id"
     [startSubmit]="openSubmit()"
+    [today]="today()"
+    (openWork)="showWork($event)"
     (closed)="closeWork()"
     (changed)="refresh()"
   />

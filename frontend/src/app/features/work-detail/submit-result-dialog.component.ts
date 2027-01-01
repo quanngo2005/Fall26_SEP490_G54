@@ -2,58 +2,62 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
+  computed,
   DestroyRef,
   HostListener,
-  OnInit,
-  computed,
   inject,
   input,
+  OnInit,
   output,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, map, of, switchMap } from 'rxjs';
+import { catchError, concat, last, map, Observable, of, switchMap } from 'rxjs';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   SubmissionContext,
+  SubmissionDetail,
   SubmissionKpiCriteria,
   SubmissionMetricInput,
 } from '../../core/result-submission.models';
 import { ResultSubmissionService } from '../../core/result-submission.service';
-import { WorkDetail } from '../../core/work.models';
-import { dateOnly } from '../work-board/work-board.utils';
+import { WorkDetail, WorkDetailTransaction } from '../../core/work.models';
+import { apiErrorCode } from '../campaigns/campaign.utils';
+import { isReturned, liveCodes, waitingCodes, workLabel, wrongCodes } from './work-panel.utils';
 
 /** Same limits as the server. */
-export const MAX_TRANSACTION_CODES = 10;
+const MAX_CODES = 10;
 const MAX_CODE_LENGTH = 100;
-const MAX_RESULT_LENGTH = 2000;
-const DEFAULT_MAX_FILE_BYTES = 26_214_400;
+const MAX_CIF_LENGTH = 50;
+const MAX_NOTE_LENGTH = 1000;
 const BYTES_PER_MB = 1_048_576;
 
-type LoadState = 'loading' | 'ready' | 'error';
+export type SubmitMode = 'submit' | 'resubmit' | 'fix';
 
-/** One KPI line of the dialog; the values stay text until they are validated. */
+export interface ResultSubmitted {
+  mode: SubmitMode;
+  /** The result is saved, but a code taken out of the list is still on the work. */
+  oldCodeKept: boolean;
+}
+
+/** One KPI line; the values stay text until they are sent. */
 interface MetricDraft {
   criteria: SubmissionKpiCriteria;
   value: string;
   denominator: string;
 }
 
-export interface ResultSubmitted {
-  submissionId: string;
-  /** The result is saved, but the transaction codes could not be attached. */
-  codesFailed: boolean;
-}
-
-/** Splits what the employee typed into distinct transaction codes (comma, semicolon, space or line break). */
+/** One transaction code per line, without repeats. */
 export function parseTransactionCodes(raw: string): string[] {
-  const seen = new Set<string>();
-  for (const part of raw.split(/[\s,;]+/)) {
-    const code = part.trim();
-    if (code) seen.add(code);
-  }
-  return [...seen];
+  return [
+    ...new Set(
+      raw
+        .split(/[\n,;]+/)
+        .map((line) => line.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 export function fileExtension(name: string): string {
@@ -62,18 +66,17 @@ export function fileExtension(name: string): string {
 }
 
 /**
- * SCR-REV-02-M1: the assignee submits the result of a work (`POST /works/{id}/submissions`) with the result text, the
- * evidence and, when the work type requires it, the KPI values. Transaction codes go to `POST /works/{id}/transactions`
- * right after, so the server can reconcile them against the imported data.
+ * The assignee submits or resubmits a result, or replaces a code Core refused. A result and its new codes are saved together
+ * (`POST /works/{id}/submissions`); a code taken out of the list is removed by a second call.
  */
 @Component({
   selector: 'app-submit-result-dialog',
-  standalone: true,
   imports: [A11yModule, FormsModule],
   templateUrl: './submit-result-dialog.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/dialog.scss',
+    './work-dialog.scss',
     './submit-result-dialog.component.scss',
   ],
 })
@@ -82,76 +85,100 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
   private readonly destroyRef = inject(DestroyRef);
 
   readonly work = input.required<WorkDetail>();
+  readonly latest = input<SubmissionDetail | null>(null);
   readonly closed = output<void>();
   readonly submittedResult = output<ResultSubmitted>();
 
-  protected readonly maxCodes = MAX_TRANSACTION_CODES;
-  protected readonly maxResult = MAX_RESULT_LENGTH;
+  protected readonly maxCodes = MAX_CODES;
+  protected readonly maxCif = MAX_CIF_LENGTH;
+  protected readonly maxNote = MAX_NOTE_LENGTH;
+  protected readonly label = workLabel;
 
-  protected readonly state = signal<LoadState>('loading');
+  protected readonly state = signal<'loading' | 'ready' | 'error'>('loading');
   protected readonly context = signal<SubmissionContext | null>(null);
   protected readonly metrics = signal<MetricDraft[]>([]);
+  protected readonly codesText = signal('');
+  protected readonly cif = signal('');
+  protected readonly note = signal('');
   protected readonly files = signal<File[]>([]);
   protected readonly fileErrors = signal<string[]>([]);
-  protected readonly dragging = signal(false);
   protected readonly attempted = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorText = signal<string | null>(null);
 
-  protected codesText = '';
-  /** The business day of the result (YYYY-MM-DD); the KPI values are recorded on it, never on the approval day. */
-  protected evidenceDate = '';
-  protected result = '';
-
-  protected readonly allowedTypes = computed(() => this.context()?.allowedFileTypes ?? []);
-  protected readonly maxFiles = computed(() => this.context()?.maxFileCount ?? 10);
-  protected readonly maxFileMb = computed(() =>
-    Math.round((this.context()?.maxFileSizeBytes ?? DEFAULT_MAX_FILE_BYTES) / BYTES_PER_MB),
+  protected readonly mode = computed<SubmitMode>(() =>
+    wrongCodes(this.work()).length > 0
+      ? 'fix'
+      : isReturned(this.work(), this.latest())
+        ? 'resubmit'
+        : 'submit',
   );
-  protected readonly typeList = computed(() =>
-    this.allowedTypes()
-      .map((type) => type.replace('.', '').toUpperCase())
-      .join(', '),
+  protected readonly title = computed(() => {
+    const text = this.localization.workSubmit;
+    return { submit: text.title, resubmit: text.resubmitTitle, fix: text.fixTitle }[this.mode()];
+  });
+  protected readonly saveLabel = computed(() => this.localization.workSubmit[this.mode()]);
+  /** Why the work came back, repeated here so nobody has to close the dialog to read it. */
+  protected readonly reminder = computed(() => {
+    if (this.mode() === 'resubmit') return this.latest()?.returnReason ?? '';
+    const code = wrongCodes(this.work())[0];
+    return code
+      ? this.i18n.translate(
+          `workPanel.remind.wrong.${code.reason === 'PRODUCT_MISMATCH' ? 'PRODUCT_MISMATCH' : 'CUSTOMER_MISMATCH'}`,
+          { code: code.transactionCode },
+        )
+      : '';
+  });
+
+  /** Only a campaign customer can get their first CIF here (WORK_TRANSACTION_CONTRACT). */
+  protected readonly needsCif = computed(
+    () => !this.work().customerCif && !!this.work().businessCampaignId,
   );
-  protected readonly acceptAttr = computed(() => this.allowedTypes().join(','));
+  protected readonly codes = computed(() => parseTransactionCodes(this.codesText()));
+  protected readonly acceptAttr = computed(() => this.context()?.allowedFileTypes.join(',') ?? '');
+  protected readonly filesHint = computed(() => {
+    const context = this.context();
+    return this.i18n.translate('workSubmit.filesHint', {
+      types: (context?.allowedFileTypes ?? [])
+        .map((type) => type.replace('.', '').toUpperCase())
+        .join(', '),
+      max: context?.maxFileCount ?? 0,
+    });
+  });
 
-  protected get codes(): string[] {
-    return parseTransactionCodes(this.codesText);
-  }
-
-  protected get resultMissing(): boolean {
-    return !this.result.trim();
-  }
-
-  protected get codesTooMany(): boolean {
-    return this.codes.length > MAX_TRANSACTION_CODES;
-  }
-
-  protected get codeTooLong(): boolean {
-    return this.codes.some((code) => code.length > MAX_CODE_LENGTH);
-  }
-
-  protected get evidenceDateMissing(): boolean {
-    return this.metrics().length > 0 && !this.evidenceDate;
-  }
-
-  /** A work with neither a transaction code nor evidence leaves the manager nothing to check. */
-  protected get nothingToCheck(): boolean {
-    return this.codes.length === 0 && this.files().length === 0;
-  }
-
-  protected get invalid(): boolean {
-    return (
-      this.resultMissing ||
-      this.codesTooMany ||
-      this.codeTooLong ||
-      this.nothingToCheck ||
-      this.evidenceDateMissing ||
-      this.metrics().some((m) => this.metricValueError(m) || this.metricDenominatorError(m))
-    );
-  }
+  protected readonly codesError = computed(() => {
+    const codes = this.codes();
+    const text = this.localization.workSubmit.errors;
+    const wrong = wrongCodes(this.work()).map((code) => code.transactionCode.toUpperCase());
+    const kept = liveCodes(this.work()).filter((code) => code.status === 'MATCHED').length;
+    const same = codes.find((code) => wrong.includes(code));
+    if (codes.length + kept > MAX_CODES) {
+      return this.i18n.translate('workSubmit.errors.tooMany', { max: MAX_CODES });
+    }
+    if (codes.some((code) => code.length > MAX_CODE_LENGTH)) {
+      return this.i18n.translate('workSubmit.errors.tooLong', { max: MAX_CODE_LENGTH });
+    }
+    if (same) return this.i18n.translate('workSubmit.errors.sameWrong', { code: same });
+    if (codes.length > 0) return null;
+    if (this.mode() === 'fix') return text.needCode;
+    return this.files().length === 0 && kept === 0 ? text.needOne : null;
+  });
+  protected readonly cifError = computed(() =>
+    this.needsCif() && this.codes().length > 0 && !this.cif().trim()
+      ? this.localization.workSubmit.errors.cif
+      : null,
+  );
 
   ngOnInit(): void {
+    this.codesText.set(
+      waitingCodes(this.work())
+        .map((code) => code.transactionCode)
+        .join('\n'),
+    );
+    if (this.mode() === 'fix') {
+      this.state.set('ready');
+      return;
+    }
     this.api
       .getSubmissionContext(this.work().id)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -174,117 +201,68 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
     if (!this.saving()) this.closed.emit();
   }
 
-  protected deadlineText(): string | null {
-    const end = this.work().plannedEndDate;
-    if (!end) return null;
-    const date = this.i18n.formatDate(dateOnly(end));
-    const key = this.isLate() ? 'work.detail.submit.deadlineLate' : 'work.detail.submit.deadline';
-    return this.i18n.translate(key, { date });
-  }
+  // ---- achieved value -------------------------------------------------------------------------------
 
-  protected isLate(): boolean {
-    const end = this.work().plannedEndDate;
-    return !!end && dateOnly(end) < new Date(new Date().setHours(0, 0, 0, 0));
-  }
-
-  protected title(): string {
-    return this.i18n.translate('work.detail.submit.title', { code: this.work().code });
-  }
-
-  protected subtitle(): string {
-    const context = this.context();
-    return this.i18n.translate('work.detail.submit.subtitle', {
-      type: context?.workTypeName ?? this.localization.work.detail.submit.noWorkType,
-      no: context?.nextSubmissionNo ?? 1,
-    });
+  protected metricLabel(draft: MetricDraft): string {
+    const text = this.localization.workSubmit;
+    const unit = draft.criteria.unit === 'VND' ? text.vnd : draft.criteria.unit;
+    const name = this.metrics().length > 1 ? draft.criteria.name : text.value;
+    return `${name} (${unit})`;
   }
 
   protected isRatio(draft: MetricDraft): boolean {
     return draft.criteria.aggregationType.toUpperCase() === 'RATIO';
   }
 
-  protected metricValueError(draft: MetricDraft): boolean {
-    const value = Number(draft.value);
-    return draft.value.trim() === '' || !Number.isFinite(value) || value < 0;
-  }
-
-  protected metricDenominatorError(draft: MetricDraft): boolean {
-    if (!this.isRatio(draft)) return false;
-    const value = Number(draft.denominator);
-    return draft.denominator.trim() === '' || !Number.isFinite(value) || value <= 0;
-  }
-
-  /** A number input reports a number (or null when it is empty or half-typed), never a string. */
+  /** Whole numbers, grouped while typing; the raw digits are what is sent. */
   protected setMetric(
     index: number,
     field: 'value' | 'denominator',
-    entered: string | number | null,
+    target: EventTarget | null,
   ): void {
-    const text = entered === null || entered === undefined ? '' : String(entered);
+    const box = target as HTMLInputElement;
+    const digits = box.value.replace(/\D/g, '');
     this.metrics.update((list) =>
-      list.map((draft, i) => (i === index ? { ...draft, [field]: text } : draft)),
+      list.map((draft, i) => (i === index ? { ...draft, [field]: digits } : draft)),
     );
+    box.value = this.grouped(digits);
+  }
+
+  protected grouped(digits: string): string {
+    return digits ? this.i18n.formatNumber(digits) : '';
   }
 
   // ---- files ----------------------------------------------------------------------------------------
 
   protected onPick(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.addFiles(Array.from(input.files ?? []));
-    input.value = '';
-  }
-
-  protected onDragOver(event: DragEvent): void {
-    event.preventDefault();
-    this.dragging.set(true);
-  }
-
-  protected onDragLeave(): void {
-    this.dragging.set(false);
-  }
-
-  protected onDrop(event: DragEvent): void {
-    event.preventDefault();
-    this.dragging.set(false);
-    this.addFiles(Array.from(event.dataTransfer?.files ?? []));
+    const box = event.target as HTMLInputElement;
+    this.addFiles(Array.from(box.files ?? []));
+    box.value = '';
   }
 
   protected removeFile(file: File): void {
-    this.files.update((list) => list.filter((f) => f !== file));
+    this.files.update((list) => list.filter((item) => item !== file));
     this.fileErrors.set([]);
   }
 
-  protected sizeText(file: File): string {
-    return file.size >= BYTES_PER_MB
-      ? `${(file.size / BYTES_PER_MB).toFixed(1)} MB`
-      : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-  }
-
   private addFiles(incoming: File[]): void {
-    const limit = this.context()?.maxFileSizeBytes ?? DEFAULT_MAX_FILE_BYTES;
-    const allowed = this.allowedTypes();
+    const context = this.context();
+    if (!context) return;
     const accepted = [...this.files()];
     const errors: string[] = [];
+    const reject = (key: string, params: Record<string, string | number>): void => {
+      errors.push(this.i18n.translate(`workSubmit.errors.${key}`, params));
+    };
     for (const file of incoming) {
-      if (allowed.length > 0 && !allowed.includes(fileExtension(file.name))) {
-        errors.push(this.i18n.translate('work.detail.submit.errors.fileType', { name: file.name }));
-      } else if (file.size === 0) {
-        errors.push(
-          this.i18n.translate('work.detail.submit.errors.fileEmpty', { name: file.name }),
-        );
-      } else if (file.size > limit) {
-        errors.push(
-          this.i18n.translate('work.detail.submit.errors.fileSize', {
-            name: file.name,
-            max: this.maxFileMb(),
-          }),
-        );
-      } else if (accepted.length >= this.maxFiles()) {
-        errors.push(
-          this.i18n.translate('work.detail.submit.errors.fileCount', { max: this.maxFiles() }),
-        );
+      const { name } = file;
+      if (!context.allowedFileTypes.includes(fileExtension(name))) reject('fileType', { name });
+      else if (file.size === 0) reject('fileEmpty', { name });
+      else if (file.size > context.maxFileSizeBytes) {
+        reject('fileSize', { name, max: Math.round(context.maxFileSizeBytes / BYTES_PER_MB) });
+      } else if (accepted.length >= context.maxFileCount) {
+        reject('fileCount', { max: context.maxFileCount });
         break;
-      } else if (!accepted.some((f) => f.name === file.name && f.size === file.size)) {
+      } else if (!accepted.some((item) => item.name === name && item.size === file.size)) {
         accepted.push(file);
       }
     }
@@ -292,53 +270,33 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
     this.fileErrors.set(errors);
   }
 
-  // ---- submit ---------------------------------------------------------------------------------------
+  // ---- save -----------------------------------------------------------------------------------------
 
   protected submit(): void {
     this.attempted.set(true);
-    if (this.saving() || this.state() !== 'ready' || this.invalid) return;
+    const badValue = this.metrics().some(
+      (draft) => !Number(draft.value) || (this.isRatio(draft) && !Number(draft.denominator)),
+    );
+    if (this.saving() || this.state() !== 'ready') return;
+    if (badValue || this.codesError() || this.cifError()) return;
 
-    const form = new FormData();
-    form.append('comment', this.result.trim());
-    const metricItems: SubmissionMetricInput[] = this.metrics().map((m) => ({
-      kpiDefinitionId: m.criteria.kpiDefinitionId,
-      value: Number(m.value),
-      ...(this.isRatio(m) ? { denominator: Number(m.denominator) } : {}),
-    }));
-    if (metricItems.length > 0) {
-      form.append('evidenceDate', this.evidenceDate);
-      form.append('metricItemsJson', JSON.stringify(metricItems));
-    }
-    for (const file of this.files()) form.append('files', file, file.name);
+    const typed = this.codes();
+    const current = liveCodes(this.work());
+    const added = typed.filter(
+      (code) => !current.some((item) => item.transactionCode.toUpperCase() === code),
+    );
+    const removed = (
+      this.mode() === 'fix' ? [...wrongCodes(this.work()), ...waitingCodes(this.work())] : current
+    ).filter(
+      (item) => item.status !== 'MATCHED' && !typed.includes(item.transactionCode.toUpperCase()),
+    );
 
-    const codes = this.codes;
-    const workId = this.work().id;
     this.saving.set(true);
     this.errorText.set(null);
-    this.api
-      .createSubmission(workId, form)
-      .pipe(
-        // The result is already saved here: a code that cannot be attached is reported, never undone.
-        switchMap((created) =>
-          codes.length === 0
-            ? of<ResultSubmitted>({ submissionId: created.submissionId, codesFailed: false })
-            : this.api.addTransactionCodes(workId, codes).pipe(
-                map((): ResultSubmitted => ({
-                  submissionId: created.submissionId,
-                  codesFailed: false,
-                })),
-                catchError(() =>
-                  of<ResultSubmitted>({ submissionId: created.submissionId, codesFailed: true }),
-                ),
-              ),
-        ),
-        takeUntilDestroyed(this.destroyRef),
-      )
+    this.save(added, removed)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (outcome) => {
-          this.saving.set(false);
-          this.submittedResult.emit(outcome);
-        },
+        next: (oldCodeKept) => this.submittedResult.emit({ mode: this.mode(), oldCodeKept }),
         error: (error: HttpErrorResponse) => {
           this.saving.set(false);
           this.errorText.set(this.messageFor(error));
@@ -346,19 +304,62 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
       });
   }
 
-  private messageFor(error: HttpErrorResponse): string {
-    const text = this.localization.work.detail.submit.errors;
-    if (error.status === 403) return text.forbidden;
-    if (error.status === 409) return text.conflict;
-    if (error.status === 400 || error.status === 422) {
-      const details: unknown = error.error?.errors;
-      if (Array.isArray(details) && typeof details[0] === 'string' && details[0].trim()) {
-        // The server sends "Field: message"; the employee only needs the message.
-        return details[0].replace(/^\w+:\s+/, '');
-      }
-      const message: unknown = error.error?.message;
-      return typeof message === 'string' && message.trim() ? message : text.invalid;
+  /** Emits whether a code that should be gone is still there. */
+  private save(added: string[], removed: WorkDetailTransaction[]): Observable<boolean> {
+    const id = this.work().id;
+    const clear = (): Observable<unknown> =>
+      concat(of(null), ...removed.map((code) => this.api.removeTransactionCode(id, code.id))).pipe(
+        last(),
+      );
+    if (this.mode() === 'fix') {
+      const add: Observable<unknown> =
+        added.length > 0 ? this.api.addTransactionCodes(id, added) : of(null);
+      return add.pipe(switchMap(() => this.reported(clear())));
     }
-    return text.generic;
+    const send = this.api.createSubmission(id, this.form(added));
+    // Taking the last code off a submitted work reopens it, so with files only the codes go first.
+    return this.codes().length === 0
+      ? clear().pipe(
+          switchMap(() => send),
+          map(() => false),
+        )
+      : send.pipe(switchMap(() => this.reported(clear())));
+  }
+
+  private reported(removal: Observable<unknown>): Observable<boolean> {
+    return removal.pipe(
+      map(() => false),
+      catchError(() => of(true)),
+    );
+  }
+
+  private form(added: string[]): FormData {
+    const form = new FormData();
+    if (this.note().trim()) form.append('comment', this.note().trim());
+    const metrics: SubmissionMetricInput[] = this.metrics().map((draft) => ({
+      kpiDefinitionId: draft.criteria.kpiDefinitionId,
+      value: Number(draft.value),
+      ...(this.isRatio(draft) ? { denominator: Number(draft.denominator) } : {}),
+    }));
+    if (metrics.length > 0) form.append('metricItemsJson', JSON.stringify(metrics));
+    for (const code of added) form.append('transactionCodes', code);
+    if (this.needsCif() && added.length > 0) form.append('customerCif', this.cif().trim());
+    for (const file of this.files()) form.append('files', file, file.name);
+    return form;
+  }
+
+  private messageFor(error: HttpErrorResponse): string {
+    const text = this.localization.workSubmit.errors;
+    switch (apiErrorCode(error)) {
+      case 'WORK_TRANSACTION_DUPLICATE':
+        return text.duplicate;
+      case 'WORK_TRANSACTION_LIMIT':
+        return this.i18n.translate('workSubmit.errors.tooMany', { max: MAX_CODES });
+      case 'CAMPAIGN_CUSTOMER_CIF_TAKEN':
+        return text.cifTaken;
+    }
+    if (error.status === 403) return text.denied;
+    if (error.status === 409) return text.stale;
+    return error.status === 400 || error.status === 422 ? text.invalid : text.generic;
   }
 }

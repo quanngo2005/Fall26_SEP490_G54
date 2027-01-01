@@ -20,6 +20,8 @@ describe('my-work utils', () => {
     expect(actionOf(sent, 'm1')).toBe('review');
     expect(actionOf(work(), 'm1')).toBe('transfer');
     expect(actionOf(work({ column: 'CLOSED' }), 'm1')).toBe('view');
+    expect(actionOf(work({ businessCampaignId: 'c1' }), 'm1')).toBe('view');
+    expect(actionOf(work({ status: 'OVERDUE' }), 'm1')).toBe('view');
   });
 
   it('names the state: ended first, then late, to correct and progress', () => {
