@@ -17,6 +17,11 @@ import { fillTemplate, serverMessage } from './campaign.utils';
     '../../shared/ui/modal.scss',
   ],
   styles: `
+    .field label {
+      font-size: 13px;
+      letter-spacing: 0;
+      text-transform: none;
+    }
     .required {
       color: #be123c;
     }

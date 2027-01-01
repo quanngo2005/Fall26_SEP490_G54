@@ -25,6 +25,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
   templateUrl: './campaign-customer-import-modal.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
+    '../../shared/ui/workspace-page.scss',
     '../../shared/ui/workspace-page.part2.scss',
     '../../shared/ui/modal.scss',
     './campaign-customer-import-modal.component.scss',
@@ -155,7 +156,7 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
   protected badge(row: CustomerImportRow): string {
     if (row.action === 'INVALID') return 'is-danger';
     if (row.warnings?.length) return 'is-warning';
-    return row.action === 'UPDATE' ? 'is-info' : 'is-success';
+    return row.action === 'UPDATE' ? 'is-info' : '';
   }
 
   protected issue({ column, message }: CustomerImportError): string {

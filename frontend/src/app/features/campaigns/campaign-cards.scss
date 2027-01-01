@@ -1,7 +1,13 @@
 /* Campaign tables on a phone: one card per row, each label on the left and its value on the right. */
 @media (max-width: 720px) {
+  app-ui-search-input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
   .ui-table {
     display: block;
+    min-width: 0;
 
     thead {
       display: none;
@@ -29,6 +35,7 @@
 
     td.col-primary {
       display: block;
+      min-width: 0;
       text-align: left;
     }
 

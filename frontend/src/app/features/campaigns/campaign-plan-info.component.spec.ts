@@ -41,7 +41,7 @@ describe('CampaignPlanInfoComponent', () => {
     expect(target).toContain('Mở tài khoản · bình quân 20 tài khoản/người');
     expect(period).toMatch(/28\s+ngày/);
     expect(period).toContain('bắt đầu sau 14 ngày');
-    expect(people).toContain('bình quân 33 khách/người');
+    expect(people).toContain('bình quân 33,3 khách/người');
     expect(customers).toMatch(/100\s+khách/);
     expect(root.querySelector('.more')?.textContent).toContain('Trần Quản Lý');
 

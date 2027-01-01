@@ -12,6 +12,14 @@
   letter-spacing: 0;
   text-transform: none;
 }
+.field .check-row {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.modal-footer {
+  justify-content: flex-end;
+}
 .products {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

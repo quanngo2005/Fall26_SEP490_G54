@@ -12120,7 +12120,7 @@
         "empty": "No campaign matches the filters.",
         "noValue": "—",
         "status": {
-          "PLANNED": "Planned",
+          "PLANNED": "Pending approval",
           "RUNNING": "Running",
           "PAUSED": "Paused",
           "COMPLETED": "Completed",

@@ -39,6 +39,9 @@
   margin-top: 8px;
   overflow: auto;
 }
+.table-scroll table {
+  min-width: 0;
+}
 .num {
   text-align: right;
 }
