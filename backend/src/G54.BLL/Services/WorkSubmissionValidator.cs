@@ -28,6 +28,7 @@ public sealed class WorkSubmissionValidator(IUnitOfWork unitOfWork, TimeProvider
 
         if (request.Files is not { Count: > 0 }
             && string.IsNullOrWhiteSpace(request.TransactionCode)
+            && request.TransactionCodes?.Any(c => !string.IsNullOrWhiteSpace(c)) != true
             && !await unitOfWork.Repository<WorkTransaction>().Query().AnyAsync(
                 t => t.WorkId == work.Id && t.Reason != WorkTransactionReason.EnteredByMistake, cancellationToken))
         {

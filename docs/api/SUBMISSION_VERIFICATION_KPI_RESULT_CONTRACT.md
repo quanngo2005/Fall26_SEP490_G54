@@ -50,10 +50,17 @@ Mọi response (thành công **và** lỗi, kể cả 400 model-validation, 401/
 | Method | Route | Body | Thành công |
 |---|---|---|---|
 | GET | `/works/{workId}/submission-context` | — | 200 `SubmissionContextDto` |
-| POST | `/works/{workId}/submissions` | multipart: `comment`, `metricItems[]` hoặc `metricItemsJson`, `evidenceDate?` (yyyy-MM-dd), `transactionCode?` + `transactionAmount?` (cùng nhau), `files[]` | 201 `SubmissionResultDto`, message `WORK_RESULT_SUBMITTED` (`SuccessMessages`) |
+| POST | `/works/{workId}/submissions` | multipart: `comment`, `metricItems[]` hoặc `metricItemsJson`, `evidenceDate?` (yyyy-MM-dd), `transactionCode?` + `transactionAmount?` (cùng nhau), `transactionCodes[]?`, `customerCif?`, `files[]` | 201 `SubmissionResultDto`, message `WORK_RESULT_SUBMITTED` (`SuccessMessages`) |
 | GET | `/works/{workId}/submissions` | — | 200 `SubmissionDetailDto[]` |
 | GET | `/submissions/{submissionId}` | — | 200 `SubmissionDetailDto` |
 | POST | `/submissions/{submissionId}/withdraw` | — | 200 `SubmissionResultDto` |
+
+`transactionCodes` là các mã mới của công việc. Hồ sơ và mã được lưu cùng một lần: mã bị từ chối (409 `WORK_TRANSACTION_DUPLICATE`,
+`WORK_TRANSACTION_LIMIT`) thì hồ sơ cũng không được tạo. `customerCif` bắt buộc khi gửi mã cho khách chiến dịch chưa có CIF, các trường hợp
+khác bỏ qua. Nếu Core đã khớp đủ mã ngay lúc nộp, hồ sơ trả về `APPROVED` và không báo cho người thẩm định.
+
+`SubmissionDetailDto` có thêm `reviewedByName` (người quyết định gần nhất, null khi chưa xem hoặc Core tự duyệt), `returnReason`, `returnCategory`
+và `resubmitDeadline` (chỉ có khi quyết định gần nhất là trả lại).
 
 ### 2.2 Verification
 

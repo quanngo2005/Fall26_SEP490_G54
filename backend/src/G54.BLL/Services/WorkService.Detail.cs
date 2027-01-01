@@ -38,7 +38,8 @@ public sealed partial class WorkService
         bool CanClose,
         bool CanReopen,
         Guid? UndoableContactId,
-        DateTimeOffset? UndoUntil);
+        DateTimeOffset? UndoUntil,
+        DetailView View);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -439,7 +440,8 @@ public sealed partial class WorkService
             assignee?.EmployeeCode,
             new DetailExtras(
                 checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id], effectiveDeadline, canClose, canReopen,
-                isUndoable ? lastContact!.Id : null, isUndoable ? lastContact!.CreatedAt + WorkContactService.UndoWindow : null));
+                isUndoable ? lastContact!.Id : null, isUndoable ? lastContact!.CreatedAt + WorkContactService.UndoWindow : null,
+                await LoadDetailViewAsync(work, assignee, accountId, viewerDepartmentId, cancellationToken)));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>

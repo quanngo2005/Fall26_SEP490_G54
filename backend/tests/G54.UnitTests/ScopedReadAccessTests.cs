@@ -377,7 +377,8 @@ public sealed class ScopedReadAccessTests
             new EventBus(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), NullLogger<EventBus>.Instance),
             NullLogger<ResultSubmissionService>.Instance,
             TimeProvider.System,
-            permissions);
+            permissions,
+            new WorkTransactionService(db, TimeProvider.System));
     }
 
     /// <summary>A work assigned to Outsider (D2) and a submission made by Outsider.</summary>

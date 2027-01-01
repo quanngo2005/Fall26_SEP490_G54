@@ -510,7 +510,8 @@ public sealed class WorkflowTransitionTests
                 new EventBus(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), NullLogger<EventBus>.Instance),
                 NullLogger<ResultSubmissionService>.Instance,
                 new FixedTime(Now),
-                new FakePermissionService(null));
+                new FakePermissionService(null),
+                new WorkTransactionService(Db, new FixedTime(Now)));
         }
 
         public VerificationService Verifications() => new(

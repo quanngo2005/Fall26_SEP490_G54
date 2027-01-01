@@ -106,6 +106,30 @@ public sealed partial class WorkTransactionService(
         return await ToDtoAsync(work, ct);
     }
 
+    /// <inheritdoc/>
+    public async Task AddWithSubmissionAsync(
+        Guid workId, Guid userId, IReadOnlyList<string> codes, string? customerCif, CancellationToken ct = default)
+    {
+        var work = await LoadOwnWorkAsync(workId, userId, ct);
+        var customer = await db.CampaignCustomers.FirstOrDefaultAsync(c => c.WorkId == workId && c.CustomerCif == null, ct);
+        if (customer is not null)
+        {
+            await CampaignLeadWork.AssignCifAsync(db, customer, work, customerCif, ct);
+            customer.UpdatedAt = time.GetUtcNow();
+            customer.UpdatedBy = userId;
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+            {
+                throw CampaignLeadWork.CifTaken();
+            }
+        }
+
+        await AddCoreAsync(work, codes, ct);
+    }
+
     /// <summary>
     /// Shared body of <see cref="AddAsync"/> / <see cref="AddForLeadCloseAsync"/>: validates the codes, the limit
     /// and duplicates before the first <c>SaveChanges</c> (a rejected code leaves the Work unchanged), submits the

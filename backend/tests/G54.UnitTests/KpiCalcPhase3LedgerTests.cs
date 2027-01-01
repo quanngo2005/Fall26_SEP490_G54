@@ -220,7 +220,7 @@ public sealed class KpiCalcPhase3LedgerTests
         var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
         var service = new ResultSubmissionService(uow, storage, new WorkSubmissionValidator(uow, Clock),
             new EventBus(cache, NullLogger<EventBus>.Instance), NullLogger<ResultSubmissionService>.Instance,
-            Clock, new FakePermissionService(null));
+            Clock, new FakePermissionService(null), new WorkTransactionService(db, Clock));
         var kpiId = await db.KpiDefinitions.Select(k => k.Id).SingleAsync();
         var result = await service.CreateSubmissionAsync(work.Id, work.AssigneeEmployeeId, new CreateWorkSubmissionRequestDto
         {

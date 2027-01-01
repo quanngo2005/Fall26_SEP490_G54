@@ -510,6 +510,11 @@ Mọi việc của cùng khách (theo CIF), mới nhất trước, tối đa 50 
 | `progressPercent` | `number` | Có | Tỷ lệ mục đã xong (0 đến 100). Không có danh mục: 100 khi `Done`/`Verified`, ngược lại null. |
 | `relatedKpis` | `{ code, name, creditRole }[]` | Không | KPI mà loại công việc đóng góp; `creditRole` là `PROCESSOR` hoặc `REFERRER`. |
 | `canEditPlan`, `canUpdateChecklist` | `boolean` | Không | Người gọi được sửa kế hoạch / tick mục kiểm tra. |
+| `businessCampaignCode` | `string` | Có | Mã chiến dịch. |
+| `closing` | `{ byName, at, reason }` | Có | Ai kết thúc công việc, lúc nào, lý do đã ghi; null khi công việc còn mở hoặc dữ liệu cũ không có. |
+| `coreDataThrough` | `string (date)` | Có | Ngày cuối cùng file Core đã nạp đủ cho đơn vị của người xử lý; null khi chưa nạp lần nào. |
+| `transactions` | `{ id, transactionCode, status, reason, transactionDate, amount, coreWorkTypeName }[]` | Không | Mã giao dịch của công việc, cho mọi người được xem công việc. Ngày và số tiền chỉ có khi mã đã khớp; `coreWorkTypeName` là loại việc Core ghi nhận khi lý do là `PRODUCT_MISMATCH`. |
+| `riskEvents` | `{ id, code, eventType, description, severity, status, occurredAt, penaltyPoints }[]` | Có | Sự kiện rủi ro gắn với công việc, không gồm sự kiện đã bác hoặc đảo. null khi người gọi không có `risk_event:read` bao được phòng của người xử lý. |
 
 ---
 

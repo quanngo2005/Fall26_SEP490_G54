@@ -19,7 +19,8 @@ public sealed partial class ResultSubmissionService(
     IEventBus eventBus,
     ILogger<ResultSubmissionService> logger,
     TimeProvider time,
-    IPermissionService permissions) : IResultSubmissionService
+    IPermissionService permissions,
+    IWorkTransactionService transactions) : IResultSubmissionService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -168,6 +169,7 @@ public sealed partial class ResultSubmissionService(
             throw new ValidationException("transactionCode (tối đa 100 ký tự) và transactionAmount phải được nhập cùng nhau.");
         }
 
+        var codes = (request.TransactionCodes ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
         var parsedMetrics = ExtractMetricItems(request);
         var storedComment = BuildStoredComment(request.Comment, parsedMetrics);
 
@@ -247,6 +249,12 @@ public sealed partial class ResultSubmissionService(
                     employee.Id,
                     null);
 
+                if (codes.Count > 0)
+                {
+                    await unitOfWork.SaveChangesAsync(ct);
+                    await transactions.AddWithSubmissionAsync(workToUpdate.Id, userId, codes, request.CustomerCif, ct);
+                }
+
                 return newSubmission;
             }, cancellationToken);
         }
@@ -257,14 +265,18 @@ public sealed partial class ResultSubmissionService(
             throw;
         }
 
-        await eventBus.PublishAsync(new WorkSubmittedEvent(
-            SubmissionId: submission.Id,
-            WorkId: work.Id,
-            SubmitterId: employee.Id,
-            SubmissionNo: submission.SubmissionNo,
-            WorkCode: work.Code,
-            WorkTitle: work.Title,
-            SubmittedAt: submission.SubmittedAt), cancellationToken);
+        // Core may have confirmed every code at once: then nobody has anything left to review.
+        if (submission.Status == SubmissionStatus.Submitted)
+        {
+            await eventBus.PublishAsync(new WorkSubmittedEvent(
+                SubmissionId: submission.Id,
+                WorkId: work.Id,
+                SubmitterId: employee.Id,
+                SubmissionNo: submission.SubmissionNo,
+                WorkCode: work.Code,
+                WorkTitle: work.Title,
+                SubmittedAt: submission.SubmittedAt), cancellationToken);
+        }
 
         return new SubmissionResultDto(
             SubmissionId: submission.Id,
@@ -322,7 +334,7 @@ public sealed partial class ResultSubmissionService(
             .Where(k => kpiIds.Contains(k.Id))
             .ToDictionaryAsync(k => k.Id, cancellationToken);
 
-        var managerApproved = await ManagerApprovedAsync(submissions.Select(s => s.Id).ToList(), cancellationToken);
+        var reviews = await LatestReviewsAsync(submissions.Select(s => s.Id).ToList(), cancellationToken);
         var result = new List<SubmissionDetailDto>();
         foreach (var (sub, cleanComment, metrics) in parsedList)
         {
@@ -346,6 +358,7 @@ public sealed partial class ResultSubmissionService(
                     Denominator: m.Denominator);
             }).ToList();
 
+            var review = reviews.GetValueOrDefault(sub.Id);
             result.Add(new SubmissionDetailDto(
                 Id: sub.Id,
                 WorkId: work.Id,
@@ -361,7 +374,11 @@ public sealed partial class ResultSubmissionService(
                 UpdatedAt: sub.UpdatedAt,
                 Evidences: evidenceDtos,
                 Metrics: metricDtos,
-                ApprovedBy: ApprovedByOf(sub, managerApproved)));
+                ApprovedBy: ApprovedByOf(sub, review),
+                ReviewedByName: review?.ByName,
+                ReturnReason: review is { IsReturn: true } ? review.Comment : null,
+                ReturnCategory: review is { IsReturn: true } ? review.Category : null,
+                ResubmitDeadline: review is { IsReturn: true } ? review.ResubmitDeadline : null));
         }
 
         return result;
@@ -414,7 +431,7 @@ public sealed partial class ResultSubmissionService(
                 Denominator: m.Denominator);
         }).ToList();
 
-        var managerApproved = await ManagerApprovedAsync([submission.Id], cancellationToken);
+        var review = (await LatestReviewsAsync([submission.Id], cancellationToken)).GetValueOrDefault(submission.Id);
         return new SubmissionDetailDto(
             Id: submission.Id,
             WorkId: submission.WorkId,
@@ -430,19 +447,33 @@ public sealed partial class ResultSubmissionService(
             UpdatedAt: submission.UpdatedAt,
             Evidences: evidenceDtos,
             Metrics: metricDtos,
-            ApprovedBy: ApprovedByOf(submission, managerApproved));
+            ApprovedBy: ApprovedByOf(submission, review),
+            ReviewedByName: review?.ByName,
+            ReturnReason: review is { IsReturn: true } ? review.Comment : null,
+            ReturnCategory: review is { IsReturn: true } ? review.Category : null,
+            ResubmitDeadline: review is { IsReturn: true } ? review.ResubmitDeadline : null);
     }
 
     // Core Banking approves a submission by matching every code of its work, without a verification row.
-    private static string? ApprovedByOf(ResultSubmission submission, HashSet<Guid> managerApproved) =>
+    private static string? ApprovedByOf(ResultSubmission submission, Review? review) =>
         submission.Status != SubmissionStatus.Approved ? null
-            : managerApproved.Contains(submission.Id) ? SubmissionApprovedBy.Manager : SubmissionApprovedBy.Core;
+            : review?.Decision == VerificationDecision.Approved ? SubmissionApprovedBy.Manager : SubmissionApprovedBy.Core;
 
-    private async Task<HashSet<Guid>> ManagerApprovedAsync(List<Guid> submissionIds, CancellationToken cancellationToken) =>
+    private sealed record Review(
+        Guid SubmissionId, VerificationDecision Decision, string ByName, string? Comment, string? Category, DateOnly? ResubmitDeadline, DateTimeOffset? At)
+    {
+        public bool IsReturn => Decision == VerificationDecision.NeedMoreInfo;
+    }
+
+    /// <summary>The last decision on each submission; nothing for one still waiting or approved by Core.</summary>
+    private async Task<Dictionary<Guid, Review>> LatestReviewsAsync(List<Guid> submissionIds, CancellationToken cancellationToken) =>
         (await unitOfWork.Repository<Verification>().Query()
-            .Where(v => submissionIds.Contains(v.ResultSubmissionId) && v.Decision == VerificationDecision.Approved)
-            .Select(v => v.ResultSubmissionId)
-            .ToListAsync(cancellationToken)).ToHashSet();
+            .Where(v => submissionIds.Contains(v.ResultSubmissionId) && v.Decision != VerificationDecision.Pending)
+            .Select(v => new Review(
+                v.ResultSubmissionId, v.Decision, v.VerifierEmployee.FullName, v.Comment, v.ReasonCategory, v.ResubmitDeadline, v.VerifiedAt))
+            .ToListAsync(cancellationToken))
+            .GroupBy(r => r.SubmissionId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(r => r.At)!);
 
     public async Task<SubmissionResultDto> WithdrawSubmissionAsync(
         Guid submissionId,

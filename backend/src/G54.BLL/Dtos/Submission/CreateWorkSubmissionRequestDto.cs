@@ -21,6 +21,12 @@ public sealed class CreateWorkSubmissionRequestDto
     /// <summary>KPI-CALC F4 (P3D-05): amount of <see cref="TransactionCode"/>; required with it.</summary>
     public decimal? TransactionAmount { get; set; }
 
+    /// <summary>New codes of the work, saved and reconciled together with the result: all of it is kept or none of it.</summary>
+    public List<string>? TransactionCodes { get; set; }
+
+    /// <summary>Required with <see cref="TransactionCodes"/> for a campaign customer that has no CIF yet, ignored otherwise.</summary>
+    public string? CustomerCif { get; set; }
+
     public List<IFormFile>? Files { get; set; }
 }
 

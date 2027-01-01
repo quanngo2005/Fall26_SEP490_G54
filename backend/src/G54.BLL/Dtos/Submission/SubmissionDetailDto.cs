@@ -15,7 +15,11 @@ public sealed record SubmissionDetailDto(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<SubmissionEvidenceDto> Evidences,
     IReadOnlyList<SubmissionMetricItemDto> Metrics,
-    string? ApprovedBy);
+    string? ApprovedBy,
+    string? ReviewedByName,
+    string? ReturnReason,
+    string? ReturnCategory,
+    DateOnly? ResubmitDeadline);
 
 public sealed record SubmissionEvidenceDto(
     Guid Id,

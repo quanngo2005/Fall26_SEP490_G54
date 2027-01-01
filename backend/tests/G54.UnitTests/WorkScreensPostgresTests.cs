@@ -4,12 +4,16 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.Submission;
 using G54.BLL.Dtos.Work;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -341,15 +345,113 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         Assert.Contains("Near", warning.Message, StringComparison.Ordinal);
     }
 
+    // §4 · the panel of a work: codes for anyone who may open it, who ended it and why, risks only with risk_event:read.
+    [PostgresFact]
+    public async Task Detail_ShowsCodesClosingAndRisksByPermission()
+    {
+        var work = await AddWorkAsync("CIF-A", WorkStatus.Cancelled, outcome: WorkOutcome.Discontinued);
+        await AddCodeAsync(work.Id, "GD-1", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH");
+        var now = Clock.GetUtcNow();
+        _db.WorkActivities.Add(new WorkActivity
+        {
+            Id = Guid.NewGuid(),
+            WorkId = work.Id,
+            ActorEmployeeId = _maker.Id,
+            Action = "STOPPED",
+            Message = "Ngừng công việc",
+            Detail = """{"outcome":"DISCONTINUED","reason":"Khách đổi kế hoạch"}""",
+            CreatedAt = now,
+        });
+        foreach (var status in new[] { RiskEventStatus.Confirmed, RiskEventStatus.Dismissed })
+        {
+            _db.RiskEvents.Add(new RiskEvent
+            {
+                Id = Guid.NewGuid(),
+                Code = $"R-{status}",
+                EventType = "LATE",
+                Description = "Trễ hạn",
+                EmployeeId = _maker.Id,
+                RecordedBy = _checker.Id,
+                WorkId = work.Id,
+                OccurredAt = now,
+                RecordedAt = now,
+                UpdatedAt = now,
+                Severity = RiskEventSeverity.Low,
+                Status = status,
+                ConfirmedAt = status == RiskEventStatus.Confirmed ? now : null,
+                ConfirmedPenalty = status == RiskEventStatus.Confirmed ? 1 : null,
+                PenaltySource = status == RiskEventStatus.Confirmed ? "EVENT" : null,
+            });
+        }
+
+        await _db.SaveChangesAsync();
+
+        var own = (await Works(PermissionScopes.Own).GetByIdAsync(work.Id, _makerAccount))!;
+        Assert.Equal("maker", own.Closing!.ByName);
+        Assert.Equal("Khách đổi kế hoạch", own.Closing.Reason);
+        var code = Assert.Single(own.Transactions!);
+        Assert.Equal(("GD-1", "PRODUCT_MISMATCH", null), (code.TransactionCode, code.Reason, code.CoreWorkTypeName));
+        Assert.Null(own.RiskEvents);
+
+        var team = (await Works(PermissionScopes.Dept, new UserPermissionDto("risk_event", "read", "Dept")).GetByIdAsync(work.Id, _checkerAccount))!;
+        Assert.Single(team.Transactions!);
+        var risk = Assert.Single(team.RiskEvents!);
+        Assert.Equal(("CONFIRMED", 1m), (risk.Status, risk.PenaltyPoints));
+    }
+
     private static readonly IComparer<string?> NullsLast =
         Comparer<string?>.Create((a, b) => a is null ? (b is null ? 0 : 1) : b is null ? -1 : string.CompareOrdinal(a, b));
 
     private async Task<IReadOnlyList<string?>> MineAsync(MyCustomerFilterDto filter) =>
         (await Works("Own").GetMyCustomersAsync(_makerAccount, filter)).Page.Items.Select(c => c.CustomerCif).ToList();
 
-    private WorkService Works(string scope) => new(
-        _db, new UnitOfWork(_db), NullLogger<WorkService>.Instance, Clock, new FakePermissionService(scope), new RecordingNotifier(),
+    private WorkService Works(string scope, params UserPermissionDto[] grants) => new(
+        _db, new UnitOfWork(_db), NullLogger<WorkService>.Instance, Clock, new FakePermissionService(scope, grants), new RecordingNotifier(),
         Options.Create(new SystemParametersOptions()));
+
+    [PostgresFact]
+    public async Task SubmittingWithCodesOnly_IsAllOrNothing_AndGivesTheLeadItsCif()
+    {
+        var other = await AddWorkAsync("CIF-Z", WorkStatus.InProgress);
+        await AddCodeAsync(other.Id, "GD-TAKEN", WorkTransactionStatus.InReview);
+        var lead = await AddLeadAsync(null, CampaignContactStatus.Closed, WorkStatus.InProgress, phone: "0900000009");
+        var workId = lead.WorkId!.Value;
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => SubmitCodesAsync(workId, "CIF-NEW", "GD-TAKEN"));
+        Assert.False(await _db.ResultSubmissions.AnyAsync(s => s.WorkId == workId));
+        Assert.Null((await _db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.Id == lead.Id)).CustomerCif);
+
+        await SubmitCodesAsync(workId, "CIF-NEW", "GD-NEW", " ");
+
+        var work = await _db.Works.AsNoTracking().SingleAsync(w => w.Id == workId);
+        Assert.Equal((WorkStatus.Submitted, "CIF-NEW"), (work.Status, work.CustomerCif));
+        Assert.Equal("GD-NEW", (await _db.WorkTransactions.AsNoTracking().SingleAsync(c => c.WorkId == workId)).TransactionCode);
+        Assert.Equal(1, await _db.ResultSubmissions.CountAsync(s => s.WorkId == workId));
+    }
+
+    private async Task SubmitCodesAsync(Guid workId, string? cif, params string[] codes)
+    {
+        _db.ChangeTracker.Clear();
+        var metrics = await _db.WorkTypeKpis.Where(k => k.WorkTypeId == _workType)
+            .Select(k => new SubmissionMetricInputDto(k.KpiDefinitionId, 1, null)).ToListAsync();
+        var unitOfWork = new UnitOfWork(_db);
+        var storage = new StorageService(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:EvidencePath"] = Path.GetTempPath() })
+                .Build(),
+            NullLogger<StorageService>.Instance);
+        await new ResultSubmissionService(
+            unitOfWork,
+            storage,
+            new WorkSubmissionValidator(unitOfWork, Clock),
+            new EventBus(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), NullLogger<EventBus>.Instance),
+            NullLogger<ResultSubmissionService>.Instance,
+            Clock,
+            new FakePermissionService(null),
+            new WorkTransactionService(_db, Clock)).CreateSubmissionAsync(
+                workId, _makerAccount, new CreateWorkSubmissionRequestDto { MetricItems = metrics, TransactionCodes = [.. codes], CustomerCif = cif });
+        _db.ChangeTracker.Clear();
+    }
 
     private async Task SeedBaseAsync()
     {

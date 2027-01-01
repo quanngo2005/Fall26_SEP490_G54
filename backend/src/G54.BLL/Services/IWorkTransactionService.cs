@@ -16,6 +16,12 @@ public interface IWorkTransactionService
     /// </summary>
     Task<WorkTransactionsDto> AddForLeadCloseAsync(G54.DAL.Entities.Work work, IReadOnlyList<string> codes, CancellationToken ct = default);
 
+    /// <summary>
+    /// Adds the codes sent together with a result, inside the caller's transaction and after the submission is saved. A campaign
+    /// customer without a CIF gets <paramref name="customerCif"/> first.
+    /// </summary>
+    Task AddWithSubmissionAsync(Guid workId, Guid userId, IReadOnlyList<string> codes, string? customerCif, CancellationToken ct = default);
+
     Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default);
 
     /// <summary>

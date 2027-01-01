@@ -56,7 +56,8 @@ public sealed class ResultSubmissionServiceTests
             bus,
             NullLogger<ResultSubmissionService>.Instance,
             TimeProvider.System,
-            new FakePermissionService(null));
+            new FakePermissionService(null),
+            new WorkTransactionService(context, TimeProvider.System));
 
         return (context, uow, service, storage, bus);
     }
@@ -233,7 +234,8 @@ public sealed class ResultSubmissionServiceTests
                 bus,
                 NullLogger<ResultSubmissionService>.Instance,
                 time,
-                new FakePermissionService(null));
+                new FakePermissionService(null),
+                new WorkTransactionService(context, time));
             var (assignee, _, work, _, _) = await SeedWorkContextAsync(context);
 
             foreach (var kpi in context.WorkTypeKpis)
@@ -302,7 +304,8 @@ public sealed class ResultSubmissionServiceTests
                 bus,
                 NullLogger<ResultSubmissionService>.Instance,
                 time,
-                new FakePermissionService(null));
+                new FakePermissionService(null),
+                new WorkTransactionService(context, time));
             var (assignee, _, work, kpi, _) = await SeedWorkContextAsync(context);
             foreach (var link in context.WorkTypeKpis)
             {

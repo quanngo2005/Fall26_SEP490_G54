@@ -451,7 +451,12 @@ public sealed partial class WorkService(
             NextStepType: work.NextStepType,
             NextStepAt: work.NextStepAt,
             UndoableContactId: extras?.UndoableContactId,
-            UndoUntil: extras?.UndoUntil);
+            UndoUntil: extras?.UndoUntil,
+            BusinessCampaignCode: work.BusinessCampaign?.Code,
+            Closing: extras?.View.Closing,
+            CoreDataThrough: extras?.View.CoreDataThrough,
+            Transactions: extras?.View.Transactions,
+            RiskEvents: extras?.View.RiskEvents);
 
     /// <summary>The share of done checklist items; a work without a checklist is 100% once done and unknown before.</summary>
     private static int? ProgressOf(Work work, DetailExtras? extras)
