@@ -39,7 +39,7 @@ export interface WorkKpiStatus {
 export type WorkOutcome =
   'SUCCESS' | 'REFUSED' | 'UNREACHABLE' | 'NOT_ELIGIBLE' | 'DISCONTINUED' | 'CREATED_BY_MISTAKE';
 
-export type WorkTab = 'TODO' | 'WAITING' | 'CLOSED' | 'SUBMITTED';
+export type WorkTab = 'ACTION' | 'WAITING' | 'CLOSED' | 'SUBMITTED';
 export type WorkColumn = 'NEW' | 'DOING' | 'REVIEW' | 'CLOSED';
 export type WorkGroup = 'FIX' | 'LATE' | 'TODAY' | 'NEXT' | 'WON' | 'LOST';
 export type WorkDue = 'LATE' | 'TODAY' | 'WEEK' | 'MONTH';
@@ -101,7 +101,7 @@ export interface WorkSummary {
   /** The business day on the server, `YYYY-MM-DD`. */
   today: string;
   openByAssignee: WorkLoad[];
-  tabs: { todo: number; waiting: number; closed: number; all: number };
+  tabs: { action: number; waiting: number; closed: number; all: number };
   groups: Partial<Record<WorkGroup, number>>;
   columns: WorkColumnCount[];
   sources: { campaign: number; other: number };

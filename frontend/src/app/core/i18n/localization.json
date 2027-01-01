@@ -2079,7 +2079,7 @@
           "employee": "Nhân viên"
         },
         "tabs": {
-          "TODO": "Cần làm",
+          "ACTION": "Cần làm",
           "WAITING": "Đang chờ",
           "CLOSED": "Đã đóng",
           "SUBMITTED": "Kết quả đã gửi",
@@ -2221,7 +2221,7 @@
         "empty": {
           "none": "Chưa có công việc nào.",
           "filtered": "Không có công việc nào khớp bộ lọc.",
-          "TODO": "Không còn công việc nào cần làm.",
+          "ACTION": "Không còn công việc nào cần làm.",
           "WAITING": "Không có công việc nào đang chờ.",
           "period": "Không có mục nào trong kỳ này."
         },
@@ -13449,7 +13449,7 @@
           "employee": "Employee"
         },
         "tabs": {
-          "TODO": "To do",
+          "ACTION": "To do",
           "WAITING": "Waiting",
           "CLOSED": "Closed",
           "SUBMITTED": "Submitted results",
@@ -13591,7 +13591,7 @@
         "empty": {
           "none": "There is no work yet.",
           "filtered": "No work matches the filters.",
-          "TODO": "Nothing left to do.",
+          "ACTION": "Nothing left to do.",
           "WAITING": "Nothing is waiting.",
           "period": "Nothing in this period."
         },

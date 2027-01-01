@@ -206,11 +206,11 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         async Task<Guid[]> IdsAsync(WorkFilterDto filter) =>
             (await service.GetWorksAsync(_checkerAccount, filter)).Items.Select(w => w.Id).ToArray();
 
-        var todo = (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto { Tab = "todo" })).Items;
-        Assert.Equal([returned.Id, wrong.Id, late.Id, today.Id, next.Id, noDate.Id], todo.Select(w => w.Id));
-        Assert.Equal(["FIX", "FIX", "LATE", "TODAY", "NEXT", "NEXT"], todo.Select(w => w.Group));
-        Assert.Equal(("UNDER_REVIEW", "Thiếu chữ ký"), (todo[0].LatestSubmission!.Status, todo[0].LatestSubmission!.ReturnReason));
-        Assert.Equal(new WorkWrongCodeDto("FT-WRONG", "PRODUCT_MISMATCH"), todo[1].WrongCode);
+        var action = (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto { Tab = "action" })).Items;
+        Assert.Equal([returned.Id, wrong.Id, late.Id, today.Id, next.Id, noDate.Id], action.Select(w => w.Id));
+        Assert.Equal(["FIX", "FIX", "LATE", "TODAY", "NEXT", "NEXT"], action.Select(w => w.Group));
+        Assert.Equal(("UNDER_REVIEW", "Thiếu chữ ký"), (action[0].LatestSubmission!.Status, action[0].LatestSubmission!.ReturnReason));
+        Assert.Equal(new WorkWrongCodeDto("FT-WRONG", "PRODUCT_MISMATCH"), action[1].WrongCode);
 
         var inReview = (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto { Tab = "WAITING" })).Items;
         Assert.Equal([waiting.Id, resent.Id], inReview.Select(w => w.Id));

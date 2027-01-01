@@ -222,7 +222,7 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `campaignId` | `uuid` | Có giá trị: chỉ trả Works của chiến dịch này (bao gồm cả lead Work). Bỏ trống: ẩn mọi lead Work (Work được `campaign_customer.work_id` tham chiếu) khỏi danh sách mặc định. |
 | `priority` | `string` | `Low`, `Medium`, `High`, `Critical` (không phân biệt hoa/thường). |
 | `keyword` | `string` | Chứa trong mã, tiêu đề, tên khách, CIF, số điện thoại hoặc mã giao dịch của công việc (không phân biệt hoa/thường). |
-| `tab` | `string` | `TODO` (đang mở và nhân viên còn phải làm: chưa nộp, hoặc đã nộp nhưng có chỗ phải sửa), `WAITING` (đã nộp, không có gì phải sửa), `CLOSED`, `SUBMITTED` (mọi việc có lần nộp trong khoảng `completedFrom`..`completedTo`, kể cả việc đã đóng ngoài khoảng đó; lần nộp mới nhất ở trên). |
+| `tab` | `string` | `ACTION` (đang mở và nhân viên còn phải làm: chưa nộp, hoặc đã nộp nhưng có chỗ phải sửa), `WAITING` (đã nộp, không có gì phải sửa), `CLOSED`, `SUBMITTED` (mọi việc có lần nộp trong khoảng `completedFrom`..`completedTo`, kể cả việc đã đóng ngoài khoảng đó; lần nộp mới nhất ở trên). |
 | `column` | `string` | Cột trên bảng: `NEW` (mới, được bàn giao), `DOING` (đang làm, quá hạn, phải sửa), `REVIEW` (chờ thẩm định), `CLOSED`. |
 | `due` | `string` | Theo hạn đang áp dụng của việc đang mở: `LATE`, `TODAY`, `WEEK` (hôm nay tới 7 ngày sau), `MONTH` (tháng này). `LATE` bỏ việc đang chờ thẩm định. Việc đã đóng luôn được giữ. |
 | `source` | `string` | `CAMPAIGN` hoặc `OTHER`. |
@@ -238,7 +238,7 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 
 Giá trị `status`, `priority`, `tab`, `column`, `due`, `source`, `customerStage`, `sort` không hợp lệ -> 400 `VALIDATION_ERROR`.
 
-Sắp xếp mặc định: `updatedAt` giảm dần, rồi `code`. Có `tab` hoặc `column` thì: `TODO` theo nhóm (xem `group`) rồi theo hạn; `WAITING`/`REVIEW` theo lần nộp cũ nhất; `CLOSED` thành công trước, rồi mới đóng nhất; `NEW`/`DOING` theo hạn, việc không có hạn ở cuối.
+Sắp xếp mặc định: `updatedAt` giảm dần, rồi `code`. Có `tab` hoặc `column` thì: `ACTION` theo nhóm (xem `group`) rồi theo hạn; `WAITING`/`REVIEW` theo lần nộp cũ nhất; `CLOSED` thành công trước, rồi mới đóng nhất; `NEW`/`DOING` theo hạn, việc không có hạn ở cuối.
 
 "Phải sửa" nghĩa là việc đang mở và: hồ sơ mới nhất bị trả lại, hoặc có mã bị Core trả `PRODUCT_MISMATCH` hay `CUSTOMER_MISMATCH`. Các lý do khác không do nhân viên tự sửa được nên không tính.
 
@@ -293,7 +293,7 @@ Nhận cùng bộ lọc, bỏ qua `status`, `tab`, `column`, `sort`, `page`, `pa
   "openByAssignee": [{ "employeeId": "…", "employeeCode": "NV004", "employeeName": "…",
     "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2,
     "columnNew": 4, "columnDoing": 6, "columnReview": 2 }],
-  "tabs": { "todo": 10, "waiting": 2, "closed": 6, "all": 18 },
+  "tabs": { "action": 10, "waiting": 2, "closed": 6, "all": 18 },
   "groups": { "FIX": 1, "LATE": 3, "TODAY": 2, "NEXT": 4, "WON": 5, "LOST": 1 },
   "columns": [{ "column": "NEW", "total": 3, "late": 1, "today": 1, "next": 1, "noDate": 0 }],
   "sources": { "campaign": 11, "other": 7 },

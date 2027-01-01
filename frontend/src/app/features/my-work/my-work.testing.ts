@@ -72,7 +72,7 @@ export function summary(extra: Partial<WorkSummary> = {}): WorkSummary {
         columnReview: 1,
       },
     ],
-    tabs: { todo: 3, waiting: 1, closed: 2, all: 6 },
+    tabs: { action: 3, waiting: 1, closed: 2, all: 6 },
     groups: { LATE: 1, NEXT: 2 },
     columns: [
       { column: 'NEW', total: 1, late: 0, today: 1, next: 0, noDate: 0 },

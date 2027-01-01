@@ -25,7 +25,7 @@ public sealed partial class WorkService
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var statuses = ParseStatuses(filter.Status);
-        var tab = WorkListView.Parse(filter.Tab, "tab", WorkListView.TabTodo, WorkListView.TabWaiting, WorkListView.TabSubmitted, WorkListView.Closed);
+        var tab = WorkListView.Parse(filter.Tab, "tab", WorkListView.TabAction, WorkListView.TabWaiting, WorkListView.TabSubmitted, WorkListView.Closed);
         var column = WorkListView.Parse(
             filter.Column, "column", WorkListView.ColumnNew, WorkListView.ColumnDoing, WorkListView.ColumnReview, WorkListView.Closed);
         var sort = WorkListView.Parse(filter.Sort, "sort", WorkListView.SortUrgency);

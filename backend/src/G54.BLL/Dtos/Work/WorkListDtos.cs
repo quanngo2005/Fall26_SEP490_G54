@@ -49,7 +49,7 @@ public sealed class WorkFilterDto
     /// <summary>Leave out works past their deadline by more than the <c>dashboardOverdueMaxDays</c> system parameter.</summary>
     public bool HideLongOverdue { get; set; }
 
-    /// <summary><c>TODO</c>, <c>WAITING</c>, <c>CLOSED</c> or <c>SUBMITTED</c>. Also decides the order of the rows.</summary>
+    /// <summary><c>ACTION</c>, <c>WAITING</c>, <c>CLOSED</c> or <c>SUBMITTED</c>. Also decides the order of the rows.</summary>
     public string? Tab { get; set; }
 
     /// <summary>Board column: <c>NEW</c>, <c>DOING</c>, <c>REVIEW</c> or <c>CLOSED</c>. Also decides the order of the rows.</summary>

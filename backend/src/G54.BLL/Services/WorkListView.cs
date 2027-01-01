@@ -20,7 +20,7 @@ internal sealed class WorkListRow
 /// <summary>The single definition of the tabs, groups and columns, shared by the rows, the filters and the counts.</summary>
 internal static class WorkListView
 {
-    public const string TabTodo = "TODO";
+    public const string TabAction = "ACTION";
     public const string TabWaiting = "WAITING";
     public const string TabSubmitted = "SUBMITTED";
     public const string Closed = "CLOSED";
@@ -81,7 +81,7 @@ internal static class WorkListView
 
     public static IQueryable<WorkListRow> InTab(this IQueryable<WorkListRow> rows, string? tab) => tab switch
     {
-        TabTodo => rows.Where(r => WorkStatusGroups.Open.Contains(r.Work.Status) && (r.NeedsFix || r.Work.Status != WorkStatus.Submitted)),
+        TabAction => rows.Where(r => WorkStatusGroups.Open.Contains(r.Work.Status) && (r.NeedsFix || r.Work.Status != WorkStatus.Submitted)),
         TabWaiting => rows.InColumn(ColumnReview),
         Closed => rows.InColumn(Closed),
         _ => rows,
@@ -129,7 +129,7 @@ internal static class WorkListView
             return rows.OrderBy(r => r.SubmittedAt);
         }
 
-        if (tab == TabTodo)
+        if (tab == TabAction)
         {
             return rows
                 .OrderBy(r => r.NeedsFix ? 0 : r.Deadline < today ? 1 : r.Deadline == today ? 2 : 3)

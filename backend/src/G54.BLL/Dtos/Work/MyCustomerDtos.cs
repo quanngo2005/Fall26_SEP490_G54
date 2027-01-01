@@ -78,7 +78,7 @@ public sealed record WorkSummaryDto(
     WorkSourceCountsDto Sources,
     WorkOutputDto Output);
 
-public sealed record WorkTabCountsDto(int Todo, int Waiting, int Closed, int All);
+public sealed record WorkTabCountsDto(int Action, int Waiting, int Closed, int All);
 
 /// <summary>One board column; the four deadline counts add up to the total and matter only for works still to be done.</summary>
 public sealed record WorkColumnCountDto(string Column, int Total, int Late, int Today, int Next, int NoDate);

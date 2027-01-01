@@ -167,14 +167,14 @@ export class MyWorkComponent extends LocalizedComponent {
   );
   /** Open works always show, so the period only matters where ended or sent works are listed. */
   protected readonly usesPeriod = computed(
-    () => this.isTeam() || this.board() || !['TODO', 'WAITING'].includes(this.filters().tab),
+    () => this.isTeam() || this.board() || !['ACTION', 'WAITING'].includes(this.filters().tab),
   );
   protected readonly layout = computed(() => {
     const tab = this.filters().tab;
     if (this.isTeam()) return 'team';
     return tab === 'SUBMITTED'
       ? 'results'
-      : tab === 'TODO' || tab === 'CLOSED'
+      : tab === 'ACTION' || tab === 'CLOSED'
         ? 'groups'
         : 'plain';
   });
@@ -186,13 +186,13 @@ export class MyWorkComponent extends LocalizedComponent {
     const names = this.localization.myWork.tabs;
     const tabs = this.summary()?.tabs;
     const counts: Record<TabKey, number | undefined> = {
-      TODO: tabs?.todo,
+      ACTION: tabs?.action,
       WAITING: tabs?.waiting,
       CLOSED: tabs?.closed,
       SUBMITTED: this.summary()?.output.submitted,
       ALL: tabs?.all,
     };
-    return (['TODO', 'WAITING', 'CLOSED', 'SUBMITTED', 'ALL'] as const).map((value) => ({
+    return (['ACTION', 'WAITING', 'CLOSED', 'SUBMITTED', 'ALL'] as const).map((value) => ({
       value,
       label: counts[value] === undefined ? names[value] : `${names[value]} (${counts[value]})`,
     }));
@@ -284,7 +284,7 @@ export class MyWorkComponent extends LocalizedComponent {
     const tab = this.filters().tab;
     if (this.chips().length || this.filters().keyword) return text.filtered;
     if (this.isTeam() || this.board() || tab === 'ALL') return text.none;
-    return tab === 'TODO' || tab === 'WAITING' ? text[tab] : text.period;
+    return tab === 'ACTION' || tab === 'WAITING' ? text[tab] : text.period;
   });
 
   constructor() {
@@ -546,7 +546,7 @@ export class MyWorkComponent extends LocalizedComponent {
   private noFilters(): Filters {
     return {
       keyword: '',
-      tab: 'TODO',
+      tab: 'ACTION',
       column: '',
       employeeId: '',
       source: '',

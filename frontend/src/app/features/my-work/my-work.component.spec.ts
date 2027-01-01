@@ -151,7 +151,7 @@ describe('MyWorkComponent', () => {
     expect(lastList()).toEqual(
       jasmine.objectContaining({
         assigneeEmployeeId: 'e1',
-        tab: 'TODO',
+        tab: 'ACTION',
         customerStage: 'SETTLED',
         page: 1,
       }),
@@ -188,7 +188,7 @@ describe('MyWorkComponent', () => {
     button('Xóa').click();
     fixture.detectChanges();
     expect(root().querySelectorAll('.ui-chip').length).toBe(0);
-    expect(lastList().tab).toBe('TODO');
+    expect(lastList().tab).toBe('ACTION');
   });
 
   it('searches once the typing stops', fakeAsync(() => {
