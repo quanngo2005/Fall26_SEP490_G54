@@ -2915,53 +2915,13 @@
         }
       },
       "work": {
-        "title": "Công việc của tôi",
         "breadcrumbHome": "Trang chủ",
-        "breadcrumbCurrent": "Công việc",
         "viewSwitch": "Chế độ xem",
-        "viewBoard": "Dạng thẻ",
         "viewList": "Danh sách",
         "viewMonitor": "Giám sát tải việc",
         "transfer": "Chuyển giao",
-        "create": "Tạo việc",
-        "comingSoon": "Chức năng đang được phát triển",
         "kpi": {
-          "label": "Tổng quan công việc",
-          "open": "Việc đang mở",
-          "openHint": "Mới + Đang thực hiện + Đã nộp",
-          "dueToday": "Hạn hôm nay",
-          "timeLeft": "Còn {hours}h {minutes}p",
-          "overdue": "Quá hạn",
-          "done": "Hoàn thành tháng này",
-          "doneTotal": "Tổng {total}",
-          "employeesCount": "{count} nhân viên",
-          "actionNeeded": "Cần xử lý"
-        },
-        "filters": {
-          "search": "Tìm công việc",
-          "searchPlaceholder": "Tìm mã việc, tiêu đề",
-          "workType": "Lọc theo loại việc",
-          "workTypeAll": "Loại việc: Tất cả",
-          "due": "Lọc theo hạn",
-          "dueAll": "Hạn: Tất cả",
-          "dueToday": "Hạn: Hôm nay",
-          "dueWeek": "Hạn: Tuần này",
-          "dueMonth": "Hạn: Tháng này",
-          "priority": "Lọc theo ưu tiên",
-          "priorityAll": "Ưu tiên: Tất cả",
-          "count": "{count} việc",
-          "employee": "Lọc theo nhân viên",
-          "employeeAll": "Nhân viên: Tất cả",
-          "position": "Lọc theo vị trí",
-          "positionAll": "Vị trí: Tất cả"
-        },
-        "columns": {
-          "new": "Mới",
-          "inProgress": "Đang thực hiện",
-          "submitted": "Đã nộp",
-          "verified": "Đã xác minh",
-          "done": "Hoàn thành",
-          "overdue": "Quá hạn"
+          "employeesCount": "{count} nhân viên"
         },
         "priority": {
           "Low": "Thấp",
@@ -2981,46 +2941,12 @@
           "CANCELLED": "Đã hủy"
         },
         "card": {
-          "due": "Hạn {date}",
-          "noDue": "Chưa đặt hạn",
-          "today": "Hôm nay",
-          "overdueDays": "-{days} ngày",
-          "start": "Bắt đầu",
-          "startLabel": "Bắt đầu công việc {code}",
-          "viewMore": "Xem thêm {count} việc",
-          "loadMore": "Tải thêm",
-          "loadingMore": "Đang tải…",
-          "empty": "Không có công việc",
-          "columnError": "Không tải được cột này"
+          "overdueDays": "-{days} ngày"
         },
         "state": {
           "loading": "Đang tải công việc…",
           "error": "Không tải được danh sách công việc.",
-          "retry": "Thử lại",
-          "footnote": "Kéo việc Mới, Đang bàn giao hoặc Cần làm lại sang Đang thực hiện để bắt đầu. Các cột còn lại do hệ thống cập nhật khi bạn nộp kết quả, được thẩm định hoặc quá hạn."
-        },
-        "list": {
-          "code": "Mã việc",
-          "title": "Tiêu đề",
-          "workType": "Loại việc",
-          "priority": "Ưu tiên",
-          "due": "Hạn",
-          "updated": "Cập nhật",
-          "empty": "Không có công việc phù hợp.",
-          "prev": "Trước",
-          "next": "Sau",
-          "page": "Trang {page}/{pages}",
-          "assignee": "Người thực hiện"
-        },
-        "toast": {
-          "started": "Đã bắt đầu {code}",
-          "moveFailed": "Không thể chuyển trạng thái công việc.",
-          "moveConflict": "Không thể bắt đầu {code} từ trạng thái hiện tại.",
-          "moveForbidden": "Bạn không có quyền chuyển công việc này.",
-          "loadMoreFailed": "Không tải thêm được công việc.",
-          "completed": "Đã hoàn thành {code}",
-          "completeFailed": "Không thể hoàn thành công việc.",
-          "completeForbidden": "Chỉ quản lý trực tiếp mới được hoàn thành công việc."
+          "retry": "Thử lại"
         },
         "detail": {
           "cif": {
@@ -3075,41 +3001,8 @@
             "errorGeneric": "Chưa lưu được. Bạn thử lại sau một lúc."
           }
         },
-        "team": {
-          "title": "Công việc của phòng",
-          "breadcrumbCurrent": "Công việc phòng",
-          "assignWork": "Giao việc",
-          "kpiLabel": "Tổng quan công việc phòng",
-          "loading": "Đang tải công việc phòng…",
-          "error": "Không tải được danh sách công việc phòng."
-        },
-        "scopeSwitch": "Phạm vi công việc",
-        "scopeMine": "Của tôi",
-        "scopeTeam": "Cả phòng",
         "assign": {
-          "title": "Giao việc",
-          "subtitle": "SCR-WRK-02 · Trưởng phòng giao việc cho nhân viên trong phòng",
-          "assignee": "Giao cho",
-          "assigneePlaceholder": "Chọn nhân viên",
-          "assigneeOpen": "{count} việc đang mở",
-          "workType": "Loại việc",
-          "workTypePlaceholder": "Chọn loại việc",
-          "dueDate": "Hạn hoàn thành",
-          "priority": "Ưu tiên",
-          "checklist": "Danh mục kiểm tra",
-          "checklistItem": "Mục kiểm tra {index}",
-          "checklistAdd": "+ Thêm mục",
-          "checklistRemove": "Xóa mục {index}",
-          "escHint": "Esc để đóng",
-          "cancel": "Hủy",
-          "submit": "Giao việc",
-          "submitting": "Đang giao…",
-          "required": "Trường này là bắt buộc.",
-          "dueInPast": "Hạn hoàn thành không được trước hôm nay.",
-          "success": "Đã giao việc {code} cho {name}.",
-          "error": "Không giao được việc. Vui lòng thử lại.",
-          "forbidden": "Bạn không có quyền giao việc này.",
-          "invalid": "Thông tin giao việc không hợp lệ."
+          "escHint": "Esc để đóng"
         },
         "handover": {
           "title": "Chuyển giao công việc",
@@ -10007,53 +9900,13 @@
         }
       },
       "work": {
-        "title": "My work",
         "breadcrumbHome": "Home",
-        "breadcrumbCurrent": "Work",
         "viewSwitch": "View mode",
-        "viewBoard": "Board",
         "viewList": "List",
         "viewMonitor": "Workload monitor",
         "transfer": "Hand over",
-        "create": "New work",
-        "comingSoon": "This feature is under development",
         "kpi": {
-          "label": "Work overview",
-          "open": "Open work",
-          "openHint": "New + In progress + Submitted",
-          "dueToday": "Due today",
-          "timeLeft": "{hours}h {minutes}m left",
-          "overdue": "Overdue",
-          "done": "Completed this month",
-          "doneTotal": "Total {total}",
-          "employeesCount": "{count} employees",
-          "actionNeeded": "Action needed"
-        },
-        "filters": {
-          "search": "Search work",
-          "searchPlaceholder": "Search work code or title",
-          "workType": "Filter by work type",
-          "workTypeAll": "Work type: All",
-          "due": "Filter by due date",
-          "dueAll": "Due: All",
-          "dueToday": "Due: Today",
-          "dueWeek": "Due: This week",
-          "dueMonth": "Due: This month",
-          "priority": "Filter by priority",
-          "priorityAll": "Priority: All",
-          "count": "{count} items",
-          "employee": "Filter by employee",
-          "employeeAll": "Employee: All",
-          "position": "Filter by position",
-          "positionAll": "Position: All"
-        },
-        "columns": {
-          "new": "New",
-          "inProgress": "In progress",
-          "submitted": "Submitted",
-          "verified": "Verified",
-          "done": "Done",
-          "overdue": "Overdue"
+          "employeesCount": "{count} employees"
         },
         "priority": {
           "Low": "Low",
@@ -10073,46 +9926,12 @@
           "CANCELLED": "Cancelled"
         },
         "card": {
-          "due": "Due {date}",
-          "noDue": "No due date",
-          "today": "Today",
-          "overdueDays": "-{days} d",
-          "start": "Start",
-          "startLabel": "Start work {code}",
-          "viewMore": "Show {count} more",
-          "loadMore": "Load more",
-          "loadingMore": "Loading…",
-          "empty": "No work items",
-          "columnError": "This column could not be loaded"
+          "overdueDays": "-{days} d"
         },
         "state": {
           "loading": "Loading work…",
           "error": "The work list could not be loaded.",
-          "retry": "Try again",
-          "footnote": "Drag New, Being handed over or Needs rework items to In progress to start them. The other columns are updated by the system when you submit a result, it is reviewed or it becomes overdue."
-        },
-        "list": {
-          "code": "Code",
-          "title": "Title",
-          "workType": "Work type",
-          "priority": "Priority",
-          "due": "Due",
-          "updated": "Updated",
-          "empty": "No matching work.",
-          "prev": "Previous",
-          "next": "Next",
-          "page": "Page {page}/{pages}",
-          "assignee": "Assignee"
-        },
-        "toast": {
-          "started": "Started {code}",
-          "moveFailed": "The work status could not be changed.",
-          "moveConflict": "{code} cannot be started from its current status.",
-          "moveForbidden": "You are not allowed to move this work.",
-          "loadMoreFailed": "More work could not be loaded.",
-          "completed": "Completed {code}",
-          "completeFailed": "The work status could not be changed.",
-          "completeForbidden": "Only direct manager can complete this work."
+          "retry": "Try again"
         },
         "detail": {
           "cif": {
@@ -10167,41 +9986,8 @@
             "errorGeneric": "Could not save. Please try again in a moment."
           }
         },
-        "team": {
-          "title": "Department Work",
-          "breadcrumbCurrent": "Department Work",
-          "assignWork": "Assign Work",
-          "kpiLabel": "Department work overview",
-          "loading": "Loading department work…",
-          "error": "The department work list could not be loaded."
-        },
-        "scopeSwitch": "Work scope",
-        "scopeMine": "Mine",
-        "scopeTeam": "Department",
         "assign": {
-          "title": "Assign Work",
-          "subtitle": "SCR-WRK-02 · Department manager assigns work to an employee",
-          "assignee": "Assign to",
-          "assigneePlaceholder": "Select an employee",
-          "assigneeOpen": "{count} open works",
-          "workType": "Work type",
-          "workTypePlaceholder": "Select a work type",
-          "dueDate": "Due date",
-          "priority": "Priority",
-          "checklist": "Checklist",
-          "checklistItem": "Checklist item {index}",
-          "checklistAdd": "+ Add item",
-          "checklistRemove": "Remove item {index}",
-          "escHint": "Esc to close",
-          "cancel": "Cancel",
-          "submit": "Assign",
-          "submitting": "Assigning…",
-          "required": "This field is required.",
-          "dueInPast": "The due date cannot be before today.",
-          "success": "Work {code} assigned to {name}.",
-          "error": "The work could not be assigned. Please try again.",
-          "forbidden": "You are not allowed to assign this work.",
-          "invalid": "The assignment details are not valid."
+          "escHint": "Esc to close"
         },
         "handover": {
           "title": "Hand over work",
