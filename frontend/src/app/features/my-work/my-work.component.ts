@@ -26,7 +26,6 @@ import { WorkTypeDetail } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
 import {
   WorkColumn,
-  WorkDetail,
   WorkDue,
   WorkFilter,
   WorkListItem,
@@ -44,7 +43,11 @@ import {
   UiSearchInputComponent,
   UiSelectComponent,
 } from '../../shared/ui';
-import { AssignWorkDialogComponent } from '../work-board/assign-work-dialog.component';
+import {
+  CreateWorkDialogComponent,
+  WorkAssignee,
+  WorkCreated,
+} from '../work-detail/create-work-dialog.component';
 import { HandoverDialogComponent } from '../work-board/handover-dialog.component';
 import { businessClock } from '../work-board/work-board.utils';
 import { WorkDetailDrawerComponent } from '../work-board/work-detail-drawer.component';
@@ -93,7 +96,7 @@ const NO_CARDS: BoardColumns = { NEW: [], DOING: [], REVIEW: [], CLOSED: [] };
 @Component({
   selector: 'app-my-work',
   imports: [
-    AssignWorkDialogComponent,
+    CreateWorkDialogComponent,
     HandoverDialogComponent,
     HeaderComponent,
     LayoutIconComponent,
@@ -147,6 +150,8 @@ export class MyWorkComponent extends LocalizedComponent {
   protected readonly summary = signal<WorkSummary | null>(null);
   protected readonly loads = signal<readonly WorkLoad[]>([]);
   protected readonly members = signal<readonly DepartmentMember[]>([]);
+  /** Whom the manager can give a work to. */
+  protected readonly staff = computed(() => this.members().filter(({ id }) => id !== this.me()));
   protected readonly workTypes = signal<readonly WorkTypeDetail[]>([]);
   protected readonly campaignOptions = signal<readonly SelectOption[]>([]);
 
@@ -154,6 +159,7 @@ export class MyWorkComponent extends LocalizedComponent {
   protected readonly openSubmit = signal(false);
   protected readonly transferring = signal<WorkListItem | null>(null);
   protected readonly creating = signal(false);
+  protected readonly self = signal<WorkAssignee | null>(null);
   protected readonly notice = signal<Notice | null>(null);
 
   protected readonly title = computed(() =>
@@ -385,18 +391,20 @@ export class MyWorkComponent extends LocalizedComponent {
     this.openSubmit.set(false);
   }
 
-  protected created(work: WorkDetail): void {
-    this.creating.set(false);
-    this.tell('created', work.code);
+  protected created({ message, again }: WorkCreated): void {
+    if (!again) {
+      this.creating.set(false);
+      this.notice.set({ tone: 'success', text: message });
+    }
+    this.reload.next();
   }
 
   protected transferred(handover: HandoverDetail): void {
     this.transferring.set(null);
-    this.tell('transferred', handover.workCode);
-  }
-
-  private tell(key: 'created' | 'transferred', code: string): void {
-    this.notice.set({ tone: 'success', text: this.i18n.translate(`myWork.${key}`, { code }) });
+    this.notice.set({
+      tone: 'success',
+      text: this.i18n.translate('myWork.transferred', { code: handover.workCode }),
+    });
     this.reload.next();
   }
 
@@ -417,6 +425,7 @@ export class MyWorkComponent extends LocalizedComponent {
       .pipe(
         switchMap((me) => {
           this.me.set(me.id);
+          this.self.set(me);
           const code = query.get('employeeCode');
           const employee$: Observable<{ id: string } | null> =
             this.isTeam() && code ? this.employees.byCode(code) : of(null);

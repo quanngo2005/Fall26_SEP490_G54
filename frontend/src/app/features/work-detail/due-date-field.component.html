@@ -1,0 +1,66 @@
+@let text = localization.workCreate;
+<div class="group">
+  <label for="due-date">{{text.due}} <b aria-hidden="true">*</b></label>
+  <div class="date">
+    <input
+      id="due-date"
+      class="input"
+      inputmode="numeric"
+      autocomplete="off"
+      placeholder="DD/MM/YYYY"
+      required
+      [class.is-invalid]="error()"
+      [disabled]="disabled()"
+      [value]="value()"
+      (input)="type($event)"
+    />
+    <span class="calendar">
+      <button
+        type="button"
+        class="button button-secondary"
+        [attr.aria-label]="text.calendar"
+        [title]="text.calendar"
+        [disabled]="disabled()"
+        (click)="openCalendar()"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <rect x="3" y="5" width="18" height="16" rx="2" />
+          <path d="M3 10h18M8 3v4M16 3v4" />
+        </svg>
+      </button>
+      <input
+        #calendar
+        type="date"
+        tabindex="-1"
+        aria-hidden="true"
+        [min]="today()"
+        [value]="day()"
+        (change)="calendarPicked($event)"
+      />
+    </span>
+  </div>
+  @if (error(); as message) {
+    <span class="field-error" role="alert">{{message}}</span>
+  }
+  <div class="chips">
+    @for (choice of quick(); track choice.label) {
+      <button
+        type="button"
+        [class.on]="choice.day === day()"
+        [attr.aria-pressed]="choice.day === day()"
+        [disabled]="disabled()"
+        (click)="pick(choice.day)"
+      >
+        {{choice.label}} · {{choice.short}}
+      </button>
+    }
+  </div>
+</div>

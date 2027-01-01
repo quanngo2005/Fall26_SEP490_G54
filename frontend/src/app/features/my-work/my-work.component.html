@@ -273,10 +273,14 @@
   />
 }
 @if (creating()) {
-  <app-assign-work-dialog
-    [members]="members()"
+  <app-create-work-dialog
+    [self]="isTeam() ? null : self()"
+    [members]="staff()"
+    [loads]="loads()"
     [workTypes]="workTypes()"
+    [today]="today()"
     (closed)="creating.set(false)"
-    (assigned)="created($event)"
+    (created)="created($event)"
+    (openWork)="creating.set(false); showWork($event)"
   />
 }

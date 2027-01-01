@@ -1,6 +1,7 @@
 import { Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { CampaignCustomerService } from '../../core/campaign-customer.service';
@@ -13,9 +14,12 @@ import { WorkTypeService } from '../../core/work-type.service';
 import { WorkListItem } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { AssignWorkDialogComponent } from '../work-board/assign-work-dialog.component';
 import { HandoverDialogComponent } from '../work-board/handover-dialog.component';
 import { WorkDetailDrawerComponent } from '../work-board/work-detail-drawer.component';
+import {
+  CreateWorkDialogComponent,
+  WorkCreated,
+} from '../work-detail/create-work-dialog.component';
 import { MyWorkComponent } from './my-work.component';
 import { submission, summary, work } from './my-work.testing';
 
@@ -43,12 +47,16 @@ class HandoverStub {
   readonly requested = output<{ workCode: string }>();
 }
 
-@Component({ selector: 'app-assign-work-dialog', template: '' })
-class AssignStub {
+@Component({ selector: 'app-create-work-dialog', template: '' })
+class CreateStub {
+  readonly self = input<unknown>();
   readonly members = input<readonly unknown[]>();
+  readonly loads = input<readonly unknown[]>();
   readonly workTypes = input<readonly unknown[]>();
+  readonly today = input('');
   readonly closed = output<void>();
-  readonly assigned = output<{ code: string }>();
+  readonly created = output<WorkCreated>();
+  readonly openWork = output<string>();
 }
 
 const pageOf = <T>(items: T[]) => ({ items, totalCount: items.length, page: 1, pageSize: 10 });
@@ -121,10 +129,10 @@ describe('MyWorkComponent', () => {
             SidebarComponent,
             WorkDetailDrawerComponent,
             HandoverDialogComponent,
-            AssignWorkDialogComponent,
+            CreateWorkDialogComponent,
           ],
         },
-        add: { imports: [HeaderStub, SidebarStub, DrawerStub, HandoverStub, AssignStub] },
+        add: { imports: [HeaderStub, SidebarStub, DrawerStub, HandoverStub, CreateStub] },
       })
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
@@ -214,6 +222,22 @@ describe('MyWorkComponent', () => {
     fixture.detectChanges();
     const drawer = root().querySelector('app-work-detail-drawer')!;
     expect(drawer.textContent).toBe('true');
+  });
+
+  it('says what was created, and keeps the dialog for the next one', async () => {
+    await open();
+    button('Tạo công việc').click();
+    fixture.detectChanges();
+    const dialog = fixture.debugElement.query(By.directive(CreateStub))
+      .componentInstance as CreateStub;
+    expect(dialog.self()).toEqual(jasmine.objectContaining({ id: 'e1' }));
+    dialog.created.emit({ message: 'Đã tạo 1', again: true });
+    fixture.detectChanges();
+    expect(root().querySelector('app-create-work-dialog')).not.toBeNull();
+    dialog.created.emit({ message: 'Đã tạo 2', again: false });
+    fixture.detectChanges();
+    expect(root().querySelector('app-create-work-dialog')).toBeNull();
+    expect(root().textContent).toContain('Đã tạo 2');
   });
 
   it('opens the work another screen pointed at', async () => {

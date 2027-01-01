@@ -1,0 +1,173 @@
+@let text = localization.workCreate;
+@if (chosen(); as customer) {
+  <div class="group">
+    <span class="group-label">{{text.customer}} <b aria-hidden="true">*</b></span>
+    <div class="picked">
+      <div>
+        <strong>{{customer.name ?? text.noName}}</strong>
+        <small>{{line(customer)}}</small>
+      </div>
+      <button
+        type="button"
+        class="button button-secondary"
+        [disabled]="disabled()"
+        (click)="clear()"
+      >
+        {{text.changeCustomer}}
+      </button>
+    </div>
+  </div>
+} @else if (choice()?.kind === 'none') {
+  <div class="group">
+    <span class="group-label">{{text.customer}} <b aria-hidden="true">*</b></span>
+    <div class="picked">
+      <div>
+        <strong>{{text.without}}</strong>
+        <small>{{text.withoutHint}}</small>
+      </div>
+      <button
+        type="button"
+        class="button button-secondary"
+        [disabled]="disabled()"
+        (click)="clear()"
+      >
+        {{text.pickCustomer}}
+      </button>
+    </div>
+  </div>
+} @else if (fresh(); as customer) {
+  <fieldset class="group">
+    <legend class="between">
+      {{text.newCustomer}}
+      <button type="button" class="link" [disabled]="disabled()" (click)="clear()">
+        {{text.findExisting}}
+      </button>
+    </legend>
+    <div class="nest">
+      <div class="group">
+        <label for="new-name">{{text.name}} <b aria-hidden="true">*</b></label>
+        <input
+          id="new-name"
+          class="input"
+          maxlength="200"
+          required
+          [class.is-invalid]="attempted() && !customer.name.trim()"
+          [disabled]="disabled()"
+          [value]="customer.name"
+          (input)="edit('name', $event)"
+        />
+        @if (attempted() && !customer.name.trim()) {
+          <span class="field-error" role="alert">{{text.errors.name}}</span>
+        }
+      </div>
+      <fieldset class="group">
+        <legend>{{text.contact}} <b aria-hidden="true">*</b></legend>
+        <div class="pair">
+          <div class="group">
+            <label class="muted" for="new-phone">{{text.phone}}</label>
+            <input
+              id="new-phone"
+              class="input"
+              inputmode="tel"
+              maxlength="20"
+              [class.is-invalid]="contactError()"
+              [disabled]="disabled()"
+              [value]="customer.phone"
+              (input)="edit('phone', $event)"
+            />
+          </div>
+          <div class="group">
+            <label class="muted" for="new-cif">CIF</label>
+            <input
+              id="new-cif"
+              class="input"
+              maxlength="50"
+              [disabled]="disabled()"
+              [value]="customer.cif"
+              (input)="edit('cif', $event)"
+            />
+          </div>
+        </div>
+        @if (contactError(); as message) {
+          <span class="field-error" role="alert">{{message}}</span>
+        }
+      </fieldset>
+      @if (customer.duplicate; as known) {
+        <div class="warning row" role="alert">
+          <span>{{text.exists}} {{known.name ?? text.noName}} · {{line(known)}}</span>
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="disabled()"
+            (click)="pick(known)"
+          >
+            {{text.useExisting}}
+          </button>
+        </div>
+      }
+    </div>
+  </fieldset>
+} @else {
+  <div class="group">
+    <label for="customer-search">{{text.customer}} <b aria-hidden="true">*</b></label>
+    <input
+      id="customer-search"
+      class="input"
+      autocomplete="off"
+      aria-controls="customer-list"
+      [attr.aria-expanded]="opened()"
+      [placeholder]="text.searchCustomer"
+      [class.is-invalid]="attempted()"
+      [disabled]="disabled()"
+      [value]="search()"
+      (input)="type($event)"
+      (focus)="opened.set(true)"
+    />
+    @if (attempted()) {
+      <span class="field-error" role="alert">
+        {{typed() ? text.errors.customerList : text.errors.customer}}
+      </span>
+    }
+    @if (opened() && (typed() || shown().length)) {
+      <div id="customer-list" class="pick">
+        @if (typed() && searching()) {
+          <p role="status">{{text.searching}}</p>
+        } @else if (typed() && failed()) {
+          <p role="alert">{{text.searchFailed}}</p>
+        } @else {
+          <p role="status">
+            @if (!typed()) {
+              {{text.recentCustomers}}
+            } @else if (!shown().length) {
+              {{team() ? text.notInTeam : text.notMine}}
+            } @else if (!hasMore()) {
+              {{i18n.translate('workCreate.found', { count: hits().length })}}
+            } @else {
+              {{text.narrow}}
+            }
+          </p>
+          @for (customer of shown(); track customer) {
+            <button type="button" [disabled]="disabled()" (click)="pick(customer)">
+              <span>
+                <strong>{{customer.name ?? text.noName}}</strong>
+                <small>{{line(customer)}}</small>
+              </span>
+              <small>{{openWorks(customer)}}</small>
+            </button>
+          }
+        }
+      </div>
+    }
+    <div class="chips">
+      <button type="button" [disabled]="disabled()" (click)="addNew()">
+        + {{text.addCustomer}}
+        @if (typed() && !searching() && !hits().length) {
+          “{{search().trim()}}”
+        }
+      </button>
+      <button type="button" [disabled]="disabled()" (click)="goWithout()">
+        {{text.without}}
+      </button>
+    </div>
+  </div>
+}

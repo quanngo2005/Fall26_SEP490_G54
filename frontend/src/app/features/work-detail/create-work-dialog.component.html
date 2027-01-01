@@ -1,0 +1,230 @@
+@let text = localization.workCreate;
+<div
+  animate.leave="g54-leave-fade"
+  class="dialog-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
+<form
+  animate.leave="g54-leave-pop"
+  class="dialog work-dialog"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="create-title"
+  novalidate
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (submit)="$event.preventDefault(); submit()"
+>
+  <header class="dialog-head">
+    <h2 id="create-title">{{team() ? text.assign : text.create}}</h2>
+    <button
+      type="button"
+      class="dialog-close"
+      [attr.aria-label]="localization.common.close"
+      [disabled]="saving()"
+      (click)="close()"
+    >
+      ×
+    </button>
+  </header>
+
+  <div class="dialog-body">
+    @if (made(); as message) {
+      <p class="subject" role="status">{{message}}</p>
+    }
+    <app-customer-picker
+      [choice]="customer()"
+      [suggestions]="suggestions()"
+      [team]="team()"
+      [attempted]="attempted()"
+      [disabled]="saving()"
+      (choiceChange)="chooseCustomer($event)"
+    />
+
+    @if (team()) {
+      <div class="group">
+        @if (member(); as person) {
+          <span class="group-label">{{text.assignee}} <b aria-hidden="true">*</b></span>
+          <div class="picked">
+            <div>
+              <strong>{{person.fullName}}</strong>
+              <small>
+                {{person.employeeCode}} · {{loadText(person.id)}}
+                @if (lateText(person.id); as late) {
+                  <span class="late">{{late}}</span>
+                }
+              </small>
+            </div>
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="saving()"
+              (click)="memberId.set('')"
+            >
+              {{text.changeAssignee}}
+            </button>
+          </div>
+        } @else {
+          <label for="member-search">{{text.assignee}} <b aria-hidden="true">*</b></label>
+          <input
+            id="member-search"
+            class="input"
+            autocomplete="off"
+            [placeholder]="text.searchAssignee"
+            [class.is-invalid]="attempted()"
+            [disabled]="saving()"
+            [value]="memberSearch()"
+            (input)="memberSearch.set(typed($event))"
+          />
+          @if (attempted()) {
+            <span class="field-error" role="alert">{{text.errors.assignee}}</span>
+          }
+          <div class="pick">
+            @for (person of people(); track person.id) {
+              <button type="button" [disabled]="saving()" (click)="memberId.set(person.id)">
+                <span>
+                  <strong>{{person.fullName}}</strong>
+                  <small>{{person.employeeCode}} · {{person.jobPositionTitle}}</small>
+                </span>
+                <small>
+                  {{loadText(person.id)}}
+                  <span class="late">{{lateText(person.id)}}</span>
+                </small>
+              </button>
+            } @empty {
+              <p>{{text.noAssignee}}</p>
+            }
+          </div>
+        }
+      </div>
+    }
+
+    <fieldset class="group">
+      <legend>{{text.type}} <b aria-hidden="true">*</b></legend>
+      <input
+        type="search"
+        class="input"
+        autocomplete="off"
+        [attr.aria-label]="text.searchType"
+        [placeholder]="text.searchType"
+        [disabled]="saving()"
+        [value]="typeSearch()"
+        (input)="typeSearch.set(typed($event))"
+      />
+      <div class="options">
+        @for (option of types(); track option.id) {
+          <label class="option">
+            <input
+              type="radio"
+              name="workType"
+              [value]="option.id"
+              [checked]="option.id === typeId()"
+              [disabled]="saving()"
+              (change)="typeId.set(option.id)"
+            />
+            <span>
+              {{option.name}}
+              @if (hasWork(option)) {
+                <small class="exists">{{text.hasWork}}</small>
+              } @else {
+                <small>{{typeNote(option)}}</small>
+              }
+            </span>
+          </label>
+        } @empty {
+          <p class="muted">{{text.noType}}</p>
+        }
+      </div>
+      @if (attempted() && !type()) {
+        <span class="field-error" role="alert">{{text.errors.type}}</span>
+      }
+      @if (clash(); as work) {
+        <div class="warning row" role="status">
+          <span>{{clashText(work)}}</span>
+          @if (!blocked()) {
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="saving()"
+              (click)="openWork.emit(work.id)"
+            >
+              {{text.openIt}}
+            </button>
+          }
+        </div>
+      }
+    </fieldset>
+
+    @if (!blocked()) {
+      <app-due-date-field
+        [(value)]="due"
+        [today]="today()"
+        [disabled]="saving()"
+        [error]="dueError()"
+      />
+      <details [open]="titleError()">
+        <summary>{{text.more}}</summary>
+        <div class="group">
+          <label for="work-title">{{text.titleField}}</label>
+          <input
+            id="work-title"
+            class="input"
+            [attr.maxlength]="maxTitle"
+            [placeholder]="autoTitle() || text.titleHint"
+            [class.is-invalid]="titleError()"
+            [disabled]="saving()"
+            [value]="title()"
+            (input)="title.set(typed($event))"
+          />
+          @if (titleError()) {
+            <span class="field-error" role="alert">{{text.errors.title}}</span>
+          }
+        </div>
+        <div class="group">
+          <label for="work-description">{{text.description}}</label>
+          <textarea
+            id="work-description"
+            class="input"
+            rows="3"
+            [attr.maxlength]="maxDescription"
+            [disabled]="saving()"
+            [value]="description()"
+            (input)="description.set(typed($event))"
+          ></textarea>
+        </div>
+      </details>
+      @if (!team()) {
+        <p class="muted">{{text.selfHint}}</p>
+      }
+    }
+    @if (errorText(); as message) {
+      <p class="field-error" role="alert">{{message}}</p>
+    }
+  </div>
+
+  <footer class="dialog-foot">
+    <div class="actions">
+      <button type="button" class="button button-secondary" [disabled]="saving()" (click)="close()">
+        {{text.cancel}}
+      </button>
+      @if (blocked()) {
+        <button type="button" class="button button-primary" (click)="openWork.emit(clash()!.id)">
+          {{text.openExisting}}
+        </button>
+      } @else {
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="saving()"
+          (click)="submit(true)"
+        >
+          {{text.again}}
+        </button>
+        <button type="submit" class="button button-primary" [disabled]="saving()">
+          {{saving() ? text.saving : submitLabel()}}
+        </button>
+      }
+    </div>
+  </footer>
+</form>

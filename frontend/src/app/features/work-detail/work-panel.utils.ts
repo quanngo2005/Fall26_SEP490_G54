@@ -28,7 +28,8 @@ const HANDOVER_STATUSES: readonly string[] = ['NEW', 'IN_PROGRESS'];
 const CIF_LOCKED: readonly string[] = ['VERIFIED', 'DONE', 'CANCELLED'];
 const MISTAKE = 'ENTERED_BY_MISTAKE';
 
-export const isOpen = (work: WorkDetail): boolean => OPEN_WORK_STATUSES.includes(work.status);
+export const isOpen = (work: Pick<WorkDetail, 'status'>): boolean =>
+  OPEN_WORK_STATUSES.includes(work.status);
 
 /** Stopped, or finished without a sale. */
 export const isStopped = (work: WorkDetail): boolean =>

@@ -326,4 +326,6 @@ export interface CreateWorkRequest {
   checklistItems?: string[];
   customerName?: string;
   customerCif?: string;
+  customerPhone?: string;
+  description?: string;
 }
