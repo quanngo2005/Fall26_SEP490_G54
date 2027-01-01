@@ -1682,6 +1682,187 @@
         },
         "sortHint": "Bấm để sắp xếp theo cột này"
       },
+      "myWork": {
+        "title": "Công việc của tôi",
+        "teamTitle": "Công việc của nhóm",
+        "home": "Trang chủ",
+        "create": "Tạo công việc",
+        "assign": "Giao công việc",
+        "viewSwitch": "Cách xem",
+        "viewList": "Danh sách",
+        "viewBoard": "Theo cột",
+        "search": "Tên khách, mã công việc, mã giao dịch",
+        "searchOption": "Tìm trong danh sách",
+        "all": "Tất cả",
+        "clearFilters": "Xóa bộ lọc",
+        "removeFilter": "Bỏ lọc",
+        "openStay": "Công việc còn mở luôn hiện",
+        "output": {
+          "submitted": "Đã nộp kết quả",
+          "waiting": "Chờ thẩm định",
+          "confirmed": "Core xác nhận"
+        },
+        "filters": {
+          "tab": "Trạng thái",
+          "status": "Trạng thái công việc",
+          "source": "Nguồn",
+          "campaign": "Chiến dịch",
+          "workType": "Loại công việc",
+          "customer": "Loại khách",
+          "due": "Hạn",
+          "period": "Kỳ",
+          "employee": "Nhân viên"
+        },
+        "tabs": {
+          "TODO": "Cần làm",
+          "WAITING": "Đang chờ",
+          "CLOSED": "Đã đóng",
+          "SUBMITTED": "Kết quả đã gửi",
+          "ALL": "Tất cả"
+        },
+        "sources": {
+          "CAMPAIGN": "Chiến dịch",
+          "OTHER": "Công việc khác"
+        },
+        "due": "Hạn",
+        "dues": {
+          "LATE": "Quá hạn",
+          "TODAY": "Hôm nay",
+          "WEEK": "7 ngày tới",
+          "MONTH": "Trong tháng này"
+        },
+        "month": "Tháng {month}/{year}",
+        "quarter": "Quý {quarter}/{year}",
+        "columns": {
+          "customer": "Khách hàng",
+          "service": "Dịch vụ",
+          "source": "Nguồn",
+          "assignee": "Người xử lý",
+          "due": "Hạn",
+          "status": "Trạng thái công việc",
+          "outcome": "Kết quả",
+          "kpi": "KPI",
+          "version": "Lần nộp, ngày gửi",
+          "code": "Mã giao dịch"
+        },
+        "groups": {
+          "FIX": "Yêu cầu bổ sung",
+          "LATE": "Quá hạn",
+          "TODAY": "Hôm nay",
+          "NEXT": "Sắp tới",
+          "WON": "Thành công",
+          "LOST": "Không thành công"
+        },
+        "board": {
+          "NEW": "Chưa làm",
+          "DOING": "Đang làm",
+          "REVIEW": "Chờ thẩm định",
+          "CLOSED": "Đã đóng"
+        },
+        "boardEmpty": {
+          "NEW": "Chưa có công việc mới.",
+          "DOING": "Chưa có công việc nào đang làm.",
+          "REVIEW": "Không có hồ sơ nào đang chờ.",
+          "CLOSED": "Không có công việc nào đóng trong kỳ này."
+        },
+        "chooseColumn": "Chọn cột",
+        "fold": "Thu gọn",
+        "unfold": "Mở rộng",
+        "showMore": "Xem thêm",
+        "state": {
+          "done": "Hoàn thành",
+          "verified": "Đã thẩm định",
+          "stopped": "Đã ngừng",
+          "late": "Quá hạn",
+          "fix": "Yêu cầu bổ sung",
+          "new": "Chưa làm",
+          "doing": "Đang làm",
+          "review": "Chờ thẩm định"
+        },
+        "outcome": {
+          "SUCCESS": "Thành công",
+          "REFUSED": "Khách từ chối sau tư vấn",
+          "UNREACHABLE": "Không liên lạc được",
+          "NOT_ELIGIBLE": "Khách không đủ điều kiện",
+          "DISCONTINUED": "Không tiếp tục",
+          "CREATED_BY_MISTAKE": "Tạo nhầm"
+        },
+        "kpi": {
+          "NOT_APPLICABLE": "Không tính KPI",
+          "NEEDS_REVIEW": "Cần kiểm tra",
+          "CONFIRMED": "Đã cộng",
+          "PARTIAL": "Cộng một phần",
+          "WAITING_CORE": "Chờ Core"
+        },
+        "kpiWaitingFile": "có mã, chờ file Core",
+        "kpiLate": "chờ file Core quá lâu",
+        "kpiMatched": "{matched}/{total} mã đã khớp",
+        "noKpi": "Không phát sinh KPI",
+        "noCodeYet": "Chưa có mã",
+        "noCode": "Không có mã",
+        "codeReason": {
+          "PRODUCT_MISMATCH": "mã sai sản phẩm",
+          "CUSTOMER_MISMATCH": "CIF không khớp",
+          "EMPLOYEE_MISMATCH": "mã khác nhân viên, trưởng phòng đang kiểm tra",
+          "PERIOD_LOCKED": "kỳ đã khóa, chờ xử lý",
+          "MONTH_HARD_LOCKED": "kỳ đã khóa, chờ xử lý",
+          "WORK_CLOSED": "công việc đã ngừng, chờ kiểm tra",
+          "OTHER": "mã đang chờ kiểm tra"
+        },
+        "noCif": "Chưa có CIF",
+        "newCustomer": "Khách mới",
+        "noCustomer": "Không gắn khách",
+        "noType": "Chưa chọn dịch vụ",
+        "campaign": "Chiến dịch",
+        "outside": "Ngoài chiến dịch",
+        "selfCreated": "Tự tạo",
+        "version": "Lần nộp",
+        "closedOn": "Đóng",
+        "dueOn": "hạn",
+        "sentOn": "Nộp",
+        "waited": "chờ {count} ngày",
+        "resubmitDue": "bổ sung",
+        "resubmitBy": "Bổ sung trước",
+        "noDue": "Chưa đặt hạn",
+        "wrongCode": "Mã giao dịch sai",
+        "returned": "Bị trả lại",
+        "relative": {
+          "late": "quá {count} ngày",
+          "today": "hôm nay",
+          "tomorrow": "ngày mai",
+          "left": "còn {count} ngày"
+        },
+        "actions": {
+          "fix": "Sửa mã",
+          "resubmit": "Nộp lại",
+          "submit": "Nộp kết quả",
+          "review": "Thẩm định",
+          "transfer": "Chuyển việc",
+          "view": "Xem"
+        },
+        "load": {
+          "title": "Việc đang mở theo người",
+          "employee": "Nhân viên",
+          "open": "Việc đang mở",
+          "total": "Tổng",
+          "late": "Quá hạn",
+          "empty": "Chưa có công việc nào đang mở."
+        },
+        "page": "{from} đến {to} trong {total} công việc",
+        "loading": "Đang tải công việc…",
+        "loadError": "Chưa tải được công việc. Hãy thử lại.",
+        "denied": "Bạn không có quyền xem công việc.",
+        "retry": "Thử lại",
+        "empty": {
+          "none": "Chưa có công việc nào.",
+          "filtered": "Không có công việc nào khớp bộ lọc.",
+          "TODO": "Không còn công việc nào cần làm.",
+          "WAITING": "Không có công việc nào đang chờ.",
+          "period": "Không có mục nào trong kỳ này."
+        },
+        "created": "Đã tạo công việc {code}.",
+        "transferred": "Đã gửi yêu cầu bàn giao công việc {code}."
+      },
       "submissions": {
         "title": "Lịch sử nộp kết quả",
         "navTitle": "Bài nộp",
@@ -13162,6 +13343,187 @@
           "transitionInvalidState": "The event has changed status, so this action cannot be done. Reload to see its current status."
         },
         "sortHint": "Click to sort by this column"
+      },
+      "myWork": {
+        "title": "My work",
+        "teamTitle": "Team work",
+        "home": "Home",
+        "create": "Create work",
+        "assign": "Assign work",
+        "viewSwitch": "View",
+        "viewList": "List",
+        "viewBoard": "Board",
+        "search": "Customer, work or transaction code",
+        "searchOption": "Search the list",
+        "all": "All",
+        "clearFilters": "Clear filters",
+        "removeFilter": "Remove filter",
+        "openStay": "Open work is always shown",
+        "output": {
+          "submitted": "Results sent",
+          "waiting": "Awaiting review",
+          "confirmed": "Confirmed by Core"
+        },
+        "filters": {
+          "tab": "Status",
+          "status": "Work status",
+          "source": "Source",
+          "campaign": "Campaign",
+          "workType": "Work type",
+          "customer": "Customer type",
+          "due": "Due",
+          "period": "Period",
+          "employee": "Employee"
+        },
+        "tabs": {
+          "TODO": "To do",
+          "WAITING": "Waiting",
+          "CLOSED": "Closed",
+          "SUBMITTED": "Submitted results",
+          "ALL": "All"
+        },
+        "sources": {
+          "CAMPAIGN": "Campaign",
+          "OTHER": "Other"
+        },
+        "due": "Due",
+        "dues": {
+          "LATE": "Overdue",
+          "TODAY": "Today",
+          "WEEK": "Next 7 days",
+          "MONTH": "This month"
+        },
+        "month": "{month}/{year}",
+        "quarter": "Q{quarter} {year}",
+        "columns": {
+          "customer": "Customer",
+          "service": "Service",
+          "source": "Source",
+          "assignee": "Handled by",
+          "due": "Due",
+          "status": "Work status",
+          "outcome": "Outcome",
+          "kpi": "KPI",
+          "version": "Version, sent",
+          "code": "Transaction code"
+        },
+        "groups": {
+          "FIX": "More needed",
+          "LATE": "Overdue",
+          "TODAY": "Today",
+          "NEXT": "Upcoming",
+          "WON": "Successful",
+          "LOST": "Unsuccessful"
+        },
+        "board": {
+          "NEW": "To do",
+          "DOING": "In progress",
+          "REVIEW": "Awaiting review",
+          "CLOSED": "Closed"
+        },
+        "boardEmpty": {
+          "NEW": "No new work.",
+          "DOING": "Nothing in progress.",
+          "REVIEW": "Nothing is waiting.",
+          "CLOSED": "Nothing closed in this period."
+        },
+        "chooseColumn": "Choose a column",
+        "fold": "Collapse",
+        "unfold": "Expand",
+        "showMore": "Show more",
+        "state": {
+          "done": "Done",
+          "verified": "Reviewed",
+          "stopped": "Stopped",
+          "late": "Overdue",
+          "fix": "More needed",
+          "new": "To do",
+          "doing": "In progress",
+          "review": "Awaiting review"
+        },
+        "outcome": {
+          "SUCCESS": "Successful",
+          "REFUSED": "Refused after advice",
+          "UNREACHABLE": "Unreachable",
+          "NOT_ELIGIBLE": "Not eligible",
+          "DISCONTINUED": "Discontinued",
+          "CREATED_BY_MISTAKE": "Created by mistake"
+        },
+        "kpi": {
+          "NOT_APPLICABLE": "No KPI",
+          "NEEDS_REVIEW": "Needs a check",
+          "CONFIRMED": "Counted",
+          "PARTIAL": "Partly counted",
+          "WAITING_CORE": "Awaiting Core"
+        },
+        "kpiWaitingFile": "code sent, awaiting Core file",
+        "kpiLate": "Core file is late",
+        "kpiMatched": "{matched} of {total} codes matched",
+        "noKpi": "No KPI earned",
+        "noCodeYet": "No code yet",
+        "noCode": "No code",
+        "codeReason": {
+          "PRODUCT_MISMATCH": "wrong product",
+          "CUSTOMER_MISMATCH": "CIF does not match",
+          "EMPLOYEE_MISMATCH": "different employee, manager is checking",
+          "PERIOD_LOCKED": "period locked, pending",
+          "MONTH_HARD_LOCKED": "period locked, pending",
+          "WORK_CLOSED": "work stopped, pending",
+          "OTHER": "code is being checked"
+        },
+        "noCif": "No CIF yet",
+        "newCustomer": "New",
+        "noCustomer": "No customer",
+        "noType": "No service chosen",
+        "campaign": "Campaign",
+        "outside": "Outside campaigns",
+        "selfCreated": "Self-created",
+        "version": "Version",
+        "closedOn": "Closed",
+        "dueOn": "due",
+        "sentOn": "Sent",
+        "waited": "waiting {count} day(s)",
+        "resubmitDue": "resubmit",
+        "resubmitBy": "Resubmit by",
+        "noDue": "No due date",
+        "wrongCode": "Wrong code",
+        "returned": "Returned",
+        "relative": {
+          "late": "{count} day(s) late",
+          "today": "today",
+          "tomorrow": "tomorrow",
+          "left": "in {count} days"
+        },
+        "actions": {
+          "fix": "Fix code",
+          "resubmit": "Resubmit",
+          "submit": "Submit",
+          "review": "Review",
+          "transfer": "Transfer",
+          "view": "View"
+        },
+        "load": {
+          "title": "Open work by person",
+          "employee": "Employee",
+          "open": "Open work",
+          "total": "Total",
+          "late": "Overdue",
+          "empty": "There is no open work yet."
+        },
+        "page": "{from} to {to} of {total} works",
+        "loading": "Loading work…",
+        "loadError": "Work could not be loaded. Please try again.",
+        "denied": "You are not allowed to view work.",
+        "retry": "Try again",
+        "empty": {
+          "none": "There is no work yet.",
+          "filtered": "No work matches the filters.",
+          "TODO": "Nothing left to do.",
+          "WAITING": "Nothing is waiting.",
+          "period": "Nothing in this period."
+        },
+        "created": "Work {code} created.",
+        "transferred": "Handover of work {code} requested."
       },
       "submissions": {
         "title": "Submission history",

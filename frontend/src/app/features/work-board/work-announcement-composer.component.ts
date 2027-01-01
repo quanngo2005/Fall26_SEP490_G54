@@ -397,7 +397,7 @@ export class WorkAnnouncementComposerComponent extends LocalizedComponent {
       void this.router.navigate(['/notifications']);
       return;
     }
-    void this.router.navigate(['/my-work'], { queryParams: { view: 'monitor' } });
+    void this.router.navigate(['/work-monitor']);
   }
 
   protected composeAnother(): void {

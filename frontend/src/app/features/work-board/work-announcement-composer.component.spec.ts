@@ -375,7 +375,7 @@ describe('WorkAnnouncementComposerComponent', () => {
     expect(text(el.querySelector('h1'))).toBe('Compose team announcement');
 
     el.querySelector<HTMLButtonElement>('#announcement-cancel')!.click();
-    expect(navSpy).toHaveBeenCalledOnceWith(['/my-work'], { queryParams: { view: 'monitor' } });
+    expect(navSpy).toHaveBeenCalledOnceWith(['/work-monitor']);
   });
 
   it('Composer_QueryParams_PreloadsLinkedWork', async () => {

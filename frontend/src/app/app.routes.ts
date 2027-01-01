@@ -454,7 +454,7 @@ export const routes: Routes = [
     canActivate: [authGuard, permissionGuard('WORK_READ')],
     title: 'Công việc',
     loadComponent: () =>
-      import('./features/work-board/work-board.component').then((m) => m.WorkBoardComponent),
+      import('./features/my-work/my-work.component').then((m) => m.MyWorkComponent),
   },
   {
     path: 'work-monitor',

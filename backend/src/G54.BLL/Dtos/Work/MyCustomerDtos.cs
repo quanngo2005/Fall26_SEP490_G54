@@ -67,7 +67,9 @@ public sealed record ServiceHistoryItemDto(
     WorkKpiStatusDto? Kpi);
 
 /// <summary>Counts for the tabs and the load chart, with the filters of the list except its statuses.</summary>
+/// <param name="Today">The business day every deadline here is compared with.</param>
 public sealed record WorkSummaryDto(
+    DateOnly Today,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
     IReadOnlyList<WorkLoadDto> OpenByAssignee,
     WorkTabCountsDto Tabs,
@@ -88,6 +90,9 @@ public sealed record WorkSourceCountsDto(int Campaign, int Other);
 /// <param name="Confirmed">Works whose every code was matched by Core.</param>
 public sealed record WorkOutputDto(int Submitted, int WaitingReview, int Confirmed);
 
-/// <summary>Open works of one employee; every work is in exactly one of the four counts.</summary>
+/// <summary>
+/// Open works of one employee; every work is in exactly one of the four counts, and in exactly one of the three board columns.
+/// </summary>
 public sealed record WorkLoadDto(
-    Guid EmployeeId, string EmployeeCode, string EmployeeName, int Open, int WaitingReview, int Overdue, int InProgress, int NotStarted);
+    Guid EmployeeId, string EmployeeCode, string EmployeeName, int Open, int WaitingReview, int Overdue, int InProgress, int NotStarted,
+    int ColumnNew, int ColumnDoing, int ColumnReview);

@@ -1,0 +1,125 @@
+@let text = localization.myWork;
+<div class="tabs" role="group" [attr.aria-label]="text.chooseColumn">
+  @for (column of view(); track column.key) {
+    <button
+      type="button"
+      [class.is-active]="current() === column.key"
+      [attr.aria-pressed]="current() === column.key"
+      (click)="current.set(column.key)"
+    >
+      {{text.board[column.key]}} <span class="count">{{column.total}}</span>
+    </button>
+  }
+</div>
+
+<div class="board" [attr.aria-busy]="busy()">
+  @for (column of view(); track column.key) {
+    <section
+      class="column"
+      [class.is-folded]="column.folded"
+      [class.is-current]="current() === column.key"
+      [attr.aria-label]="text.board[column.key]"
+    >
+      <header>
+        <app-layout-icon [name]="column.icon" />
+        <h2>{{text.board[column.key]}}</h2>
+        <span class="count">{{column.total}}</span>
+        <button
+          type="button"
+          class="fold"
+          [attr.aria-expanded]="!column.folded"
+          [attr.aria-label]="
+            (column.folded ? text.unfold : text.fold) + ': ' + text.board[column.key]
+          "
+          (click)="toggle(column.key)"
+        >
+          <app-layout-icon name="chevronDown" />
+        </button>
+      </header>
+      <div class="body">
+        @if (column.bar.length) {
+          <div class="bar" aria-hidden="true">
+            @for (part of column.bar; track part.timing) {
+              <i [class]="part.timing" [style.flex-grow]="part.count"></i>
+            }
+          </div>
+        }
+        <ul>
+          @for (work of column.works; track work.id) {
+            <li>
+              <!-- The name inside is the keyboard target; the rest of the card only widens the click area. -->
+              <article
+                tabindex="-1"
+                [class]="'card ' + timing(work)"
+                [class.is-selected]="work.id === selectedId()"
+                (click)="open(work)"
+                (keydown.enter)="open(work)"
+              >
+                <div class="top">
+                  <button type="button" class="name" (click)="$event.stopPropagation(); open(work)">
+                    {{name(work)}}
+                  </button>
+                  @if (work.creationSource === 'SELF') {
+                    <span class="tag">{{text.selfCreated}}</span>
+                  }
+                </div>
+                <span class="sub" [title]="service(work)">{{service(work)}}</span>
+                <p class="date">
+                  <app-layout-icon name="calendar" />
+                  <span>{{dateLine(work)}}</span>
+                </p>
+                <div class="say">
+                  @if (work.wrongCode; as wrong) {
+                    <app-status-badge tone="danger">{{text.wrongCode}}</app-status-badge>
+                    <span>{{wrong.transactionCode}}</span>
+                  } @else if (work.group === 'FIX') {
+                    <span>{{returnedLine(work)}}</span>
+                  } @else if (column.key === 'REVIEW' || column.key === 'CLOSED') {
+                    @if (column.key === 'CLOSED') {
+                      <span class="result" [class.is-won]="work.group === 'WON'">
+                        {{outcome(work)}}
+                      </span>
+                    }
+                    @if (kpi(work); as k) {
+                      <span>{{text.columns.kpi}}</span>
+                      <app-status-badge [tone]="k.tone">{{k.label}}</app-status-badge>
+                    } @else if (column.key === 'REVIEW') {
+                      <span>{{text.noCodeYet}}</span>
+                    }
+                  }
+                </div>
+                <footer>
+                  @if (team()) {
+                    <span class="person">{{work.assigneeEmployeeName}}</span>
+                  }
+                  @let action = this.action(work);
+                  <button
+                    type="button"
+                    class="button button-secondary"
+                    [attr.aria-label]="text.actions[action] + ': ' + name(work)"
+                    (click)="run($event, work)"
+                  >
+                    <app-layout-icon [name]="icon[action]" />
+                    {{text.actions[action]}}
+                  </button>
+                </footer>
+              </article>
+            </li>
+          } @empty {
+            <li class="none">{{column.total ? text.loading : text.boardEmpty[column.key]}}</li>
+          }
+        </ul>
+        @if (column.left > 0) {
+          <button
+            type="button"
+            class="button button-secondary more"
+            [disabled]="busy()"
+            (click)="more.emit(column.key)"
+          >
+            {{text.showMore}} ({{column.left}})
+          </button>
+        }
+      </div>
+    </section>
+  }
+</div>

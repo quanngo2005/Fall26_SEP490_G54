@@ -1,0 +1,176 @@
+.ui-table td {
+  height: auto;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  white-space: normal;
+}
+
+.name {
+  border: 0;
+  background: none;
+  color: #0f172a;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  text-align: left;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.sub {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.muted {
+  color: #64748b;
+}
+
+.tag {
+  border: 1px solid #99f6e4;
+  border-radius: 4px;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 12px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.when {
+  white-space: nowrap;
+}
+
+.due.late .when,
+.due.late .sub {
+  color: #be123c;
+  font-weight: 600;
+}
+
+.due.today .when,
+.due.today .sub {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.result {
+  color: #be123c;
+  font-weight: 600;
+
+  &.is-won {
+    color: #047857;
+  }
+}
+
+.group th {
+  background: #e8eef5;
+  color: #334155;
+  padding: 8px 12px;
+}
+
+.group.is-FIX th {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.group.is-LATE th,
+.group.is-LOST th {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+.group.is-TODAY th {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.group.is-WON th {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.group-head app-layout-icon,
+.act app-layout-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.count {
+  border-radius: 99px;
+  background: #fff;
+  padding: 0 8px;
+}
+
+.acts {
+  text-align: right;
+}
+
+.act {
+  gap: 6px;
+  min-width: 132px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+/* The pane, not the window: the table also narrows when the work panel is open beside it. */
+@container (max-width: 760px) {
+  .ui-table thead {
+    display: none;
+  }
+
+  .ui-table,
+  .ui-table tbody,
+  .ui-table tr,
+  .ui-table td,
+  .group th {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .ui-table tr.is-clickable {
+    border-bottom: 1px solid #e2e8f0;
+    padding: 10px 12px;
+  }
+
+  .ui-table td {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 0 8px;
+    justify-items: start;
+    border: 0;
+    padding: 3px 0;
+
+    &::before {
+      content: attr(data-label);
+      grid-row: span 4;
+      color: #64748b;
+      font-size: 13px;
+    }
+  }
+
+  .ui-table td.who,
+  .ui-table td.acts {
+    display: block;
+
+    &::before {
+      content: none;
+    }
+  }
+
+  .act {
+    width: 100%;
+    min-height: 40px;
+  }
+}

@@ -15,6 +15,9 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddDataAccess(this IServiceCollection services, string connectionString)
     {
         var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+        // The filtered lists are short queries with many subqueries: PostgreSQL overrates their cost and spends about a
+        // second compiling (JIT) what runs in a few milliseconds.
+        dataSourceBuilder.ConnectionStringBuilder.Options ??= "-c jit=off";
         dataSourceBuilder.MapEnum<DepartmentLevelType>("department_level_type");
         dataSourceBuilder.MapEnum<EmployeeStatus>("employee_status");
         dataSourceBuilder.MapEnum<RecordStatus>("record_status");

@@ -1,0 +1,55 @@
+@let text = localization.myWork;
+<details class="chart" [open]="expanded()">
+  <summary>{{text.load.title}}</summary>
+  <ul class="legend">
+    @for (column of legend; track column) {
+      <li><i [class]="column"></i>{{text.board[column]}}</li>
+    }
+  </ul>
+  <div class="row head" aria-hidden="true">
+    <span>{{text.load.employee}}</span>
+    <span class="track">{{text.load.open}}</span>
+    <span class="num">{{text.load.total}}</span>
+    <span class="num">{{text.load.late}}</span>
+  </div>
+  @for (row of rows(); track row.load.employeeId) {
+    <div class="row" [class.is-selected]="row.load.employeeId === selectedId()">
+      <button
+        type="button"
+        class="person"
+        [attr.aria-pressed]="row.load.employeeId === selectedId()"
+        (click)="pick.emit({ employeeId: row.load.employeeId, column: null })"
+      >
+        {{row.load.employeeName}}
+      </button>
+      <span class="track">
+        <span class="bar" [style.width.%]="row.width">
+          @for (part of row.parts; track part.column) {
+            <button
+              type="button"
+              [class]="part.column"
+              [style.flex-grow]="part.count"
+              [title]="text.board[part.column]"
+              [attr.aria-label]="
+                row.load.employeeName + '. ' + text.board[part.column] + ': ' + part.count
+              "
+              (click)="pick.emit({ employeeId: row.load.employeeId, column: part.column })"
+            >
+              {{part.count}}
+            </button>
+          }
+        </span>
+      </span>
+      <strong class="num">{{row.load.open}}</strong>
+      <span class="num">
+        @if (row.load.overdue) {
+          <app-status-badge tone="danger">{{row.load.overdue}}</app-status-badge>
+        } @else {
+          0
+        }
+      </span>
+    </div>
+  } @empty {
+    <p class="empty">{{text.load.empty}}</p>
+  }
+</details>

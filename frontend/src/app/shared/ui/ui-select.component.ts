@@ -19,7 +19,12 @@ export interface SelectOption<T = string> {
   readonly disabled?: boolean;
 }
 
+const SEARCH_FROM = 8;
 let nextSelectId = 0;
+
+/** Lower case without Vietnamese marks, so "binh" finds "Bình". */
+const plain = (text: string): string =>
+  text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 /**
  * Custom styled enterprise dropdown replacing native Windows `<select>` popups.
@@ -87,7 +92,19 @@ let nextSelectId = 0;
       [attr.aria-label]="ariaLabel() || null"
       (keydown)="onMenuKeydown($event)"
     >
-      @for (opt of options(); track opt.value; let idx = $index) {
+      @if (searchable()) {
+        <li class="ui-select-search" role="presentation">
+          <input
+            type="text"
+            autocomplete="off"
+            [placeholder]="searchPlaceholder()"
+            [attr.aria-label]="searchPlaceholder()"
+            [value]="search()"
+            (input)="onSearch($event)"
+          />
+        </li>
+      }
+      @for (opt of shown(); track opt.value; let idx = $index) {
         <li
           role="option"
           tabindex="-1"
@@ -229,6 +246,25 @@ let nextSelectId = 0;
         transform: rotate(180deg);
       }
 
+      .ui-select-search {
+        position: sticky;
+        top: -5px;
+        z-index: 1;
+        margin: -5px -5px 4px;
+        background: #fff;
+        padding: 6px;
+
+        input {
+          width: 100%;
+          height: 34px;
+          box-sizing: border-box;
+          border: 1px solid #cbd5e1;
+          border-radius: 4px;
+          font: inherit;
+          padding: 0 10px;
+        }
+      }
+
       .ui-select-menu {
         position: absolute;
         top: calc(100% + 5px);
@@ -356,6 +392,8 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
   readonly ariaLabel = input<string>('');
   /** Muted label shown inside the trigger before the value ("Kỳ  Tháng 10/2026"). */
   readonly prefix = input<string>('');
+  /** Set it to offer a search box once the list is longer than eight options. */
+  readonly searchPlaceholder = input<string>('');
   readonly triggerId = input<string>('');
   readonly size = input<'md' | 'sm'>('md');
   readonly disabled = input<boolean>(false);
@@ -368,6 +406,15 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
   protected readonly open = signal<boolean>(false);
   protected readonly dropUp = signal<boolean>(false);
   protected readonly activeIndex = signal<number>(-1);
+
+  protected readonly searchable = computed(
+    () => !!this.searchPlaceholder() && this.options().length > SEARCH_FROM,
+  );
+  protected readonly search = signal<string>('');
+  protected readonly shown = computed(() => {
+    const text = plain(this.search().trim());
+    return text ? this.options().filter((o) => plain(o.label).includes(text)) : this.options();
+  });
 
   private onChange: (val: T) => void = () => {};
   private onTouched: () => void = () => {};
@@ -437,10 +484,12 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
     );
     const firstEnabled = this.options().findIndex((o) => !o.disabled);
     this.activeIndex.set(currentIdx >= 0 ? currentIdx : firstEnabled);
+    this.search.set('');
     this.open.set(true);
 
     queueMicrotask(() => {
-      this.menuEl()?.nativeElement.focus({ preventScroll: true });
+      const menu = this.menuEl()?.nativeElement;
+      (menu?.querySelector('input') ?? menu)?.focus({ preventScroll: true });
       this.scrollActiveIntoView();
     });
   }
@@ -455,7 +504,7 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
   }
 
   protected setActiveIndex(index: number): void {
-    if (!this.options()[index]?.disabled) {
+    if (!this.shown()[index]?.disabled) {
       this.activeIndex.set(index);
     }
   }
@@ -482,7 +531,15 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
     }
   }
 
+  protected onSearch(event: Event): void {
+    this.search.set((event.target as HTMLInputElement).value);
+    this.activeIndex.set(this.shown().findIndex((o) => !o.disabled));
+  }
+
   protected onMenuKeydown(event: KeyboardEvent): void {
+    // Inside the search box these keys edit the text.
+    const typing = event.target instanceof HTMLInputElement;
+    if (typing && [' ', 'Home', 'End'].includes(event.key)) return;
     switch (event.key) {
       case 'Escape':
         event.preventDefault();
@@ -511,7 +568,7 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
       case 'Enter':
       case ' ': {
         event.preventDefault();
-        const opt = this.options()[this.activeIndex()];
+        const opt = this.shown()[this.activeIndex()];
         if (opt && !opt.disabled) this.choose(opt);
         break;
       }
@@ -519,7 +576,7 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
   }
 
   private moveActive(delta: 1 | -1): void {
-    const list = this.options();
+    const list = this.shown();
     if (!list.length) return;
     let idx = this.activeIndex();
     for (let step = 0; step < list.length; step++) {
@@ -533,7 +590,7 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
   }
 
   private jumpToEdge(direction: 1 | -1): void {
-    const list = this.options();
+    const list = this.shown();
     const indices =
       direction === 1 ? list.map((_, i) => i) : list.map((_, i) => list.length - 1 - i);
     const target = indices.find((i) => !list[i].disabled);
@@ -545,7 +602,7 @@ export class UiSelectComponent<T = string> implements ControlValueAccessor {
 
   private scrollActiveIntoView(): void {
     const menu = this.menuEl()?.nativeElement;
-    const item = menu?.children.item(this.activeIndex()) as HTMLElement | null;
+    const item = menu?.querySelectorAll<HTMLElement>('.ui-select-option').item(this.activeIndex());
     item?.scrollIntoView({ block: 'nearest' });
   }
 }

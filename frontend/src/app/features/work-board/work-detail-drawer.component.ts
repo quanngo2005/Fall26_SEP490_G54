@@ -82,6 +82,8 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly workId = input.required<string>();
+  /** Opens the submit dialog as soon as the work is loaded, for the buttons of the list. */
+  readonly startSubmit = input(false);
   readonly closed = output<void>();
   /** The work was changed here (checklist, plan, hand-over), so the board's cards may be out of date. */
   readonly changed = output<void>();
@@ -174,6 +176,7 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
         }
         this.work.set(work);
         this.loadSideData(work);
+        this.submitOpen.set(this.startSubmit());
       });
   }
 

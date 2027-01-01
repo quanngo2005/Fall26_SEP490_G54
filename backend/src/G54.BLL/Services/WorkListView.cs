@@ -22,6 +22,7 @@ internal static class WorkListView
 {
     public const string TabTodo = "TODO";
     public const string TabWaiting = "WAITING";
+    public const string TabSubmitted = "SUBMITTED";
     public const string Closed = "CLOSED";
 
     public const string ColumnNew = "NEW";
@@ -116,6 +117,11 @@ internal static class WorkListView
             return rows
                 .OrderBy(r => r.Work.Outcome == WorkOutcome.Success || (r.Work.Outcome == null && r.Work.Status != WorkStatus.Cancelled) ? 0 : 1)
                 .ThenByDescending(r => r.Work.CompletedAt ?? r.Work.UpdatedAt);
+        }
+
+        if (tab == TabSubmitted)
+        {
+            return rows.OrderByDescending(r => r.SubmittedAt);
         }
 
         if (tab == TabWaiting || column == ColumnReview)

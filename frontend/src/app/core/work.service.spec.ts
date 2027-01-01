@@ -89,6 +89,17 @@ describe('WorkService', () => {
     });
   });
 
+  it('asks for the counts with the same filters as the list', () => {
+    service
+      .summary({ source: 'CAMPAIGN', newCustomers: true })
+      .subscribe((summary) => expect(summary.today).toBe('2027-01-18'));
+    const request = http.expectOne((r) => r.url === `${url}/summary`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('source')).toBe('CAMPAIGN');
+    expect(request.request.params.get('newCustomers')).toBe('true');
+    request.flush({ success: true, status: 200, data: { today: '2027-01-18' } });
+  });
+
   it('omits the status parameter when no status is selected', () => {
     service.list({ status: [] }).subscribe();
     const request = http.expectOne((r) => r.url === url);

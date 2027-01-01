@@ -122,6 +122,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'myWork',
     'mySubmissions',
     'myCampaigns',
+    'handoverDelegation',
     'myPerformance',
     'myTargets',
     'appeals',
@@ -224,7 +225,7 @@ const ITEMS: readonly NavigationItem[] = [
   },
   { id: 'employeeData', icon: 'employeeData', permission: 'KPI_READ' },
   { id: 'teamWork', icon: 'teamWork', route: '/my-work', permission: 'WORK_READ' },
-  { id: 'handoverDelegation', icon: 'handoverDelegation' },
+  { id: 'handoverDelegation', icon: 'handoverDelegation', route: '/handovers' },
   {
     id: 'reviewVerify',
     icon: 'reviewVerify',

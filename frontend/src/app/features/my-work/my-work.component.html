@@ -1,0 +1,276 @@
+@let text = localization.myWork;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content" [attr.aria-busy]="loading()">
+      @if (loading() && !isEmpty()) {
+        <div class="refresh-bar" aria-hidden="true"></div>
+      }
+      @if (notice(); as message) {
+        <div
+          class="ui-banner"
+          [class.tone-success]="message.tone === 'success'"
+          [class.tone-danger]="message.tone === 'error'"
+          role="status"
+        >
+          <span>{{message.text}}</span>
+          <button
+            type="button"
+            class="ui-action-btn"
+            [attr.aria-label]="localization.common.close"
+            (click)="notice.set(null)"
+          >
+            ×
+          </button>
+        </div>
+      }
+
+      <div class="ui-master-pane">
+        <header class="ui-page-header">
+          <div class="ui-page-heading">
+            <p class="ui-breadcrumb">{{text.home}} / {{title()}}</p>
+            <h1 class="ui-page-title">{{title()}}</h1>
+          </div>
+          <div class="ui-page-actions">
+            <div class="views" role="group" [attr.aria-label]="text.viewSwitch">
+              <button
+                type="button"
+                [class.is-active]="!board()"
+                [attr.aria-pressed]="!board()"
+                (click)="setView(false)"
+              >
+                <app-layout-icon name="list" />
+                {{text.viewList}}
+              </button>
+              <button
+                type="button"
+                [class.is-active]="board()"
+                [attr.aria-pressed]="board()"
+                (click)="setView(true)"
+              >
+                <app-layout-icon name="columns" />
+                {{text.viewBoard}}
+              </button>
+            </div>
+            <button type="button" class="button button-primary" (click)="creating.set(true)">
+              + {{isTeam() ? text.assign : text.create}}
+            </button>
+          </div>
+        </header>
+
+        @if (isTeam() && !failed()) {
+          <app-work-load-chart
+            [loads]="loads()"
+            [selectedId]="filters().employeeId"
+            [expanded]="!board()"
+            (pick)="pickLoad($event)"
+          />
+        } @else if (!board() && summary()) {
+          @let output = summary()!.output;
+          <dl class="output">
+            <div>
+              <span class="icon is-sent"><app-layout-icon name="send" /></span>
+              <dt>{{text.output.submitted}}</dt>
+              <dd>{{output.submitted}}</dd>
+            </div>
+            <div>
+              <span class="icon is-waiting"><app-layout-icon name="eye" /></span>
+              <dt>{{text.output.waiting}}</dt>
+              <dd>{{output.waitingReview}}</dd>
+            </div>
+            <div>
+              <span class="icon is-done"><app-layout-icon name="check" /></span>
+              <dt>{{text.output.confirmed}}</dt>
+              <dd>{{output.confirmed}}</dd>
+            </div>
+            <span class="period">{{periodName(filters().period)}}</span>
+          </dl>
+        }
+
+        <div class="ui-filter-bar">
+          <app-ui-search-input
+            [value]="filters().keyword"
+            [placeholder]="text.search"
+            [clearLabel]="text.removeFilter"
+            (valueChange)="search($event)"
+          />
+          @if (isTeam()) {
+            <app-ui-select
+              [prefix]="text.filters.employee"
+              [ariaLabel]="text.filters.employee"
+              [searchPlaceholder]="text.searchOption"
+              [options]="employeeOptions()"
+              [value]="filters().employeeId"
+              (valueChange)="set({ employeeId: $event })"
+            />
+            @if (!board()) {
+              <app-ui-select
+                [prefix]="text.filters.status"
+                [ariaLabel]="text.filters.status"
+                [options]="columnOptions()"
+                [value]="filters().column"
+                (valueChange)="set({ column: $event })"
+              />
+            }
+          } @else if (!board()) {
+            <app-ui-select
+              [prefix]="text.filters.tab"
+              [ariaLabel]="text.filters.tab"
+              [options]="tabOptions()"
+              [value]="filters().tab"
+              (valueChange)="set({ tab: $event })"
+            />
+          }
+          <app-ui-select
+            [prefix]="text.filters.source"
+            [ariaLabel]="text.filters.source"
+            [options]="sourceOptions()"
+            [value]="filters().source"
+            (valueChange)="set({ source: $event })"
+          />
+          @if (filters().source === 'CAMPAIGN' && campaignOptions().length) {
+            <app-ui-select
+              [prefix]="text.filters.campaign"
+              [ariaLabel]="text.filters.campaign"
+              [searchPlaceholder]="text.searchOption"
+              [options]="campaignFilterOptions()"
+              [value]="filters().campaignId"
+              (valueChange)="set({ campaignId: $event })"
+            />
+          }
+          @if (!isTeam() || board()) {
+            <app-ui-select
+              [prefix]="text.filters.workType"
+              [ariaLabel]="text.filters.workType"
+              [searchPlaceholder]="text.searchOption"
+              [options]="typeOptions()"
+              [value]="filters().workTypeId"
+              (valueChange)="set({ workTypeId: $event })"
+            />
+          }
+          <app-ui-select
+            [prefix]="text.filters.customer"
+            [ariaLabel]="text.filters.customer"
+            [options]="customerOptions()"
+            [value]="filters().newCustomers"
+            (valueChange)="set({ newCustomers: $event })"
+          />
+          @if (!isTeam() && !board() && filters().tab !== 'CLOSED') {
+            <app-ui-select
+              [prefix]="text.filters.due"
+              [ariaLabel]="text.filters.due"
+              [options]="dueOptions()"
+              [value]="filters().due"
+              (valueChange)="set({ due: $event })"
+            />
+          }
+          @if (usesPeriod()) {
+            <app-ui-select
+              [prefix]="text.filters.period"
+              [ariaLabel]="text.filters.period"
+              [options]="periodOptions()"
+              [value]="filters().period"
+              (valueChange)="set({ period: $event })"
+            />
+          }
+        </div>
+
+        @if (chips().length) {
+          <div class="chips">
+            @for (chip of chips(); track chip.key) {
+              <span class="ui-chip">
+                {{chip.name}}: <strong>{{chip.value}}</strong>
+                <button
+                  type="button"
+                  [attr.aria-label]="text.removeFilter + ': ' + chip.name"
+                  (click)="remove(chip.key)"
+                >
+                  ×
+                </button>
+              </span>
+            }
+            <button type="button" class="ui-filter-clear" (click)="clear()">
+              {{text.clearFilters}}
+            </button>
+          </div>
+        }
+        @if (isTeam() || filters().tab === 'ALL') {
+          <p class="note">{{text.openStay}}</p>
+        }
+
+        @if (failed()) {
+          <div class="state-card state-error" role="alert">
+            <p>{{text.loadError}}</p>
+            <button type="button" class="button button-secondary" (click)="retry()">
+              {{text.retry}}
+            </button>
+          </div>
+        } @else if (isEmpty()) {
+          <div class="state-card" role="status">
+            <p>{{loading() ? text.loading : emptyText()}}</p>
+          </div>
+        } @else if (board()) {
+          <app-work-cards
+            [columns]="cards()"
+            [counts]="summary()!.columns"
+            [team]="isTeam()"
+            [today]="today()"
+            [me]="me()"
+            [selectedId]="selectedId()"
+            [busy]="loading()"
+            (act)="act($event)"
+            (more)="loadMore($event)"
+          />
+        } @else {
+          <div class="ui-table-card">
+            <app-work-rows
+              [works]="items()"
+              [layout]="layout()"
+              [groupCounts]="summary()?.groups ?? {}"
+              [showOutcome]="filters().tab === 'CLOSED' && !isTeam()"
+              [today]="today()"
+              [me]="me()"
+              [selectedId]="selectedId()"
+              (act)="act($event)"
+            />
+            <app-table-pagination
+              [page]="page()"
+              [pageSize]="pageSize"
+              [totalCount]="totalCount()"
+              [rangeText]="rangeText()"
+              [ariaLabel]="localization.common.pageInformation"
+              [disabled]="loading()"
+              (pageChange)="goTo($event)"
+            />
+          </div>
+        }
+      </div>
+    </main>
+  </div>
+</div>
+
+@if (selectedId(); as id) {
+  <app-work-detail-drawer
+    [workId]="id"
+    [startSubmit]="openSubmit()"
+    (closed)="closeWork()"
+    (changed)="refresh()"
+  />
+}
+@if (transferring(); as work) {
+  <app-handover-dialog
+    [works]="[work]"
+    [initialWorkId]="work.id"
+    (closed)="transferring.set(null)"
+    (requested)="transferred($event)"
+  />
+}
+@if (creating()) {
+  <app-assign-work-dialog
+    [members]="members()"
+    [workTypes]="workTypes()"
+    (closed)="creating.set(false)"
+    (assigned)="created($event)"
+  />
+}

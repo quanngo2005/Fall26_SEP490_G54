@@ -223,6 +223,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
             summary.Groups["WON"], summary.Groups["LOST"]));
         Assert.Equal(new WorkColumnCountDto("NEW", 3, 1, 0, 1, 1), summary.Columns[0]);
         Assert.Equal(new WorkColumnCountDto("DOING", 3, 1, 1, 1, 0), summary.Columns[1]);
+        Assert.Equal([resent.Id, wrong.Id, waiting.Id, returned.Id], await IdsAsync(new WorkFilterDto { Tab = "SUBMITTED", CompletedTo = Today }));
         Assert.Equal((4, 2), (summary.Output.Submitted, summary.Output.WaitingReview));
     }
 

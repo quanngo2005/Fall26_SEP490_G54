@@ -222,7 +222,7 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `campaignId` | `uuid` | Có giá trị: chỉ trả Works của chiến dịch này (bao gồm cả lead Work). Bỏ trống: ẩn mọi lead Work (Work được `campaign_customer.work_id` tham chiếu) khỏi danh sách mặc định. |
 | `priority` | `string` | `Low`, `Medium`, `High`, `Critical` (không phân biệt hoa/thường). |
 | `keyword` | `string` | Chứa trong mã, tiêu đề, tên khách, CIF, số điện thoại hoặc mã giao dịch của công việc (không phân biệt hoa/thường). |
-| `tab` | `string` | `TODO` (đang mở và nhân viên còn phải làm: chưa nộp, hoặc đã nộp nhưng có chỗ phải sửa), `WAITING` (đã nộp, không có gì phải sửa), `CLOSED`. |
+| `tab` | `string` | `TODO` (đang mở và nhân viên còn phải làm: chưa nộp, hoặc đã nộp nhưng có chỗ phải sửa), `WAITING` (đã nộp, không có gì phải sửa), `CLOSED`, `SUBMITTED` (mọi việc có lần nộp trong khoảng `completedFrom`..`completedTo`, kể cả việc đã đóng ngoài khoảng đó; lần nộp mới nhất ở trên). |
 | `column` | `string` | Cột trên bảng: `NEW` (mới, được bàn giao), `DOING` (đang làm, quá hạn, phải sửa), `REVIEW` (chờ thẩm định), `CLOSED`. |
 | `due` | `string` | Theo hạn đang áp dụng của việc đang mở: `LATE`, `TODAY`, `WEEK` (hôm nay tới 7 ngày sau), `MONTH` (tháng này). `LATE` bỏ việc đang chờ thẩm định. Việc đã đóng luôn được giữ. |
 | `source` | `string` | `CAMPAIGN` hoặc `OTHER`. |
@@ -276,7 +276,7 @@ Mỗi dòng còn có `customerCif`, `customerName`, `customerPhone`, `customerGr
 | `column` | Cột trên bảng, cùng giá trị với tham số `column`. |
 | `transactionCode` | Mã giao dịch nhập đầu tiên, bỏ mã nhập nhầm. |
 | `wrongCode` | `{ transactionCode, reason }` của mã đầu tiên nhân viên phải sửa; null khi không có hoặc việc đã đóng. |
-| `latestSubmission` | `{ id, submissionNo, status, submittedAt, returnReason, returnedBy }` của lần nộp mới nhất, kể cả đã thu hồi. Hai trường cuối chỉ có khi lần nộp đó bị trả lại. |
+| `latestSubmission` | `{ id, submissionNo, status, submittedAt, returnReason, reviewedBy }` của lần nộp mới nhất, kể cả đã thu hồi. `returnReason` chỉ có khi lần nộp đó bị trả lại; `reviewedBy` là người đã quyết định, null khi chưa ai quyết định. |
 
 Lỗi: 400 `VALIDATION_ERROR`, 401, 403 (không có quyền `work:read`, tài khoản khóa, hoặc `departmentId` ngoài phạm vi), 404 (`departmentId` không tồn tại).
 
@@ -288,9 +288,11 @@ Nhận cùng bộ lọc, bỏ qua `status`, `tab`, `column`, `sort`, `page`, `pa
 
 ```json
 {
+  "today": "2027-01-05",
   "byStatus": [{ "status": "NEW", "count": 4 }],
   "openByAssignee": [{ "employeeId": "…", "employeeCode": "NV004", "employeeName": "…",
-    "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2 }],
+    "open": 12, "waitingReview": 2, "overdue": 3, "inProgress": 5, "notStarted": 2,
+    "columnNew": 4, "columnDoing": 6, "columnReview": 2 }],
   "tabs": { "todo": 10, "waiting": 2, "closed": 6, "all": 18 },
   "groups": { "FIX": 1, "LATE": 3, "TODAY": 2, "NEXT": 4, "WON": 5, "LOST": 1 },
   "columns": [{ "column": "NEW", "total": 3, "late": 1, "today": 1, "next": 1, "noDate": 0 }],
@@ -301,7 +303,7 @@ Nhận cùng bộ lọc, bỏ qua `status`, `tab`, `column`, `sort`, `page`, `pa
 
 `groups` chỉ có nhóm khác 0. `columns` luôn đủ bốn cột. `sources` đếm khi bỏ bộ lọc `source`. `output.submitted` là số việc có lần nộp trong khoảng `completedFrom`..`completedTo` (bỏ trống thì mọi lúc); `output.confirmed` là số việc mà mọi mã đều được Core xác nhận.
 
-`byStatus` luôn đủ mọi trạng thái. Mỗi việc đang mở chỉ nằm trong một trong bốn số của `openByAssignee`, xét theo thứ tự: chờ duyệt (`SUBMITTED`), trễ hạn (hạn trước hôm nay hoặc `OVERDUE`), chưa bắt đầu (`NEW`), còn lại là đang làm. Ví dụ: việc đã nộp nhưng quá hạn nằm ở `waitingReview`, không nằm ở `overdue`.
+`byStatus` luôn đủ mọi trạng thái. Mỗi việc đang mở chỉ nằm trong một trong bốn số của `openByAssignee`, xét theo thứ tự: chờ duyệt (`SUBMITTED`), trễ hạn (hạn trước hôm nay hoặc `OVERDUE`), chưa bắt đầu (`NEW`), còn lại là đang làm. Ví dụ: việc đã nộp nhưng quá hạn nằm ở `waitingReview`, không nằm ở `overdue`. `columnNew`, `columnDoing`, `columnReview` chia cùng số việc đang mở đó theo cột của bảng.
 
 ### 3.2. `GET /works/{id}` - Lấy thông tin chi tiết công việc
 

@@ -12,6 +12,7 @@ import {
   WorkFilter,
   WorkListItem,
   WorkStatusChange,
+  WorkSummary,
 } from './work.models';
 
 @Injectable({ providedIn: 'root' })
@@ -22,6 +23,13 @@ export class WorkService {
   list(filter: WorkFilter = {}): Observable<PagedResult<WorkListItem>> {
     return this.http
       .get<ApiResponse<PagedResult<WorkListItem>>>(this.url, { params: this.params(filter) })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Counts for the tabs, the board columns and the team chart. */
+  summary(filter: WorkFilter = {}): Observable<WorkSummary> {
+    return this.http
+      .get<ApiResponse<WorkSummary>>(`${this.url}/summary`, { params: this.params(filter) })
       .pipe(map((response) => this.unwrap(response)));
   }
 

@@ -1,0 +1,186 @@
+.tabs {
+  display: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+
+  button {
+    min-height: 40px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+
+  .is-active {
+    border-color: #002b49;
+    color: #002b49;
+    font-weight: 600;
+  }
+}
+
+.board {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.column {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f1f5f9;
+
+  > header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 8px;
+  }
+}
+
+h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+app-layout-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.count {
+  color: #475569;
+  font-size: 13px;
+}
+
+.fold {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #475569;
+  cursor: pointer;
+  margin: -4px -4px -4px auto;
+
+  &:hover {
+    background: #e2e8f0;
+  }
+
+  app-layout-icon {
+    transform: rotate(90deg);
+  }
+}
+
+.is-folded {
+  flex: 0 0 44px;
+
+  > header {
+    flex-direction: column;
+    padding: 8px 0 14px;
+  }
+
+  h2 {
+    writing-mode: vertical-rl;
+  }
+
+  .fold {
+    order: -1;
+    margin: 0;
+
+    app-layout-icon {
+      transform: rotate(-90deg);
+    }
+  }
+
+  .body {
+    display: none;
+  }
+}
+
+.body {
+  padding: 0 8px 8px;
+}
+
+ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  margin: 0 4px 8px;
+
+  i {
+    flex: 1 1 4px;
+    background: #94a3b8;
+  }
+
+  .late {
+    background: #be123c;
+  }
+
+  .today {
+    background: #d97706;
+  }
+
+  .next {
+    background: #0f766e;
+  }
+}
+
+.more {
+  width: 100%;
+  margin-top: 8px;
+  justify-content: center;
+}
+
+.none {
+  color: #475569;
+  font-size: 13px;
+  padding: 16px 8px;
+  text-align: center;
+}
+
+/* Too narrow for four columns: the tabs pick one. */
+@media (max-width: 1100px) {
+  .tabs {
+    display: flex;
+  }
+
+  .column,
+  .column > header {
+    display: none;
+  }
+
+  .column.is-current,
+  .is-current .body {
+    display: block;
+  }
+
+  .body {
+    padding: 8px;
+  }
+
+  ul {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  }
+}

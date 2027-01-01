@@ -49,7 +49,7 @@ public sealed class WorkFilterDto
     /// <summary>Leave out works past their deadline by more than the <c>dashboardOverdueMaxDays</c> system parameter.</summary>
     public bool HideLongOverdue { get; set; }
 
-    /// <summary><c>TODO</c>, <c>WAITING</c> or <c>CLOSED</c>. Also decides the order of the rows.</summary>
+    /// <summary><c>TODO</c>, <c>WAITING</c>, <c>CLOSED</c> or <c>SUBMITTED</c>. Also decides the order of the rows.</summary>
     public string? Tab { get; set; }
 
     /// <summary>Board column: <c>NEW</c>, <c>DOING</c>, <c>REVIEW</c> or <c>CLOSED</c>. Also decides the order of the rows.</summary>
@@ -125,4 +125,4 @@ public sealed record WorkWrongCodeDto(string TransactionCode, string Reason);
 
 /// <param name="ReturnReason">What the reviewer asked for; null unless the result was returned.</param>
 public sealed record WorkLatestSubmissionDto(
-    Guid Id, int SubmissionNo, string Status, DateTimeOffset SubmittedAt, string? ReturnReason, string? ReturnedBy);
+    Guid Id, int SubmissionNo, string Status, DateTimeOffset SubmittedAt, string? ReturnReason, string? ReviewedBy);

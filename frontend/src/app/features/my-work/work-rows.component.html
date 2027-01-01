@@ -1,0 +1,150 @@
+@let text = localization.myWork;
+<div class="ui-table-wrap">
+  <table class="ui-table">
+    <thead>
+      <tr>
+        <th scope="col">{{text.columns.customer}}</th>
+        <th scope="col">{{text.columns.service}}</th>
+        @if (layout() === 'team') {
+          <th scope="col">{{text.columns.source}}</th>
+          <th scope="col">{{text.columns.assignee}}</th>
+        }
+        @if (layout() === 'results') {
+          <th scope="col">{{text.columns.version}}</th>
+          <th scope="col">{{text.columns.code}}</th>
+        } @else {
+          <th scope="col">{{text.columns.due}}</th>
+        }
+        <th scope="col">{{showOutcome() ? text.columns.outcome : text.columns.status}}</th>
+        <th scope="col">{{text.columns.kpi}}</th>
+        <th scope="col" [attr.aria-label]="localization.common.actions"></th>
+      </tr>
+    </thead>
+    @for (group of groups(); track group.key) {
+      <tbody>
+        @if (group.key; as key) {
+          <tr [class]="'group is-' + key">
+            <th colspan="6" scope="rowgroup">
+              <span class="group-head">
+                <app-layout-icon [name]="groupIcon[key]" />
+                {{text.groups[key]}}
+                <span class="count">{{groupCounts()[key] ?? group.works.length}}</span>
+              </span>
+            </th>
+          </tr>
+        }
+        @for (work of group.works; track work.id) {
+          <tr
+            class="is-clickable"
+            [class.is-selected]="work.id === selectedId()"
+            (click)="open(work)"
+          >
+            <td class="who" [attr.data-label]="text.columns.customer">
+              <button type="button" class="name" (click)="$event.stopPropagation(); open(work)">
+                {{name(work)}}
+              </button>
+              <span class="sub">
+                @if (hasCustomer(work)) {
+                  {{work.customerCif ? 'CIF ' + work.customerCif : text.noCif}}
+                  @if (work.isNewCustomer) {
+                    <span class="tag is-new">{{text.newCustomer}}</span>
+                  }
+                } @else {
+                  {{text.noCustomer}}
+                }
+              </span>
+            </td>
+            <td [attr.data-label]="text.columns.service">
+              {{work.workTypeName ?? text.noType}}
+              @if (layout() !== 'team') {
+                <span class="sub">
+                  {{work.campaignCode ?? text.outside}}
+                  @if (work.creationSource === 'SELF') {
+                    · {{text.selfCreated}}
+                  }
+                </span>
+              }
+            </td>
+            @if (layout() === 'team') {
+              <td [attr.data-label]="text.columns.source">
+                {{work.campaignCode ? text.campaign : text.outside}}
+                @if (work.campaignCode) {
+                  <span class="sub">{{work.campaignCode}}</span>
+                }
+              </td>
+              <td [attr.data-label]="text.columns.assignee">{{work.assigneeEmployeeName}}</td>
+            }
+            @if (layout() === 'results') {
+              <td [attr.data-label]="text.columns.version">
+                @if (work.latestSubmission; as sent) {
+                  <strong>{{text.version}} {{sent.submissionNo}}</strong>
+                  <span class="sub">{{sent.submittedAt | appDate: 'DD/MM/YYYY HH:mm'}}</span>
+                }
+              </td>
+              <td [attr.data-label]="text.columns.code">
+                {{work.transactionCode ?? text.noCode}}
+              </td>
+            } @else {
+              <td [class]="'due ' + timing(work)" [attr.data-label]="text.columns.due">
+                @if (isClosed(work)) {
+                  <span class="when"
+                    >{{text.closedOn}} {{work.completedAt ?? work.updatedAt | appDate}}</span
+                  >
+                  @if (work.plannedEndDate) {
+                    <span class="sub">{{text.dueOn}} {{day(work.plannedEndDate)}}</span>
+                  }
+                } @else if (work.effectiveDeadline) {
+                  <span class="when">{{day(work.effectiveDeadline)}}</span>
+                  <span class="sub">
+                    {{relative(work.effectiveDeadline)}}
+                    @if (work.latestSubmission?.status === 'UNDER_REVIEW') {
+                      · {{text.resubmitDue}}
+                    }
+                  </span>
+                } @else {
+                  <span class="sub">{{text.noDue}}</span>
+                }
+              </td>
+            }
+            <td [attr.data-label]="showOutcome() ? text.columns.outcome : text.columns.status">
+              @if (showOutcome()) {
+                <span class="result" [class.is-won]="work.group === 'WON'">{{outcome(work)}}</span>
+              } @else {
+                @let badge = state(work);
+                <app-status-badge [tone]="badge.tone">{{badge.label}}</app-status-badge>
+                @if (layout() === 'results' && work.latestSubmission?.reviewedBy) {
+                  <span class="sub">{{work.latestSubmission?.reviewedBy}}</span>
+                }
+              }
+            </td>
+            <td [attr.data-label]="text.columns.kpi">
+              @if (kpi(work); as k) {
+                <app-status-badge [tone]="k.tone">{{k.label}}</app-status-badge>
+                @if (k.why) {
+                  <span class="sub">{{k.why}}</span>
+                }
+              } @else {
+                <span class="muted">{{isClosed(work) ? text.noKpi : text.noCodeYet}}</span>
+              }
+              @if (layout() !== 'results' && work.transactionCode) {
+                <span class="sub">{{work.wrongCode?.transactionCode ?? work.transactionCode}}</span>
+              }
+            </td>
+            <td class="acts">
+              @let action = this.action(work);
+              <button
+                type="button"
+                class="button button-secondary act"
+                [attr.aria-label]="text.actions[action] + ': ' + name(work)"
+                (click)="run($event, work)"
+              >
+                <app-layout-icon [name]="icon[action]" />
+                {{text.actions[action]}}
+              </button>
+            </td>
+          </tr>
+        }
+      </tbody>
+    }
+  </table>
+</div>

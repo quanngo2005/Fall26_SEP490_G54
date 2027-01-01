@@ -25,6 +25,35 @@ export const COMPLETED_WORK_STATUSES: readonly WorkStatus[] = ['DONE', 'VERIFIED
 
 export type WorkPriority = 'Low' | 'Medium' | 'High' | 'Critical';
 
+/** Where the KPI of a work stands, derived from its transaction codes (WORK_LIFECYCLE_CONTRACT §2). */
+export type WorkKpiState =
+  'NOT_APPLICABLE' | 'NEEDS_REVIEW' | 'CONFIRMED' | 'PARTIAL' | 'WAITING_CORE';
+
+export interface WorkKpiStatus {
+  status: WorkKpiState;
+  matchedCount: number;
+  totalCount: number;
+  reason: string | null;
+}
+
+export type WorkOutcome =
+  'SUCCESS' | 'REFUSED' | 'UNREACHABLE' | 'NOT_ELIGIBLE' | 'DISCONTINUED' | 'CREATED_BY_MISTAKE';
+
+export type WorkTab = 'TODO' | 'WAITING' | 'CLOSED' | 'SUBMITTED';
+export type WorkColumn = 'NEW' | 'DOING' | 'REVIEW' | 'CLOSED';
+export type WorkGroup = 'FIX' | 'LATE' | 'TODAY' | 'NEXT' | 'WON' | 'LOST';
+export type WorkDue = 'LATE' | 'TODAY' | 'WEEK' | 'MONTH';
+export type WorkSource = 'CAMPAIGN' | 'OTHER';
+
+export interface WorkLatestSubmission {
+  id: string;
+  submissionNo: number;
+  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+  submittedAt: string;
+  returnReason: string | null;
+  reviewedBy: string | null;
+}
+
 /** Mirrors `WorkListItemDto` returned by `GET /works`. Dates are date-only (`YYYY-MM-DD`) unless noted. */
 export interface WorkListItem {
   id: string;
@@ -45,6 +74,58 @@ export interface WorkListItem {
   plannedEndDate: string | null;
   /** ISO 8601 date-time with offset. */
   updatedAt: string;
+  kpi?: WorkKpiStatus;
+  /** The resubmit deadline while a returned result is open, otherwise `plannedEndDate`. */
+  effectiveDeadline?: string | null;
+  outcome?: WorkOutcome | null;
+  completedAt?: string | null;
+  canClose?: boolean;
+  canReopen?: boolean;
+  creationSource?: string | null;
+  customerCif?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  campaignCode?: string | null;
+  campaignName?: string | null;
+  isNewCustomer?: boolean;
+  group?: WorkGroup;
+  column?: WorkColumn;
+  transactionCode?: string | null;
+  /** A code the assignee can correct alone. */
+  wrongCode?: { transactionCode: string; reason: string } | null;
+  latestSubmission?: WorkLatestSubmission | null;
+}
+
+/** `GET /works/summary`: counts with the filters of the list except its tab, column and statuses. */
+export interface WorkSummary {
+  /** The business day on the server, `YYYY-MM-DD`. */
+  today: string;
+  openByAssignee: WorkLoad[];
+  tabs: { todo: number; waiting: number; closed: number; all: number };
+  groups: Partial<Record<WorkGroup, number>>;
+  columns: WorkColumnCount[];
+  sources: { campaign: number; other: number };
+  output: { submitted: number; waitingReview: number; confirmed: number };
+}
+
+export interface WorkLoad {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  open: number;
+  overdue: number;
+  columnNew: number;
+  columnDoing: number;
+  columnReview: number;
+}
+
+export interface WorkColumnCount {
+  column: WorkColumn;
+  total: number;
+  late: number;
+  today: number;
+  next: number;
+  noDate: number;
 }
 
 /** Mirrors `WorkDetailDto` returned by `GET /works/{id}` and `PATCH /works/{id}/status`. */
@@ -141,6 +222,19 @@ export interface WorkFilter {
   priority?: WorkPriority;
   /** Leaves out works late by more than the `dashboardOverdueMaxDays` system parameter. */
   hideLongOverdue?: boolean;
+  campaignId?: string;
+  includeCampaignCustomers?: boolean;
+  /** Business days (`YYYY-MM-DD`), both included; open works always stay. */
+  completedFrom?: string;
+  completedTo?: string;
+  tab?: WorkTab;
+  column?: WorkColumn;
+  due?: WorkDue;
+  source?: WorkSource;
+  newCustomers?: boolean;
+  /** `AGREED` hides works of campaign customers who have not agreed; `SETTLED` hides only the open ones. */
+  customerStage?: 'AGREED' | 'SETTLED';
+  sort?: 'URGENCY';
   page?: number;
   /** Server limit is 100. */
   pageSize?: number;

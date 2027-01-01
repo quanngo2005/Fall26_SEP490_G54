@@ -25,7 +25,7 @@ public sealed partial class WorkService
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var statuses = ParseStatuses(filter.Status);
-        var tab = WorkListView.Parse(filter.Tab, "tab", WorkListView.TabTodo, WorkListView.TabWaiting, WorkListView.Closed);
+        var tab = WorkListView.Parse(filter.Tab, "tab", WorkListView.TabTodo, WorkListView.TabWaiting, WorkListView.TabSubmitted, WorkListView.Closed);
         var column = WorkListView.Parse(
             filter.Column, "column", WorkListView.ColumnNew, WorkListView.ColumnDoing, WorkListView.ColumnReview, WorkListView.Closed);
         var sort = WorkListView.Parse(filter.Sort, "sort", WorkListView.SortUrgency);
@@ -33,6 +33,7 @@ public sealed partial class WorkService
         var quarterStart = QuarterStart(today);
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
         var query = InSource(await FilterAsync(caller, filter, cancellationToken), filter);
+        query = tab == WorkListView.TabSubmitted ? SubmittedIn(query, filter) : EndedIn(query, filter);
         if (statuses.Count > 0)
         {
             query = query.Where(w => statuses.Contains(w.Status));
@@ -89,23 +90,34 @@ public sealed partial class WorkService
                 TransactionCode = db.WorkTransactions
                     .Where(t => t.WorkId == w.Work.Id && t.Reason != WorkTransactionReason.EnteredByMistake)
                     .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode).Select(t => t.TransactionCode).FirstOrDefault(),
-                WrongCode = db.WorkTransactions
-                    .Where(t => t.WorkId == w.Work.Id && t.Status == WorkTransactionStatus.NotMatched
-                        && WorkListView.FixableReasons.Contains(t.Reason))
-                    .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode)
-                    .Select(t => new WorkWrongCodeDto(t.TransactionCode, t.Reason!)).FirstOrDefault(),
-                LatestSubmission = w.Work.ResultSubmissions.OrderByDescending(s => s.SubmissionNo)
-                    .Select(s => new { s.Id, s.SubmissionNo, s.Status, s.SubmittedAt }).FirstOrDefault(),
-                Return = w.Work.ResultSubmissions.Where(s => s.Status == SubmissionStatus.UnderReview)
-                    .SelectMany(s => s.Verifications)
-                    .Where(v => v.Decision == VerificationDecision.NeedMoreInfo)
-                    .OrderByDescending(v => v.VerifiedAt)
-                    .Select(v => new { v.ResultSubmissionId, v.Comment, By = v.VerifierEmployee.FullName }).FirstOrDefault(),
             })
             .ToListAsync(cancellationToken);
 
+        var ids = rows.Select(r => r.Id).ToList();
         var kpis = await WorkKpiStatus.LoadAsync(
-            unitOfWork.Works.Query(), unitOfWork.Repository<WorkTransaction>().Query(), rows.Select(r => r.Id).ToList(), cancellationToken);
+            unitOfWork.Works.Query(), unitOfWork.Repository<WorkTransaction>().Query(), ids, cancellationToken);
+
+        // Read for the page only: inside the query above they would rank every submission of the table for each row.
+        var submissions = (await db.ResultSubmissions.AsNoTracking()
+            .Where(s => ids.Contains(s.WorkId))
+            .Select(s => new { s.WorkId, s.Id, s.SubmissionNo, s.Status, s.SubmittedAt })
+            .ToListAsync(cancellationToken))
+            .GroupBy(s => s.WorkId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(s => s.SubmissionNo)!);
+        var latestIds = submissions.Values.Select(s => s.Id).ToList();
+        var reviews = (await db.Verifications.AsNoTracking()
+            .Where(v => latestIds.Contains(v.ResultSubmissionId) && v.Decision != VerificationDecision.Pending)
+            .Select(v => new { v.ResultSubmissionId, v.Decision, v.Comment, v.VerifiedAt, By = v.VerifierEmployee.FullName })
+            .ToListAsync(cancellationToken))
+            .GroupBy(v => v.ResultSubmissionId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(v => v.VerifiedAt)!);
+        var wrongCodes = (await db.WorkTransactions.AsNoTracking()
+            .Where(t => ids.Contains(t.WorkId) && t.Status == WorkTransactionStatus.NotMatched && WorkListView.FixableReasons.Contains(t.Reason))
+            .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode)
+            .Select(t => new { t.WorkId, t.TransactionCode, Reason = t.Reason! })
+            .ToListAsync(cancellationToken))
+            .GroupBy(t => t.WorkId)
+            .ToDictionary(g => g.Key, g => new WorkWrongCodeDto(g.First().TransactionCode, g.First().Reason));
         var items = rows
             .Select(r => new WorkListItemDto(
                 r.Id,
@@ -146,15 +158,15 @@ public sealed partial class WorkService
                 WorkListView.GroupOf(r.Status, r.Outcome, r.NeedsFix, r.Deadline, today),
                 WorkListView.ColumnOf(r.Status, r.NeedsFix),
                 r.TransactionCode,
-                WorkStatusGroups.Open.Contains(r.Status) ? r.WrongCode : null,
-                r.LatestSubmission is { } sent
+                WorkStatusGroups.Open.Contains(r.Status) ? wrongCodes.GetValueOrDefault(r.Id) : null,
+                submissions.GetValueOrDefault(r.Id) is { } sent
                     ? new WorkLatestSubmissionDto(
                         sent.Id,
                         sent.SubmissionNo,
                         sent.Status.ToEnumString(),
                         sent.SubmittedAt,
-                        r.Return?.ResultSubmissionId == sent.Id ? r.Return.Comment : null,
-                        r.Return?.ResultSubmissionId == sent.Id ? r.Return.By : null)
+                        reviews.GetValueOrDefault(sent.Id) is { Decision: VerificationDecision.NeedMoreInfo } returned ? returned.Comment : null,
+                        reviews.GetValueOrDefault(sent.Id)?.By)
                     : null))
             .ToList();
 
@@ -238,18 +250,6 @@ public sealed partial class WorkService
             query = query.Where(w => inGroup.Contains(w.Id));
         }
 
-        if (filter.CompletedFrom is { } from)
-        {
-            var start = StartOf(from);
-            query = query.Where(w => WorkStatusGroups.Open.Contains(w.Status) || (w.CompletedAt ?? w.UpdatedAt) >= start);
-        }
-
-        if (filter.CompletedTo is { } to)
-        {
-            var end = StartOf(to.AddDays(1));
-            query = query.Where(w => WorkStatusGroups.Open.Contains(w.Status) || (w.CompletedAt ?? w.UpdatedAt) < end);
-        }
-
         if (priority.HasValue)
         {
             query = query.Where(w => w.Priority == priority.Value);
@@ -294,6 +294,23 @@ public sealed partial class WorkService
         return query;
     }
 
+    private static IQueryable<Work> EndedIn(IQueryable<Work> works, WorkFilterDto filter)
+    {
+        var (from, until) = Range(filter);
+        return filter.CompletedFrom is null && filter.CompletedTo is null ? works : works.Where(w =>
+            WorkStatusGroups.Open.Contains(w.Status) || ((w.CompletedAt ?? w.UpdatedAt) >= from && (w.CompletedAt ?? w.UpdatedAt) < until));
+    }
+
+    private static IQueryable<Work> SubmittedIn(IQueryable<Work> works, WorkFilterDto filter)
+    {
+        var (from, until) = Range(filter);
+        return works.Where(w => w.ResultSubmissions.Any(s => s.SubmittedAt >= from && s.SubmittedAt < until));
+    }
+
+    private static (DateTimeOffset From, DateTimeOffset Until) Range(WorkFilterDto filter) => (
+        filter.CompletedFrom is { } first ? StartOf(first) : DateTimeOffset.MinValue,
+        filter.CompletedTo is { } last ? StartOf(last.AddDays(1)) : DateTimeOffset.MaxValue);
+
     private static DateOnly QuarterStart(DateOnly day) => new(day.Year, (day.Month - 1) / 3 * 3 + 1, 1);
 
     private static string? ParseDue(WorkFilterDto filter) => WorkListView.Parse(
@@ -315,7 +332,8 @@ public sealed partial class WorkService
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
         var today = time.GetBusinessToday();
         var due = ParseDue(filter);
-        var anySource = (await FilterAsync(caller, filter, cancellationToken)).Classify(db.WorkTransactions).DueIn(due, today).Select(r => r.Work);
+        var everything = (await FilterAsync(caller, filter, cancellationToken)).Classify(db.WorkTransactions).DueIn(due, today).Select(r => r.Work);
+        var anySource = EndedIn(everything, filter);
         var query = InSource(anySource, filter);
         var inCampaign = await anySource.CountAsync(w => w.BusinessCampaignId != null, cancellationToken);
         var outside = await anySource.CountAsync(w => w.BusinessCampaignId == null, cancellationToken);
@@ -326,10 +344,10 @@ public sealed partial class WorkService
 
         var open = await query
             .Where(w => WorkStatusGroups.Open.Contains(w.Status))
-            .WithDeadline()
-            .Select(w => new { w.Work.AssigneeEmployeeId, w.Work.Status, IsLate = w.Work.Status == WorkStatus.Overdue || (w.Deadline != null && w.Deadline < today) })
+            .Classify(db.WorkTransactions)
+            .Select(w => new { w.Work.AssigneeEmployeeId, w.Work.Status, w.NeedsFix, IsLate = w.Work.Status == WorkStatus.Overdue || (w.Deadline != null && w.Deadline < today) })
             .GroupBy(w => w)
-            .Select(g => new { g.Key.AssigneeEmployeeId, g.Key.Status, g.Key.IsLate, Count = g.Count() })
+            .Select(g => new { g.Key.AssigneeEmployeeId, g.Key.Status, g.Key.NeedsFix, g.Key.IsLate, Count = g.Count() })
             .ToListAsync(cancellationToken);
         var employeeIds = open.Select(w => w.AssigneeEmployeeId).Distinct().ToList();
         var employees = await unitOfWork.Employees.Query()
@@ -338,6 +356,7 @@ public sealed partial class WorkService
             .ToListAsync(cancellationToken);
         var view = await CountViewAsync(query, today, cancellationToken);
         return new WorkSummaryDto(
+            today,
             Enum.GetValues<WorkStatus>()
                 .Select(s => new CampaignCustomerStatusCountDto(s.ToEnumString(), byStatus.FirstOrDefault(x => x.Status == s)?.Count ?? 0))
                 .ToList(),
@@ -350,7 +369,10 @@ public sealed partial class WorkService
                     var late = mine.Where(w => w.Status != WorkStatus.Submitted && w.IsLate).Sum(w => w.Count);
                     var notStarted = mine.Where(w => w.Status == WorkStatus.New && !w.IsLate).Sum(w => w.Count);
                     var total = mine.Sum(w => w.Count);
-                    return new WorkLoadDto(e.Id, e.EmployeeCode, e.FullName, total, waiting, late, total - waiting - late - notStarted, notStarted);
+                    return new WorkLoadDto(e.Id, e.EmployeeCode, e.FullName, total, waiting, late, total - waiting - late - notStarted, notStarted,
+                        InBoard(WorkListView.ColumnNew), InBoard(WorkListView.ColumnDoing), InBoard(WorkListView.ColumnReview));
+
+                    int InBoard(string column) => mine.Where(w => WorkListView.ColumnOf(w.Status, w.NeedsFix) == column).Sum(w => w.Count);
                 })
                 .ToList(),
             new WorkTabCountsDto(
@@ -369,7 +391,10 @@ public sealed partial class WorkService
                     InColumn(c).Where(v => v.Timing == null).Sum(v => v.Count)))
                 .ToList(),
             new WorkSourceCountsDto(inCampaign, outside),
-            await CountOutputAsync(query, filter, InColumn(WorkListView.ColumnReview).Sum(v => v.Count), cancellationToken));
+            new WorkOutputDto(
+                await SubmittedIn(InSource(everything, filter), filter).CountAsync(cancellationToken),
+                InColumn(WorkListView.ColumnReview).Sum(v => v.Count),
+                await CountConfirmedAsync(query, cancellationToken)));
 
         IEnumerable<WorkViewCount> InColumn(string column) => view.Where(v => v.Column == column);
     }
@@ -399,19 +424,14 @@ public sealed partial class WorkService
             .ToList();
     }
 
-    private async Task<WorkOutputDto> CountOutputAsync(
-        IQueryable<Work> query, WorkFilterDto filter, int waitingReview, CancellationToken cancellationToken)
+    private async Task<int> CountConfirmedAsync(IQueryable<Work> query, CancellationToken cancellationToken)
     {
-        var from = filter.CompletedFrom is { } first ? StartOf(first) : DateTimeOffset.MinValue;
-        var until = filter.CompletedTo is { } last ? StartOf(last.AddDays(1)) : DateTimeOffset.MaxValue;
-        var submitted = await query.CountAsync(w => w.ResultSubmissions.Any(s => s.SubmittedAt >= from && s.SubmittedAt < until), cancellationToken);
         var codes = db.WorkTransactions.Where(t => t.Reason != WorkTransactionReason.EnteredByMistake);
-        var confirmed = await query.CountAsync(
+        return await query.CountAsync(
             w => w.WorkType!.WorkTypeKpis.Any(k => k.KpiDefinition.DataSource == KpiDataSource.Transaction)
                 && codes.Any(t => t.WorkId == w.Id)
                 && !codes.Any(t => t.WorkId == w.Id && t.Status != WorkTransactionStatus.Matched),
             cancellationToken);
-        return new WorkOutputDto(submitted, waitingReview, confirmed);
     }
 
     private static List<WorkStatus> ParseStatuses(List<string>? raw)

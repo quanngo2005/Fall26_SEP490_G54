@@ -197,7 +197,7 @@ describe('UnitDashboardComponent', () => {
     const links = [...(block(UnitQueuesComponent)?.querySelectorAll('a') ?? [])];
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/review-verify',
-      '/my-work?view=monitor',
+      '/work-monitor',
     ]);
     expect(text(UnitSourcesComponent)).toContain('88,9%');
   });
