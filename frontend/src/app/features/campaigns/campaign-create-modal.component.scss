@@ -1,0 +1,193 @@
+/* The plan form (SCR-CMP-01-M1); the frame is shared with the batch modal in campaign-modal.scss. */
+.section-title {
+  border-color: #e2e8f0;
+  color: #0f172a;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.field label:not(.check-row) {
+  color: #475569;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.products {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 196px;
+  overflow-y: auto;
+}
+.target {
+  margin-top: 14px;
+}
+.count {
+  color: #64748b;
+}
+.departments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .button {
+    min-height: 34px;
+    padding: 0 12px;
+  }
+
+  [aria-pressed='true'] {
+    border-color: #002b49;
+    background: #f0f6fa;
+  }
+}
+.matches {
+  display: grid;
+  max-height: 206px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+
+  button {
+    border: 0;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 8px 10px;
+    text-align: left;
+  }
+
+  button:hover:not(:disabled) {
+    background: #f0f6fa;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+  }
+
+  .hint {
+    padding: 8px 10px;
+  }
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font-size: 13px;
+  cursor: pointer;
+
+  input {
+    margin-top: 2px;
+    accent-color: #002b49;
+    flex-shrink: 0;
+  }
+
+  &:hover {
+    border-color: #cbd5e1;
+  }
+
+  &.is-checked {
+    border-color: #002b49;
+    background: #f0f6fa;
+  }
+}
+
+.wt-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wt-name {
+  color: #0f172a;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.wt-code {
+  color: #64748b;
+  font-size: 11.5px;
+}
+
+.money {
+  margin: 0;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.unit-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 13px;
+  white-space: nowrap;
+
+  .input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 160px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 12.5px;
+  padding: 3px 4px 3px 10px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0;
+
+    &:hover {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+  }
+}
+
+.chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .products {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

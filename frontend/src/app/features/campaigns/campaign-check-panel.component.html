@@ -2,15 +2,21 @@
 <section class="panel" aria-labelledby="campaign-check-title">
   <div class="head">
     <h2 id="campaign-check-title">{{text.title}}</h2>
-    @if (rows().length) {
-      <span>{{fill(text.summary, { blocking: blocking(), warnings: warnings() })}}</span>
+    @if (blocking(); as count) {
+      <span class="status-badge is-danger">{{fill(text.countBlocking, { count })}}</span>
+    }
+    @if (warnings(); as count) {
+      <span class="status-badge is-warning">{{fill(text.countWarning, { count })}}</span>
+    }
+    @if (!rows().length) {
+      <span class="status-badge">{{text.countPassed}}</span>
     }
   </div>
   @for (row of rows(); track row.code) {
     <div class="issue" [class.is-warning]="!row.isBlocking">
       <span class="tag">{{row.isBlocking ? text.tagBlocking : text.tagWarning}}</span>
       <div>
-        <strong>{{fill(text.titles[row.code], { count: row.count })}}</strong>
+        <strong>{{text.titles[row.code]}}</strong>
         @if (row.names) {
           <p>
             {{row.names}}
@@ -21,13 +27,10 @@
             }
           </p>
         }
-        <p>{{text.advice[row.code]}}</p>
       </div>
     </div>
   }
-  @if (blocking() === 0) {
-    <p class="passed">✓ {{rows().length ? text.noBlocking : text.allPassed}}</p>
-  } @else if (showWaiting()) {
+  @if (blocking() && showWaiting()) {
     <p class="waiting">{{text.waiting}}</p>
   }
 </section>

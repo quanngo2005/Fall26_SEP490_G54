@@ -40,12 +40,11 @@ describe('CampaignCheckPanelComponent', () => {
 
     const rows = root.querySelectorAll('.issue');
     expect(rows.length).toBe(3);
-    expect(root.querySelector('.head')?.textContent).toContain('2 lỗi chặn · 1 cảnh báo');
-    expect(rows[1].textContent).toContain('2 người có chức danh không hợp loại việc');
+    expect(root.querySelector('.head')?.textContent).toMatch(/2 lỗi chặn\s*1 cảnh báo/);
+    expect(rows[1].textContent).toContain('Chức danh không hợp sản phẩm');
     expect(rows[1].textContent).toContain('An (QA), Bình');
     expect(rows[2].classList).toContain('is-warning');
     expect(root.querySelector('.waiting')).not.toBeNull();
-    expect(root.querySelector('.passed')).toBeNull();
   });
 
   it('shortens a long list of people until asked for all', () => {
@@ -65,15 +64,16 @@ describe('CampaignCheckPanelComponent', () => {
     expect(root.querySelector('button')).toBeNull();
   });
 
-  it('says what passed, with or without warnings, in the chosen language', () => {
+  it('says all checks passed only when there is no issue, in the chosen language', () => {
     const { fixture, root } = open([], true);
-    expect(root.querySelector('.passed')?.textContent).toContain('Đạt hết');
+    expect(root.querySelector('.head')?.textContent).toContain('Đạt hết');
     expect(root.querySelector('.waiting')).toBeNull();
 
     fixture.componentRef.setInput('issues', [issue('PARTICIPANT_NO_KPI_TARGET', false, 'An')]);
     TestBed.inject(I18nService).setLanguage('en');
     fixture.detectChanges();
-    expect(root.querySelector('.passed')?.textContent).toContain('No blocking issue');
-    expect(root.textContent).toContain('No personal target for this KPI: 1');
+    expect(root.querySelector('.head')?.textContent).toContain('Warnings: 1');
+    expect(root.querySelector('.head')?.textContent).not.toContain('All passed');
+    expect(root.textContent).toContain('No personal target');
   });
 });

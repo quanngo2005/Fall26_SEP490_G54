@@ -61,6 +61,8 @@ const PATHS: Readonly<Record<string, string>> = {
   trash:
     'M3 6h18 M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2 M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6 M10 11v6 M14 11v6',
   chevron: 'M14 6l-6 6 6 6',
+  play: 'M7 5l11 7-11 7z',
+  done: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M8 12l3 3 5-6',
   lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
   close: 'M6 6l12 12 M18 6L6 18',
   arrowUp: 'M12 19V5 M5 12l7-7 7 7',
@@ -71,6 +73,14 @@ const PATHS: Readonly<Record<string, string>> = {
   bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0',
   help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01',
   sparkle: 'M12 3l2 5.5 5.5 2-5.5 2L12 18l-2-5.5-5.5-2 5.5-2z M19 3v4 M17 5h4',
+  send: 'M22 2L11 13 M22 2l-7 20-4-9-9-4z',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+  calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
+  list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
+  columns: 'M4 4h4v16H4z M10 4h4v10h-4z M16 4h4v13h-4z',
+  pen: 'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',
+  swap: 'M7 4L3 8l4 4 M3 8h18 M17 12l4 4-4 4 M21 16H3',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M12 7v5l3 2',
   externalLink: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6 M15 3h6v6 M10 14L21 3',
 };
 

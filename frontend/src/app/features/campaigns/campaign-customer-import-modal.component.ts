@@ -1,9 +1,9 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import {
-  CustomerImportAction,
   CustomerImportError,
   CustomerImportPreview,
   CustomerImportResult,
+  CustomerImportRow,
   IMPORT_COLUMNS,
 } from '../../core/campaign-customer.models';
 import { CampaignCustomerService } from '../../core/campaign-customer.service';
@@ -36,6 +36,8 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
   readonly campaign = input.required<CampaignDetail>();
   readonly closed = output<void>();
   readonly committed = output<void>();
+  /** Imported, and the next step is to share the customers out. */
+  readonly allocate = output<void>();
 
   protected readonly columns = IMPORT_COLUMNS;
   protected readonly step = signal<Step>('CHOOSE_FILE');
@@ -45,7 +47,7 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
   protected readonly loadError = signal<string | null>(null);
   protected readonly preview = signal<CustomerImportPreview | null>(null);
   protected readonly result = signal<CustomerImportResult | null>(null);
-  protected readonly skipErrors = signal(true);
+  protected readonly skipErrors = signal(false);
 
   protected get text() {
     return this.localization.campaignCustomers.importModal;
@@ -93,7 +95,7 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
     this.api.importPreview(this.campaign().id, file).subscribe({
       next: (preview) => {
         this.preview.set(preview);
-        this.skipErrors.set(true);
+        this.skipErrors.set(false);
         this.loading.set(false);
         this.step.set('PREVIEW');
       },
@@ -144,34 +146,24 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
     }
   }
 
-  protected actionLabel(action: CustomerImportAction): string {
-    switch (action) {
-      case 'CREATE':
-        return this.text.actionCreate;
-      case 'UPDATE':
-        return this.text.actionUpdate;
-      default:
-        return this.text.actionInvalid;
-    }
+  protected label(row: CustomerImportRow): string {
+    if (row.action === 'INVALID') return this.text.actionInvalid;
+    if (row.warnings?.length) return this.text.actionWarning;
+    return row.action === 'UPDATE' ? this.text.actionUpdate : this.text.actionCreate;
   }
 
-  protected actionBadge(action: CustomerImportAction): string {
-    return action === 'INVALID' ? 'is-danger' : action === 'UPDATE' ? 'is-warning' : 'is-info';
+  protected badge(row: CustomerImportRow): string {
+    if (row.action === 'INVALID') return 'is-danger';
+    if (row.warnings?.length) return 'is-warning';
+    return row.action === 'UPDATE' ? 'is-info' : 'is-success';
   }
 
-  protected errorLine(rowNumber: number, error: CustomerImportError): string {
-    return fillTemplate(this.text.errorAt, {
-      row: rowNumber,
-      column: error.column,
-      message: error.message,
-    });
+  protected issue({ column, message }: CustomerImportError): string {
+    return `${column}: ${message}`;
   }
 
   protected skipLabel(preview: CustomerImportPreview): string {
-    return fillTemplate(this.text.skipErrors, {
-      invalid: preview.summary.invalid,
-      valid: preview.summary.valid,
-    });
+    return fillTemplate(this.text.skipErrors, { invalid: preview.summary.invalid });
   }
 
   protected commitLabel(preview: CustomerImportPreview): string {
@@ -188,15 +180,6 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
 
   protected matchedText(phone: string | null): string {
     return fillTemplate(this.text.matchedByPhone, { phone: phone ?? '' });
-  }
-
-  protected newWithoutCif(): number {
-    const rows = this.preview()?.rows ?? [];
-    return rows.filter((row) => row.action === 'CREATE' && !row.data[this.columns.cif]).length;
-  }
-
-  protected newWithoutCifText(count: number): string {
-    return fillTemplate(this.text.newWithoutCif, { count });
   }
 
   private reject(input: HTMLInputElement, message: string): void {

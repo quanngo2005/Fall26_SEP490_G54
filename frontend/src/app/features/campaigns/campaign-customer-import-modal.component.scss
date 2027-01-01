@@ -1,5 +1,5 @@
 .import-dialog {
-  width: min(960px, 100%);
+  width: min(820px, 100%);
   min-width: 0;
 }
 .file-drop {
@@ -17,11 +17,6 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.hint {
-  margin: 8px 0 0;
-  color: #64748b;
-  font-size: 13px;
-}
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -30,21 +25,14 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.link-button {
+.template {
   margin-top: 12px;
-  border: 0;
-  background: none;
-  color: #0e7490;
-  cursor: pointer;
-  font: inherit;
-  padding: 0;
-  text-decoration: underline;
+}
+.req {
+  color: #dc2626;
 }
 .import-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 8px;
+  margin: 0;
 }
 .table-scroll {
   max-height: 340px;
@@ -53,9 +41,6 @@
 }
 .num {
   text-align: right;
-}
-.row-invalid {
-  background: #fff1f2;
 }
 .row-error {
   margin: 0;
@@ -70,11 +55,14 @@
   color: #334155;
   font-size: 13px;
 }
-td.mono {
-  white-space: nowrap;
-}
+/* .field label in ui-controls.scss is uppercase; this one is a sentence. */
 .check-row {
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
+}
+.sub {
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
 }

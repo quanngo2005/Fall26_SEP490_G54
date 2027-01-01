@@ -33,7 +33,10 @@
       @switch (step()) {
         @case ('CHOOSE_FILE') {
           <div class="field">
-            <label for="customer-import-file">{{t.chooseFile}}</label>
+            <label for="customer-import-file">
+              {{t.fileLabel}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <input
               #fileInput
               id="customer-import-file"
@@ -54,77 +57,69 @@
                   {{t.remove}}
                 </button>
               } @else {
-                <span class="muted">{{t.noFile}}</span>
                 <button type="button" class="button button-secondary" (click)="fileInput.click()">
                   {{t.chooseFile}}
                 </button>
+                <span class="muted">{{t.sizeLimit}}</span>
               }
             </div>
-            <p class="hint">{{t.hint}}</p>
+            @if (fileError(); as message) {
+              <p class="row-error" role="alert">{{message}}</p>
+            }
           </div>
-          @if (fileError(); as message) {
-            <div class="notice is-error" role="alert">
-              <span>{{message}}</span>
-            </div>
-          }
-          <button type="button" class="link-button" (click)="downloadTemplate()">
+          <button
+            type="button"
+            class="button button-secondary template"
+            (click)="downloadTemplate()"
+          >
             {{t.downloadTemplate}}
           </button>
         }
 
         @case ('PREVIEW') {
           @if (preview(); as data) {
-            <div class="import-summary">
-              <span class="status-badge"
-                >{{t.summaryValid}}: {{data.summary.valid}} {{t.rowsUnit}}</span
-              >
-              <span class="status-badge" [class.is-danger]="data.summary.invalid > 0">
-                {{t.summaryInvalid}}: {{data.summary.invalid}} {{t.rowsUnit}}
-              </span>
-              <span class="status-badge is-info"
-                >{{t.summaryCreate}}: {{data.summary.create}}</span
-              >
-              <span class="status-badge is-warning"
-                >{{t.summaryUpdate}}: {{data.summary.update}}</span
-              >
-            </div>
-            @if (data.summary.update > 0) {
-              <p class="hint">{{t.updateNote}}</p>
-            }
+            <p class="import-summary">
+              {{t.summaryCreate}} <strong>{{data.summary.create}}</strong> ·
+              {{t.summaryUpdate}} <strong>{{data.summary.update}}</strong> ·
+              {{t.summaryInvalid}}
+              <strong>{{data.summary.invalid}}</strong>
+            </p>
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
                     <th class="num">{{t.colRow}}</th>
-                    <th>{{t.colCif}}</th>
-                    <th>{{t.colName}}</th>
-                    <th>{{t.colPhone}}</th>
-                    <th>{{t.colNote}}</th>
-                    <th>{{t.colAction}}</th>
-                    <th>{{t.colErrors}}</th>
+                    <th>{{t.colCustomer}}</th>
+                    <th>{{t.colCheck}}</th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (row of data.rows; track row.rowNumber) {
-                    <tr [class.row-invalid]="row.action === 'INVALID'">
+                    <tr>
                       <td class="num">{{row.rowNumber}}</td>
-                      <td class="mono" [class.muted]="!row.data[columns.cif]">
-                        {{row.data[columns.cif] ?? localization.campaignCustomers.noCif}}
-                      </td>
-                      <td>{{row.data[columns.name] ?? '—'}}</td>
-                      <td class="mono">{{row.data[columns.phone] ?? '—'}}</td>
-                      <td>{{row.data[columns.note] ?? '—'}}</td>
                       <td>
-                        <span class="status-badge" [class]="actionBadge(row.action)">
-                          {{actionLabel(row.action)}}
-                        </span>
+                        <strong>{{row.data[columns.name] ?? '—'}}</strong>
+                        <p class="sub">
+                          {{row.data[columns.cif] ?? localization.campaignCustomers.noCif}}
+                          @if (row.data[columns.phone]; as phone) {
+                            · {{phone}}
+                          }
+                        </p>
                       </td>
                       <td>
+                        <span class="status-badge" [class]="badge(row)">{{label(row)}}</span>
                         @for (error of row.errors; track $index) {
-                          <p class="row-error">{{errorLine(row.rowNumber, error)}}</p>
+                          <p class="row-error">{{issue(error)}}</p>
                         }
-                        @if (row.action === 'UPDATE' && !row.data[columns.cif]) {
-                          {{matchedText(row.data[columns.phone])}}
+                        @for (warning of row.warnings ?? []; track $index) {
+                          <p class="sub">{{warning.message}}</p>
+                        }
+                        @if (row.action === 'UPDATE') {
+                          <p class="sub">
+                            {{row.data[columns.cif]
+                                ? t.updateNote
+                                : matchedText(row.data[columns.phone])}}
+                          </p>
                         }
                       </td>
                     </tr>
@@ -143,10 +138,7 @@
                   [checked]="skipErrors()"
                   (change)="skipErrors.set($any($event.target).checked)"
                 />
-                <span>
-                  {{skipLabel(data)}}
-                  <small class="muted">{{t.skipErrorsHint}}</small>
-                </span>
+                <span>{{skipLabel(data)}}</span>
               </label>
             }
           }
@@ -157,9 +149,6 @@
             <div class="notice" role="status">
               <span>{{resultText(data)}}</span>
             </div>
-            @if (newWithoutCif(); as count) {
-              <p class="hint">{{newWithoutCifText(count)}}</p>
-            }
           }
         }
       }
@@ -181,7 +170,12 @@
           </button>
         }
         @case ('PREVIEW') {
-          <button type="button" class="button button-secondary" (click)="backToChooseFile()">
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="loading()"
+            (click)="backToChooseFile()"
+          >
             {{t.back}}
           </button>
           <button
@@ -194,9 +188,18 @@
           </button>
         }
         @case ('RESULT') {
-          <button type="button" class="button button-primary" (click)="close()">
-            {{t.done}}
-          </button>
+          @if (campaign().status === 'RUNNING') {
+            <button type="button" class="button button-secondary" (click)="close()">
+              {{t.close}}
+            </button>
+            <button type="button" class="button button-primary" (click)="allocate.emit()">
+              {{t.allocate}}
+            </button>
+          } @else {
+            <button type="button" class="button button-primary" (click)="close()">
+              {{t.close}}
+            </button>
+          }
         }
       }
     </div>

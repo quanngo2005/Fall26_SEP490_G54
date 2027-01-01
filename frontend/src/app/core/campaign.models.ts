@@ -10,6 +10,8 @@ export const ALLOCATION_RULES: readonly AllocationRule[] = [
   'EQUAL_SPLIT',
 ];
 
+export type UnitLevel = 'BRANCH' | 'DEPARTMENT' | 'TEAM';
+
 export interface CampaignSummary {
   id: string;
   code: string;
@@ -44,6 +46,9 @@ export interface CampaignSummary {
   /** Kinds of approval issues of a PLANNED campaign; 0 for any other status. */
   blockingIssueCount: number;
   warningIssueCount: number;
+  /** The unit that owns the campaign; both null when it is not known. */
+  ownerDepartmentName?: string | null;
+  ownerDepartmentLevel?: UnitLevel | null;
 }
 
 export interface CampaignOverviewMetrics {
@@ -60,6 +65,14 @@ export interface CampaignOverviewMetrics {
 export interface CampaignListOverview {
   canCreate: boolean;
   canReview: boolean;
+  /** Today by the server, YYYY-MM-DD. */
+  businessDate?: string;
+  /** Plans waiting for approval in the caller's scope, whatever the filters. */
+  pendingApprovalCount?: number;
+  workTypeOptions?: { id: string; name: string }[];
+  /** Empty for a caller who only reads one department. */
+  departmentOptions?: { id: string; name: string; level: UnitLevel }[];
+  /** Counts follow every filter but the status. */
   metrics: CampaignOverviewMetrics;
   campaigns: PagedResult<CampaignSummary>;
 }
@@ -68,6 +81,11 @@ export interface CampaignFilter {
   search?: string;
   status?: CampaignStatus | '';
   objectiveId?: string;
+  workTypeId?: string;
+  departmentId?: string;
+  /** Campaigns that overlap the range, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
   page?: number;
   pageSize?: number;
 }
@@ -156,6 +174,10 @@ export interface CampaignDetail {
   actualValue: number | null;
   /** Empty unless the campaign is PLANNED. */
   approvalIssues: CampaignApprovalIssue[];
+  ownerDepartmentName: string | null;
+  ownerDepartmentLevel: UnitLevel | null;
+  /** Who sent the plan; null for older campaigns. */
+  createdByName: string | null;
 }
 
 export interface CreateCampaignPayload {

@@ -1,0 +1,45 @@
+/* Campaign tables on a phone: one card per row, each label on the left and its value on the right. */
+@media (max-width: 720px) {
+  .ui-table {
+    display: block;
+
+    thead {
+      display: none;
+    }
+
+    tbody,
+    tr {
+      display: block;
+    }
+
+    tr {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 12px;
+    }
+
+    td {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      height: auto;
+      border: 0;
+      padding: 3px 0;
+      text-align: right;
+    }
+
+    td.col-primary {
+      display: block;
+      text-align: left;
+    }
+
+    td::before {
+      flex: none;
+      color: #64748b;
+      content: attr(data-label);
+    }
+
+    td > div {
+      min-width: 0;
+    }
+  }
+}

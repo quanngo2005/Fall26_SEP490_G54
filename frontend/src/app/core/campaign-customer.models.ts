@@ -121,6 +121,8 @@ export interface CustomerImportRow {
   action: CustomerImportAction;
   data: Record<string, string | null>;
   errors: CustomerImportError[];
+  /** The row is still imported. */
+  warnings?: CustomerImportError[] | null;
 }
 
 export interface CustomerImportPreview {

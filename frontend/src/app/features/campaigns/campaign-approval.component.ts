@@ -1,20 +1,21 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, Observable, startWith, Subject, switchMap, tap } from 'rxjs';
-import {
-  CampaignDecision,
-  CampaignDetail,
-  CampaignStatus,
-  CampaignSummary,
-} from '../../core/campaign.models';
+import { CampaignDetail, CampaignSummary } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
 import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { PagedResult } from '../../core/paged-result.model';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
 import { AppDatePipe } from '../../shared/pipes';
+import { TablePaginationComponent } from '../../shared/ui';
 import { CampaignCheckPanelComponent } from './campaign-check-panel.component';
+import { CampaignPlanCustomersModalComponent } from './campaign-plan-customers-modal.component';
+import { CampaignPlanInfoComponent } from './campaign-plan-info.component';
+import { CampaignRejectModalComponent } from './campaign-reject-modal.component';
+import { CampaignStatusBadgeComponent } from './campaign-status-badge.component';
 import {
   apiErrorCode,
   fillTemplate,
@@ -23,23 +24,29 @@ import {
   serverMessage,
 } from './campaign.utils';
 
-const PENDING_PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 @Component({
   selector: 'app-campaign-approval',
   imports: [
-    FormsModule,
     RouterLink,
     HeaderComponent,
     SidebarComponent,
     CampaignCheckPanelComponent,
+    CampaignPlanCustomersModalComponent,
+    CampaignPlanInfoComponent,
+    CampaignRejectModalComponent,
+    CampaignStatusBadgeComponent,
     AppDatePipe,
+    LayoutIconComponent,
+    TablePaginationComponent,
   ],
   templateUrl: './campaign-approval.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
     '../../shared/ui/workspace-page.part2.scss',
+    './campaign-cards.scss',
     './campaign-approval.component.scss',
   ],
 })
@@ -50,22 +57,25 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly reload = new Subject<void>();
 
-  protected readonly pending = signal<CampaignSummary[]>([]);
+  protected readonly pageSize = PAGE_SIZE;
+  protected readonly pending = signal<PagedResult<CampaignSummary> | null>(null);
   /** The plan being reviewed (from the navigation state); null shows the pending list. */
   protected readonly recordId = signal<string | null>(null);
+  /** The plan was opened from the campaign list, so Back returns there. */
+  protected readonly fromList = signal(false);
   protected readonly selected = signal<CampaignDetail | null>(null);
   protected readonly blocking = computed(() =>
     issueCount(this.selected()?.approvalIssues ?? [], true),
   );
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
-  protected readonly forbidden = signal(false);
   protected readonly deciding = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly customersOpen = signal(false);
+  protected readonly rejectOpen = signal(false);
 
-  protected search = '';
-  protected note = '';
+  protected page = 1;
 
   constructor() {
     super();
@@ -76,7 +86,9 @@ export class CampaignApprovalComponent extends LocalizedComponent {
           this.recordId.set(id);
           this.selected.set(null);
           this.error.set(null);
-          this.note = '';
+          this.fromList.set(this.routeState.value('from') === 'list');
+          this.customersOpen.set(false);
+          this.rejectOpen.set(false);
           return this.reload.pipe(
             startWith(undefined),
             switchMap(() => {
@@ -103,13 +115,13 @@ export class CampaignApprovalComponent extends LocalizedComponent {
 
   private loadPending(): Observable<unknown> {
     return this.api
-      .list({ status: 'PLANNED', search: this.search.trim(), pageSize: PENDING_PAGE_SIZE })
-      .pipe(
-        tap((overview) => {
-          this.forbidden.set(!overview.canReview);
-          this.pending.set(overview.canReview ? overview.campaigns.items : []);
-        }),
-      );
+      .list({ status: 'PLANNED', page: this.page, pageSize: PAGE_SIZE })
+      .pipe(tap((overview) => this.pending.set(overview.campaigns)));
+  }
+
+  protected goToPage(page: number): void {
+    this.page = page;
+    this.reload.next();
   }
 
   /** The query only gives the record its own history entry, so Back returns to the list; it names no record. */
@@ -122,22 +134,15 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   }
 
   protected back(): void {
-    void this.router.navigate(['/campaigns/approval'], { replaceUrl: true });
+    const target = this.fromList() ? '/campaigns' : '/campaigns/approval';
+    void this.router.navigate([target], { replaceUrl: true });
   }
 
-  protected canSubmit(decision: CampaignDecision): boolean {
-    const campaign = this.selected();
-    if (!campaign || !campaign.canApprove || this.deciding()) return false;
-    return decision === 'APPROVE' ? this.blocking() === 0 : this.note.trim().length > 0;
-  }
-
-  protected decide(decision: CampaignDecision): void {
-    const campaign = this.selected();
-    if (!campaign || !this.canSubmit(decision)) return;
+  protected approve(campaign: CampaignDetail): void {
     this.deciding.set(true);
     this.error.set(null);
     this.api
-      .decide(campaign.id, { decision, note: this.note.trim() || null })
+      .decide(campaign.id, { decision: 'APPROVE', note: null })
       .pipe(
         catchError((err: unknown) => {
           const text = this.localization.campaign;
@@ -152,31 +157,22 @@ export class CampaignApprovalComponent extends LocalizedComponent {
         finalize(() => this.deciding.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((result) => {
-        this.notice.set(result.message);
-        this.back();
-      });
+      .subscribe(() => this.onDecided(this.localization.campaign.approval.approved, campaign));
   }
 
-  protected statusLabel(status: CampaignStatus): string {
-    return this.localization.campaign.status[status] ?? status;
+  /** Both decisions end at the list of waiting plans, wherever the plan was opened from. */
+  protected onDecided(message: string, { code }: CampaignDetail): void {
+    this.notice.set(fillTemplate(message, { code }));
+    this.page = 1;
+    void this.router.navigate(['/campaigns/approval'], { replaceUrl: true });
   }
 
   protected readonly fill = fillTemplate;
 
   /** "60 tài khoản", or that no target is set. */
-  protected target(campaign: CampaignSummary | CampaignDetail): string {
-    if (campaign.targetValue === null) return this.localization.campaign.noTarget;
+  protected target(campaign: CampaignSummary): string {
+    if (campaign.targetValue === null) return this.localization.campaign.notSet;
     const figures = kpiFigures(this.i18n, campaign.targetUnit, campaign.targetValue);
     return `${figures.value} ${figures.unit}`;
-  }
-
-  /** Participant count per job position, e.g. "5 RM, 3 QA"; empty when no position is known. */
-  protected positionBreakdown(campaign: CampaignDetail): string {
-    const counts = new Map<string, number>();
-    for (const { jobPositionTitle } of campaign.participants) {
-      if (jobPositionTitle) counts.set(jobPositionTitle, (counts.get(jobPositionTitle) ?? 0) + 1);
-    }
-    return [...counts].map(([title, count]) => `${count} ${title}`).join(', ');
   }
 }

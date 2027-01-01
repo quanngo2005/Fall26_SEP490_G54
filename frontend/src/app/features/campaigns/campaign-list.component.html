@@ -1,3 +1,4 @@
+@let text = localization.campaign;
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
@@ -5,22 +6,44 @@
     <main class="workspace-content" [attr.aria-busy]="loading()">
       <header class="ui-page-header">
         <div class="ui-page-heading">
-          <p class="ui-breadcrumb">{{localization.campaign.breadcrumb}}</p>
-          <h1 class="ui-page-title">{{localization.campaign.title}}</h1>
+          <p class="ui-breadcrumb">{{text.breadcrumb}}</p>
+          <h1 class="ui-page-title">{{text.title}}</h1>
         </div>
-        <div class="ui-page-actions">
-          @if (overview()?.canReview && (overview()?.metrics?.plannedCampaigns ?? 0) > 0) {
-            <a class="button button-secondary" routerLink="/campaigns/approval">
-              {{localization.campaign.reviewPlans}}
+        @if (overview(); as data) {
+          <div class="ui-page-actions">
+            <a
+              class="button"
+              [class]="data.canReview ? 'button-primary' : 'button-secondary'"
+              routerLink="/campaigns/approval"
+            >
+              {{text.reviewPlans}} ({{data.pendingApprovalCount ?? 0}})
             </a>
-          }
-          @if (overview()?.canCreate) {
-            <button type="button" class="button button-primary" (click)="createOpen.set(true)">
-              ＋ {{localization.campaign.createPlan}}
-            </button>
-          }
-        </div>
+            @if (data.canCreate) {
+              <button
+                type="button"
+                class="button"
+                [class]="data.canReview ? 'button-secondary' : 'button-primary'"
+                (click)="createOpen.set(true)"
+              >
+                ＋ {{text.createPlan}}
+              </button>
+            }
+          </div>
+        }
       </header>
+
+      @if (notice(); as message) {
+        <div class="notice" role="status">
+          <span>{{message}}</span>
+          <button
+            type="button"
+            (click)="notice.set(null)"
+            [attr.aria-label]="localization.common.close"
+          >
+            ×
+          </button>
+        </div>
+      }
 
       <nav class="ui-tabs" role="tablist">
         @for (tab of tabs; track tab.status) {
@@ -32,44 +55,98 @@
             [attr.aria-selected]="status === tab.status"
             (click)="selectTab(tab.status)"
           >
+            <app-layout-icon class="tab-icon" [name]="tab.icon" />
             {{tabLabel(tab.status)}}
             <span class="ui-tab-count">{{overview()?.metrics?.[tab.count] ?? 0}}</span>
           </button>
         }
       </nav>
 
-      <form class="ui-filter-bar" (ngSubmit)="refresh(true)">
-        <div class="ui-search-field">
-          <app-layout-icon name="search" />
-          <input
-            type="search"
-            class="input"
-            name="search"
-            [(ngModel)]="search"
-            [placeholder]="localization.campaign.searchPlaceholder"
-            [attr.aria-label]="localization.campaign.searchPlaceholder"
-          />
-        </div>
+      <div class="ui-filter-bar">
+        <app-ui-search-input
+          [value]="search"
+          [placeholder]="text.searchPlaceholder"
+          [clearLabel]="text.clearFilters"
+          (valueChange)="onSearch($event)"
+          (enterPressed)="refresh(true)"
+        />
         <app-ui-select
-          name="objective"
           [options]="objectiveOptions()"
           [ngModel]="objectiveId"
           (ngModelChange)="objectiveId = $event; refresh(true)"
-          [ariaLabel]="localization.campaign.allObjectives"
+          [ariaLabel]="text.colObjective"
+          [searchPlaceholder]="text.searchOption"
         />
-      </form>
+        <app-ui-select
+          [options]="timeOptions()"
+          [ngModel]="period"
+          (ngModelChange)="selectPeriod($event)"
+          [ariaLabel]="text.colPeriod"
+        />
+        <app-ui-select
+          [options]="productOptions()"
+          [ngModel]="workTypeId"
+          (ngModelChange)="workTypeId = $event; refresh(true)"
+          [ariaLabel]="text.product"
+          [searchPlaceholder]="text.searchOption"
+        />
+        @if (departmentOptions().length > 1) {
+          <app-ui-select
+            [options]="departmentOptions()"
+            [ngModel]="departmentId"
+            (ngModelChange)="departmentId = $event; refresh(true)"
+            [ariaLabel]="text.department"
+            [searchPlaceholder]="text.searchOption"
+          />
+        }
+        @if (filtering()) {
+          <button type="button" class="button button-secondary" (click)="clearFilters()">
+            {{text.clearFilters}}
+          </button>
+        }
+      </div>
+      @if (period === 'custom') {
+        <div class="range">
+          <label>
+            {{text.form.from}}
+            <input type="date" class="input" [(ngModel)]="from" (ngModelChange)="selectRange()" />
+          </label>
+          <label>
+            {{text.form.to}}
+            <input
+              type="date"
+              class="input"
+              [(ngModel)]="to"
+              (ngModelChange)="selectRange()"
+              [attr.aria-invalid]="rangeInvalid()"
+            />
+          </label>
+          @if (rangeInvalid()) {
+            <p class="late" role="alert">{{text.rangeInvalid}}</p>
+          }
+        </div>
+      }
 
       @if (loading() && !overview()) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{localization.campaign.loading}}</p>
+          <p>{{text.loading}}</p>
         </div>
       } @else if (failed()) {
         <div class="state-card state-error" role="alert">
-          <p>{{localization.campaign.loadFailed}}</p>
+          <p>{{text.loadFailed}}</p>
           <button type="button" class="button button-secondary" (click)="refresh()">
-            {{localization.campaign.retry}}
+            {{text.retry}}
           </button>
+        </div>
+      } @else if (totalCount() === 0) {
+        <div class="state-card">
+          <p>{{filtering() || status ? text.empty : text.none}}</p>
+          @if (filtering()) {
+            <button type="button" class="button button-secondary" (click)="clearFilters()">
+              {{text.clearFilters}}
+            </button>
+          }
         </div>
       } @else {
         <section class="ui-table-card">
@@ -77,67 +154,80 @@
             <table class="ui-table">
               <thead>
                 <tr>
-                  <th>{{localization.campaign.colCode}}</th>
-                  <th>{{localization.campaign.colName}}</th>
-                  <th>{{localization.campaign.colPeriod}}</th>
-                  <th>{{localization.campaign.colObjective}}</th>
-                  <th class="col-num">{{localization.campaign.colPeople}}</th>
-                  <th>{{localization.campaign.colProgress}}</th>
-                  <th class="col-num">{{localization.campaign.colResult}}</th>
-                  <th>{{localization.campaign.colStatus}}</th>
-                  <th></th>
+                  <th>{{text.colName}}</th>
+                  <th>{{text.colPeriod}}</th>
+                  <th>{{text.colObjective}}</th>
+                  <th>{{text.colProgress}}</th>
+                  <th>{{text.colResult}}</th>
+                  <th>{{text.colUnit}}</th>
+                  <th>{{text.colStatus}}</th>
                 </tr>
               </thead>
               <tbody>
                 @for (campaign of overview()?.campaigns?.items ?? []; track campaign.id) {
                   <tr class="is-clickable" (click)="open(campaign)">
-                    <td class="col-code">{{campaign.code}}</td>
-                    <td class="col-primary">{{campaign.name}}</td>
-                    <td>
-                      {{campaign.startDate | appDate}}&nbsp;– {{campaign.endDate | appDate}}
+                    <td class="col-primary">
+                      <button
+                        type="button"
+                        class="name"
+                        (click)="open(campaign); $event.stopPropagation()"
+                      >
+                        {{campaign.name}}
+                      </button>
+                      <span class="sub">{{campaign.code}}</span>
                     </td>
-                    <td class="col-objective" [title]="campaign.businessObjectiveCode">
-                      {{campaign.businessObjectiveName}}
-                    </td>
-                    <td class="col-num">{{campaign.participantsCount}}</td>
-                    <td>
-                      <span class="progress-track">
-                        <span
-                          class="progress-fill"
-                          [style.width.%]="campaign.progressPercent"
-                        ></span>
-                      </span>
-                      <span class="progress-text">{{handled(campaign)}}</span>
-                    </td>
-                    <td class="col-num">
-                      @if (campaign.status === 'PLANNED') {
-                        <span class="muted">{{localization.campaign.notStarted}}</span>
-                      } @else {
-                        {{result(campaign) ?? localization.campaign.noValue}}
-                        @if (campaign.targetValue === null) {
-                          <span class="muted">{{localization.campaign.noTarget}}</span>
+                    <td [attr.data-label]="text.colPeriod">
+                      <div>
+                        {{campaign.startDate | appDate}} – {{campaign.endDate | appDate}}
+                        @if (days(campaign); as note) {
+                          <span class="sub" [class.late]="note.late">{{note.text}}</span>
                         }
+                      </div>
+                    </td>
+                    <td [attr.data-label]="text.colObjective">
+                      <div class="objective" [title]="campaign.businessObjectiveName">
+                        {{campaign.businessObjectiveName}}
+                      </div>
+                    </td>
+                    <td [attr.data-label]="text.colProgress">
+                      @if (progress(campaign); as row) {
+                        <div>
+                          <span class="track" aria-hidden="true">
+                            <i [style.width.%]="campaign.progressPercent"></i>
+                          </span>
+                          <span class="amount">{{row}}</span>
+                          @if (campaign.status === 'RUNNING') {
+                            <span class="sub" [class.late]="campaign.paceGap < 0">{{pace(campaign)}}</span>
+                          }
+                        </div>
+                      } @else {
+                        <div class="muted">{{imported(campaign)}}</div>
                       }
                     </td>
-                    <td>
-                      <app-status-badge [tone]="badgeTone(campaign.status)">
-                        {{statusLabel(campaign.status)}}
-                      </app-status-badge>
+                    <td [attr.data-label]="text.colResult">
+                      <div>
+                        @if (result(campaign); as row) {
+                          <strong>{{row.actual}}</strong
+                          >{{row.rest}}
+                          @if (row.noTarget) {
+                            <span class="sub">{{text.noTarget}}</span>
+                          }
+                        } @else {
+                          <span class="muted">{{campaign.targetValue === null ? text.noTarget : text.noValue}}</span>
+                        }
+                      </div>
                     </td>
-                    <td class="col-actions">
-                      <a
-                        class="link"
-                        routerLink="/campaigns/detail"
-                        [state]="{ campaignId: campaign.id }"
-                        (click)="$event.stopPropagation()"
-                      >
-                        {{localization.campaign.view}}
-                      </a>
+                    <td [attr.data-label]="text.colUnit">
+                      <div>
+                        {{campaign.ownerDepartmentName ?? text.noValue}}
+                        @if (campaign.ownerDepartmentLevel; as level) {
+                          <span class="sub">{{text.unitLevel[level]}}</span>
+                        }
+                      </div>
                     </td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td class="ui-empty-cell" colspan="9">{{localization.campaign.empty}}</td>
+                    <td [attr.data-label]="text.colStatus">
+                      <app-campaign-status-badge [status]="campaign.status" />
+                    </td>
                   </tr>
                 }
               </tbody>

@@ -1,0 +1,69 @@
+@let text = localization.campaign.approval;
+<div
+  animate.leave="g54-leave-fade"
+  class="modal-backdrop"
+  (click)="close()"
+  (keydown.escape)="close()"
+  role="presentation"
+>
+  <div
+    animate.leave="g54-leave-pop"
+    class="modal-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="campaign-reject-title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="close(); $event.stopPropagation()"
+  >
+    <div class="modal-header">
+      <h2 id="campaign-reject-title">{{text.reject}} {{campaign().code}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        [disabled]="saving()"
+        [attr.aria-label]="localization.common.close"
+        (click)="close()"
+      >
+        ×
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="notice is-error" role="alert">
+        <strong>{{warning()}}</strong>
+      </div>
+      @if (error(); as message) {
+        <div class="notice is-error" role="alert">{{message}}</div>
+      }
+      <div class="field">
+        <label for="campaign-reject-reason">
+          {{text.reason}}
+          <span class="required" aria-hidden="true">*</span>
+        </label>
+        <textarea
+          id="campaign-reject-reason"
+          class="textarea"
+          rows="4"
+          maxlength="1000"
+          [(ngModel)]="reason"
+          [disabled]="saving()"
+          [attr.aria-invalid]="missing()"
+          [attr.aria-describedby]="missing() ? 'campaign-reject-missing' : null"
+        ></textarea>
+        @if (missing()) {
+          <p id="campaign-reject-missing" class="field-error" role="alert">
+            {{text.reasonRequired}}
+          </p>
+        }
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="button button-secondary" [disabled]="saving()" (click)="close()">
+        {{localization.common.close}}
+      </button>
+      <button type="button" class="button button-danger" [disabled]="saving()" (click)="submit()">
+        {{saving() ? text.deciding : text.reject}}
+      </button>
+    </div>
+  </div>
+</div>
