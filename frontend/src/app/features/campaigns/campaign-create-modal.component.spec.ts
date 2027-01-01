@@ -31,6 +31,13 @@ const employee = {
   departmentName: 'KHCN',
 };
 
+const pageOf = (items: unknown[], totalCount = items.length, page = 1) => ({
+  items,
+  totalCount,
+  page,
+  pageSize: 100,
+});
+
 const plan = {
   id: 'c 1',
   code: 'CMP-1',
@@ -89,13 +96,12 @@ describe('CampaignCreateModalComponent', () => {
     await type(fixture, '#campaign-end', '2026-12-31');
     root.querySelector<HTMLInputElement>('.check-row input')!.click();
     fixture.detectChanges();
-    people(root)[0].click();
+    departments(root)[0].click();
     fixture.detectChanges();
   };
 
-  /** The checkboxes of the shown employees, without "select all". */
-  const people = (root: HTMLElement) =>
-    Array.from(root.querySelectorAll<HTMLInputElement>('.check-list input[type="checkbox"]'));
+  const departments = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>('.departments button'));
 
   const chips = (root: HTMLElement) =>
     Array.from(root.querySelectorAll('.chip-text')).map((chip) => chip.textContent);
@@ -150,13 +156,13 @@ describe('CampaignCreateModalComponent', () => {
         pageSize: 100,
       }),
     );
-    employees.list.and.returnValue(
-      of({ items: [employee], totalCount: 1, page: 1, pageSize: 100 }),
-    );
+    employees.list.and.returnValue(of(pageOf([employee])));
     employees.departments.and.returnValue(
       of([
-        { id: 'd1', code: 'KHCN', name: 'Phòng Khách hàng cá nhân', levelType: 2 },
-        { id: 'd2', code: 'CB', name: 'PGD Cửa Bắc', levelType: 2 },
+        { id: 'd1', code: 'KHCN', name: 'Phòng Khách hàng cá nhân', levelType: 1 },
+        { id: 'd2', code: 'CB', name: 'PGD Cửa Bắc', levelType: 1 },
+        { id: 'b1', code: 'CN-HN', name: 'Chi nhánh Hà Nội', levelType: 0 },
+        { id: 't1', code: 'TO-1', name: 'Tổ 1', levelType: 2 },
       ]),
     );
     await TestBed.configureTestingModule({
@@ -188,9 +194,35 @@ describe('CampaignCreateModalComponent', () => {
     submit(fixture);
 
     expect(campaigns.create).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
-      'Vui lòng nhập đủ',
-    );
+    const errors = [...fixture.nativeElement.querySelectorAll('.field-error')];
+    expect(errors.map((error) => error.textContent)).toEqual([
+      'Chọn mục tiêu kinh doanh.',
+      'Nhập tên chiến dịch.',
+      'Chọn ngày.',
+      'Chọn ngày.',
+      'Chọn một sản phẩm.',
+      'Thêm ít nhất một người tham gia.',
+    ]);
+  });
+
+  it('finds a product with or without accents and keeps the chosen one', async () => {
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    const products = () =>
+      Array.from(root.querySelectorAll('.products .wt-name')).map((name) => name.textContent);
+
+    await type(fixture, '#campaign-product-search', 'mo tai');
+    expect(products()).toEqual(['Mở tài khoản']);
+    root.querySelector<HTMLInputElement>('.products input')!.click();
+    fixture.detectChanges();
+
+    await type(fixture, '#campaign-product-search', 'Tiền gửi');
+    expect(products()).toEqual(['Mở tài khoản', 'Tiền gửi']);
+    expect(root.querySelector<HTMLInputElement>('.products input')!.checked).toBeTrue();
+
+    await type(fixture, '#campaign-product-search', 'zzz');
+    expect(products()).toEqual(['Mở tài khoản']);
+    expect(root.textContent).toContain('Không tìm thấy sản phẩm.');
   });
 
   it('rejects an end date before the start date', async () => {
@@ -201,6 +233,7 @@ describe('CampaignCreateModalComponent', () => {
     submit(fixture);
 
     expect(campaigns.create).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Đến ngày phải sau Từ ngày.');
   });
 
   it('creates the plan with the chosen work types and participants and emits it', async () => {
@@ -270,46 +303,56 @@ describe('CampaignCreateModalComponent', () => {
     await fixture.whenStable();
 
     expect(root.querySelector<HTMLInputElement>('#campaign-target')?.disabled).toBeTrue();
-    expect(root.textContent).toContain('Giám đốc chi nhánh sẽ không duyệt được');
+    expect(root.textContent).toContain('Giám đốc không duyệt được');
   });
 
-  it('keeps people already picked when the department changes, and selects the whole list', async () => {
+  it('adds and removes a whole department, every page of it, and keeps the others', async () => {
+    employees.list.and.callFake(({ departmentId, page }: { departmentId: string; page: number }) =>
+      of(
+        departmentId === 'd1'
+          ? pageOf([employee])
+          : pageOf([page === 1 ? person('e2', 'An') : person('e3', 'Bình')], 101, page),
+      ),
+    );
     const fixture = await open();
     const root: HTMLElement = fixture.nativeElement;
-    people(root)[0].click();
-    employees.list.and.returnValue(
-      of({
-        items: [person('e2', 'An'), person('e3', 'Bình')],
-        totalCount: 2,
-        page: 1,
-        pageSize: 100,
-      }),
-    );
+    const [first, second] = departments(root);
 
-    await type(fixture, 'select[name="department"]', 'd2');
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    fixture.detectChanges();
-    expect(employees.list.calls.mostRecent().args[0]).toEqual({
-      keyword: '',
-      departmentId: 'd2',
-      includeSubDepartments: true,
-      status: 'ACTIVE',
-      pageSize: 100,
-    });
-
-    const all = root.querySelector<HTMLInputElement>('.check-row > input + strong')!
-      .previousElementSibling as HTMLInputElement;
-    all.click();
+    expect(departments(root).length).toBe(2);
+    expect(second.textContent).toContain('PGD Cửa Bắc (2)');
+    first.click();
+    second.click();
     fixture.detectChanges();
     expect(chips(root)).toEqual(['Phạm Thu Hà', 'An', 'Bình']);
+    expect(second.getAttribute('aria-pressed')).toBe('true');
 
-    all.click();
+    second.click();
     fixture.detectChanges();
     expect(chips(root)).toEqual(['Phạm Thu Hà']);
 
     root.querySelector<HTMLButtonElement>('.chip button')!.click();
     fixture.detectChanges();
     expect(chips(root)).toEqual([]);
+  });
+
+  it('searches employees on the server and adds the one picked', async () => {
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.matches')).toBeNull();
+
+    await type(fixture, 'input[name="keyword"]', 'hà');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture.detectChanges();
+    expect(employees.list.calls.mostRecent().args[0]).toEqual({
+      keyword: 'hà',
+      status: 'ACTIVE',
+      pageSize: 8,
+    });
+    root.querySelector<HTMLButtonElement>('.matches button')!.click();
+    fixture.detectChanges();
+
+    expect(chips(root)).toEqual(['Phạm Thu Hà']);
+    expect(root.querySelector('.matches')).toBeNull();
   });
 
   it('edits a plan from its stored values, with the code and objective locked', async () => {
@@ -320,10 +363,10 @@ describe('CampaignCreateModalComponent', () => {
     const created = jasmine.createSpy('created');
     fixture.componentInstance.created.subscribe(created);
 
-    expect(root.querySelector('h2')?.textContent).toContain('Sửa kế hoạch');
-    expect(root.textContent).toContain('Không đổi được sau khi tạo');
+    expect(root.querySelector('h2')?.textContent).toMatch(/Sửa kế hoạch\s+CMP-1/);
+    expect(root.querySelector<HTMLSelectElement>('#campaign-objective')!.disabled).toBeTrue();
     expect(chips(root)).toEqual(['Trần Văn Nam']);
-    people(root)[0].click();
+    departments(root)[0].click();
     fixture.detectChanges();
     submit(fixture);
 

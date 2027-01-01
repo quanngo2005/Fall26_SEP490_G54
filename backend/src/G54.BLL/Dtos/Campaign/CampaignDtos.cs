@@ -7,6 +7,13 @@ namespace G54.BLL.Dtos.Campaign;
 // Campaign Query & Detail DTOs (SCR-CMP-01 & SCR-CMP-02)
 // =========================================================================
 
+/// <summary>More filters of the campaign list; <c>From</c>/<c>To</c> keep the campaigns that overlap the range.</summary>
+public sealed record CampaignListFilter(Guid? WorkTypeId = null, Guid? DepartmentId = null, DateOnly? From = null, DateOnly? To = null);
+
+public sealed record CampaignWorkTypeOptionDto(Guid Id, string Name);
+
+public sealed record CampaignDepartmentOptionDto(Guid Id, string Name, string Level);
+
 public sealed record CampaignSummaryDto(
     Guid Id,
     string Code,
@@ -35,7 +42,9 @@ public sealed record CampaignSummaryDto(
     int CustomerHandled = 0,
     int CustomerClosed = 0,
     int BlockingIssueCount = 0,
-    int WarningIssueCount = 0);
+    int WarningIssueCount = 0,
+    string? OwnerDepartmentName = null,
+    string? OwnerDepartmentLevel = null);
 
 public sealed record CampaignObjectiveDto(
     Guid Id,
@@ -112,7 +121,10 @@ public sealed record CampaignDetailDto(
     string? TargetUnit = null,
     decimal? TargetValue = null,
     decimal? ActualValue = null,
-    IReadOnlyList<CampaignApprovalIssueDto>? ApprovalIssues = null);
+    IReadOnlyList<CampaignApprovalIssueDto>? ApprovalIssues = null,
+    string? OwnerDepartmentName = null,
+    string? OwnerDepartmentLevel = null,
+    string? CreatedByName = null);
 
 public sealed record CampaignOverviewMetricsDto(
     int TotalCampaigns,
@@ -127,7 +139,11 @@ public sealed record CampaignListOverviewDto(
     CampaignOverviewMetricsDto Metrics,
     PagedResult<CampaignSummaryDto> Campaigns,
     bool CanCreate,
-    bool CanReview);
+    bool CanReview,
+    DateOnly BusinessDate,
+    int PendingApprovalCount,
+    IReadOnlyList<CampaignWorkTypeOptionDto> WorkTypeOptions,
+    IReadOnlyList<CampaignDepartmentOptionDto> DepartmentOptions);
 
 // =========================================================================
 // Campaign Command DTOs

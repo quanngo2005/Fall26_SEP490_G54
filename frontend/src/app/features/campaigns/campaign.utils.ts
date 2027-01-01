@@ -20,6 +20,30 @@ export function worksProgress(generated: number, completed: number): number | nu
   return generated > 0 ? Math.round((completed * 100) / generated) : null;
 }
 
+/** Text made comparable for a search: trimmed, lower case and without Vietnamese accents. */
+export function foldText(text: string): string {
+  return text.trim().toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+const DAY_MS = 86_400_000;
+
+/** Whole days from one YYYY-MM-DD to another; negative when the second is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / DAY_MS;
+}
+
+export type CampaignPeriod = '' | 'month' | 'quarter' | 'year' | 'custom';
+
+/** First and last day of this month, quarter or year; empty when the preset sets no range. */
+export function periodRange(period: CampaignPeriod, today: string): { from: string; to: string } {
+  const months = { month: 1, quarter: 3, year: 12 }[period as 'month' | 'quarter' | 'year'];
+  if (!months || !today) return { from: '', to: '' };
+  const [year, month] = today.split('-').map(Number);
+  const first = Math.floor((month - 1) / months) * months;
+  const iso = (date: number) => new Date(date).toISOString().slice(0, 10);
+  return { from: iso(Date.UTC(year, first, 1)), to: iso(Date.UTC(year, first + months, 0)) };
+}
+
 const UNIT_KEYS = { TK: 'account', KH: 'customer', thẻ: 'card', HĐ: 'contract' } as const;
 
 /** A KPI unit in words; VND reads as tỷ đồng (or triệu đồng). */

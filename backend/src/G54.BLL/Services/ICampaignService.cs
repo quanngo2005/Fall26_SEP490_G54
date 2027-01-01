@@ -11,6 +11,7 @@ public interface ICampaignService
         int page,
         int pageSize,
         Guid currentUserId,
+        CampaignListFilter? filter = null,
         CancellationToken cancellationToken = default);
 
     Task<CampaignDetailDto> GetCampaignByIdAsync(

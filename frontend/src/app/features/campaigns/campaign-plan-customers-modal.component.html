@@ -1,0 +1,95 @@
+@let text = localization.campaign.approval;
+<div
+  animate.leave="g54-leave-fade"
+  class="modal-backdrop"
+  (click)="closed.emit()"
+  (keydown.escape)="closed.emit()"
+  role="presentation"
+>
+  <div
+    animate.leave="g54-leave-pop"
+    class="modal-dialog is-wide"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="plan-customers-title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="closed.emit(); $event.stopPropagation()"
+  >
+    <div class="modal-header">
+      <h2 id="plan-customers-title">{{text.customers}} · {{campaign().code}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="localization.common.close"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </div>
+    <div class="modal-body" [attr.aria-busy]="loading()">
+      <app-ui-search-input
+        [value]="search"
+        [placeholder]="text.searchCustomers"
+        [clearLabel]="localization.campaign.clearFilters"
+        (valueChange)="onSearch($event)"
+      />
+      @if (failed()) {
+        <div class="notice is-error" role="alert">
+          <span>{{text.customersFailed}}</span>
+          <button type="button" class="button button-secondary" (click)="goToPage(page())">
+            {{localization.campaign.retry}}
+          </button>
+        </div>
+      } @else if (customers(); as list) {
+        @if (list.items.length) {
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead>
+                <tr>
+                  <th>{{text.colCustomer}}</th>
+                  <th>{{text.colCif}}</th>
+                  <th>{{text.colPhone}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (customer of list.items; track customer.id) {
+                  <tr>
+                    <td>
+                      <strong>{{customer.customerName}}</strong>
+                    </td>
+                    <td>
+                      @if (customer.customerCif) {
+                        {{customer.customerCif}}
+                      } @else {
+                        <span class="muted">{{localization.campaignCustomers.noCif}}</span>
+                      }
+                    </td>
+                    <td>{{customer.phone ?? localization.campaign.noValue}}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-table-pagination
+            [page]="page()"
+            [pageSize]="pageSize"
+            [totalCount]="list.totalCount"
+            [rangeText]="rangeText(list.totalCount)"
+            [disabled]="loading()"
+            (pageChange)="goToPage($event)"
+          />
+        } @else {
+          <p class="muted" role="status">{{text.noCustomerFound}}</p>
+        }
+      } @else {
+        <p class="muted" role="status">{{localization.campaign.loading}}</p>
+      }
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="button button-secondary" (click)="closed.emit()">
+        {{localization.common.close}}
+      </button>
+    </div>
+  </div>
+</div>

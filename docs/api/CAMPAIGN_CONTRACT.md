@@ -59,9 +59,12 @@ This contract specifies the canonical backend API for **Business Campaigns (Chi�
 Gets paginated list of campaigns with summary metrics.
 
 **Query Parameters:**
-- `search` (string, optional): Search keyword matching campaign code or name.
+- `search` (string, optional): Keyword matching the campaign code or name, ignoring case and Vietnamese accents.
 - `status` (string, optional): Filter by `PLANNED`, `RUNNING`, `PAUSED`, `COMPLETED`, `CANCELLED`.
 - `objectiveId` (Guid, optional): Filter by Business Objective ID.
+- `workTypeId` (Guid, optional): Campaigns of this product (work type).
+- `departmentId` (Guid, optional): Campaigns owned by exactly this unit, without its child units. One outside the caller's scope gives an empty list.
+- `from`, `to` (`YYYY-MM-DD`, optional, each may be sent alone): Campaigns whose `startDate`–`endDate` overlaps the range. `to` before `from` is `400 VALIDATION_ERROR`.
 - `page` (int, optional, default: `1`): 1-based page number.
 - `pageSize` (int, optional, default: `20`, max: `100`): Page size.
 
@@ -72,6 +75,10 @@ Gets paginated list of campaigns with summary metrics.
   "data": {
     "canCreate": true,
     "canReview": true,
+    "businessDate": "2026-10-20",
+    "pendingApprovalCount": 1,
+    "workTypeOptions": [{ "id": "w1a2b3c4-0000-0000-0000-000000000001", "name": "Mở sổ tiết kiệm" }],
+    "departmentOptions": [{ "id": "d1a2b3c4-0000-0000-0000-000000000001", "name": "PGD Cửa Bắc", "level": "DEPARTMENT" }],
     "metrics": {
       "totalCampaigns": 4,
       "runningCampaigns": 3,
@@ -111,6 +118,8 @@ Gets paginated list of campaigns with summary metrics.
           "customerClosed": 40,
           "blockingIssueCount": 0,
           "warningIssueCount": 0,
+          "ownerDepartmentName": "PGD Cửa Bắc",
+          "ownerDepartmentLevel": "DEPARTMENT",
           "updatedAt": "2026-10-20T10:00:00Z"
         }
       ],
@@ -131,6 +140,16 @@ Gets paginated list of campaigns with summary metrics.
 and the detail compute every one of these figures with the same function, so they are always equal.
 `blockingIssueCount` and `warningIssueCount` count the approval issues of a `PLANNED` campaign by `code`, not by person
 (§3.4); `0` for any other status.
+
+- `metrics`: the campaign and task counts follow every filter except `status`, so the count of each status tab equals the
+  `totalCount` of that tab. `slowCampaignCount` also follows `status`, as before.
+- `businessDate`: today by the server (UTC+7), for day counts and period presets on the screen.
+- `pendingApprovalCount`: `PLANNED` campaigns the caller can read, whatever the filters.
+- `workTypeOptions`: the products of the campaigns the caller can read, by name. `departmentOptions`: the active units the
+  caller can filter by (branch and departments; a team only when it owns a campaign), empty when the caller reads at
+  `Dept` scope. Neither follows the filters.
+- `ownerDepartmentName`, `ownerDepartmentLevel` (`BRANCH | DEPARTMENT | TEAM`): the unit that owns the campaign, both
+  `null` when it is not known. The detail (§3.2) returns them too.
 
 ---
 
@@ -221,6 +240,8 @@ rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` w
 - `targetValue`: the campaign's own target; when it has none, the sum of `work.target_value` of its works (`null` when no
   work has one or the campaign has no KPI). `actualValue`: see `BRANCH_DASHBOARD_CONTRACT.md` section 3.
   `kpiName` / `targetUnit` name the KPI both are measured by.
+- `ownerDepartmentName`, `ownerDepartmentLevel`: as in the list (§3.1). `createdByName`: who sent the plan, `null` for
+  campaigns from before it was recorded. `updatedAt` of a `PLANNED` campaign is the day it was last sent.
 - `canGenerateBatchWork`: `true` only when the campaign is `RUNNING`.
 - `approvalIssues`: what the plan still needs before approval (§3.4). Empty unless the campaign is `PLANNED`.
 - **New customers.** `KPI_NEW_CUST` is credited by the CIF opening, not by Work. Each `RECORDED` credit counts for at most

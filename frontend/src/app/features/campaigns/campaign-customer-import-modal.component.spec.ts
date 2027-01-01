@@ -6,7 +6,7 @@ import { CampaignDetail } from '../../core/campaign.models';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { CampaignCustomerImportModalComponent } from './campaign-customer-import-modal.component';
 
-const campaign = { id: 'c1', code: 'CMP-2026-06' } as unknown as CampaignDetail;
+const campaign = { id: 'c1', code: 'CMP-2026-06', status: 'PLANNED' } as unknown as CampaignDetail;
 
 const preview = (invalid: number, valid: number): CustomerImportPreview => ({
   fileName: 'khach-hang.xlsx',
@@ -38,9 +38,9 @@ describe('CampaignCustomerImportModalComponent', () => {
     'downloadTemplate',
   ]);
 
-  const open = async () => {
+  const open = async (status = 'PLANNED') => {
     const fixture = TestBed.createComponent(CampaignCustomerImportModalComponent);
-    fixture.componentRef.setInput('campaign', campaign);
+    fixture.componentRef.setInput('campaign', { ...campaign, status });
     fixture.detectChanges();
     await fixture.whenStable();
     return fixture;
@@ -89,9 +89,11 @@ describe('CampaignCustomerImportModalComponent', () => {
     fixture.detectChanges();
 
     expect(api.importPreview).toHaveBeenCalled();
-    expect(root.querySelector('.row-invalid')?.textContent).toContain(
-      'Dòng 15, cột Customer CIF: bắt buộc',
-    );
+    const rows = root.querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('Thêm mới');
+    expect(rows[1].querySelector('td')?.textContent).toBe('15');
+    expect(rows[1].querySelector('.row-error')?.textContent).toBe('Customer CIF: bắt buộc');
+    expect(root.querySelector('.import-summary')?.textContent).toMatch(/Thêm mới 1 .*Lỗi\s+1/s);
     expect(root.querySelector('.check-row')?.textContent).toContain('Bỏ qua 1 dòng lỗi');
   });
 
@@ -103,8 +105,6 @@ describe('CampaignCustomerImportModalComponent', () => {
     primary(root).click();
     fixture.detectChanges();
 
-    root.querySelector<HTMLInputElement>('.check-row input')!.click();
-    fixture.detectChanges();
     expect(primary(root).disabled).toBe(true);
 
     root.querySelector<HTMLInputElement>('.check-row input')!.click();
@@ -114,7 +114,7 @@ describe('CampaignCustomerImportModalComponent', () => {
 
     expect(api.importCommit).toHaveBeenCalled();
     expect(root.querySelector('.notice')?.textContent).toContain(
-      'Đã tạo 1, cập nhật 0, bỏ qua 1 dòng lỗi',
+      'Đã thêm 1 khách, cập nhật 0, bỏ qua 1 dòng lỗi',
     );
   });
 
@@ -141,10 +141,48 @@ describe('CampaignCustomerImportModalComponent', () => {
     expect(rows[1]).toContain('Chưa có CIF');
     expect(rows[1]).not.toContain('Khớp khách');
     expect(rows[2]).toContain('Khớp khách đã có theo số điện thoại 0936552018');
+  });
 
+  it('marks a row the API warns about, which is still imported', async () => {
+    const base = preview(0, 1);
+    const warning = { column: 'Customer CIF', code: 'X', message: 'Đang có trong CMP-2' };
+    api.importPreview.and.returnValue(
+      of({ ...base, rows: [{ ...base.rows[0], warnings: [warning] }] }),
+    );
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    chooseFile(root, 'khach-hang.xlsx');
+    fixture.detectChanges();
     primary(root).click();
     fixture.detectChanges();
-    expect(root.textContent).toContain('1 khách mới chưa có CIF');
+
+    expect(root.querySelector('tbody .status-badge')?.textContent).toBe('Cảnh báo');
+    expect(root.querySelector('tbody')?.textContent).toContain('Đang có trong CMP-2');
+    expect(primary(root).textContent).toContain('Nhập 1 khách');
+    expect(primary(root).disabled).toBe(false);
+  });
+
+  it('offers to allocate after importing into a running campaign only', async () => {
+    api.importPreview.and.returnValue(of(preview(0, 1)));
+    for (const [status, label, event] of [
+      ['RUNNING', 'Phân bổ', 'allocate'],
+      ['PLANNED', 'Đóng', 'committed'],
+    ] as const) {
+      const fixture = await open(status);
+      const root: HTMLElement = fixture.nativeElement;
+      const emitted = jasmine.createSpy(event);
+      fixture.componentInstance[event].subscribe(emitted);
+      chooseFile(root, 'khach-hang.xlsx');
+      fixture.detectChanges();
+      primary(root).click();
+      fixture.detectChanges();
+      primary(root).click();
+      fixture.detectChanges();
+
+      expect(primary(root).textContent).toContain(label);
+      primary(root).click();
+      expect(emitted).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('cannot commit a file with no valid rows', async () => {

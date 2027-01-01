@@ -56,42 +56,39 @@ public sealed partial class CampaignService(
         int page,
         int pageSize,
         Guid currentUserId,
+        CampaignListFilter? filter = null,
         CancellationToken cancellationToken = default)
     {
+        if (filter?.To < filter?.From)
+        {
+            throw new ValidationException("Đến ngày không được nhỏ hơn Từ ngày.");
+        }
+
         var safePage = Math.Max(page, 1);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
 
-        var readable = await access.QueryAsync(currentUserId, "read", PermissionScopes.Dept, cancellationToken);
-        var allCampaigns = readable.AsNoTracking();
+        var readScope = await access.ResolveAsync(currentUserId, "read", cancellationToken);
+        readScope.Require(PermissionScopes.Dept);
+        var readable = readScope.Filter(db.BusinessCampaigns).AsNoTracking();
         var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
 
-        var totalCampaigns = await allCampaigns.CountAsync(cancellationToken);
-        var runningCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Running, cancellationToken);
-        var plannedCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Planned, cancellationToken);
-        var completedCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Completed, cancellationToken);
+        var matching = await FilterAsync(readable, search, objectiveId, filter, cancellationToken);
 
-        var scopedWorks = allCampaigns.SelectMany(c => c.Works);
+        var totalCampaigns = await matching.CountAsync(cancellationToken);
+        var runningCampaigns = await matching.CountAsync(c => c.Status == BusinessCampaignStatus.Running, cancellationToken);
+        var plannedCampaigns = await matching.CountAsync(c => c.Status == BusinessCampaignStatus.Planned, cancellationToken);
+        var completedCampaigns = await matching.CountAsync(c => c.Status == BusinessCampaignStatus.Completed, cancellationToken);
+
+        var scopedWorks = matching.SelectMany(c => c.Works);
         var totalTasksGenerated = await scopedWorks.CountAsync(cancellationToken);
         var totalCompletedTasks = await scopedWorks.CountAsync(
             w => WorkStatusGroups.Completed.Contains(w.Status),
             cancellationToken);
 
-        var query = allCampaigns;
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var keyword = search.Trim();
-            query = query.Where(c => c.Code.Contains(keyword) || c.Name.Contains(keyword) || (c.Description != null && c.Description.Contains(keyword)));
-        }
-
+        var query = matching;
         if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<BusinessCampaignStatus>(status.Trim(), true, out var parsedStatus))
         {
             query = query.Where(c => c.Status == parsedStatus);
-        }
-
-        if (objectiveId.HasValue)
-        {
-            query = query.Where(c => c.BusinessObjectiveId == objectiveId.Value);
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -138,7 +135,9 @@ public sealed partial class CampaignService(
                 0,
                 0,
                 0,
-                0))
+                0,
+                c.OwnerDepartment != null ? c.OwnerDepartment.Name : null,
+                c.OwnerDepartment != null ? c.OwnerDepartment.LevelType.ToString().ToUpperInvariant() : null))
             .ToListAsync(cancellationToken);
         items = await AddIssueCountsAsync(await AddPaceAsync(items, today, cancellationToken), cancellationToken);
 
@@ -146,7 +145,11 @@ public sealed partial class CampaignService(
             metrics,
             new PagedResult<CampaignSummaryDto>(items, totalCount, safePage, safePageSize),
             manageScope.CanCreate,
-            manageScope.CanReview);
+            manageScope.CanReview,
+            today,
+            await readable.CountAsync(c => c.Status == BusinessCampaignStatus.Planned, cancellationToken),
+            await GetWorkTypeOptionsAsync(readable, cancellationToken),
+            await GetDepartmentOptionsAsync(readScope, readable, cancellationToken));
     }
 
     public async Task<CampaignDetailDto> GetCampaignByIdAsync(
@@ -164,6 +167,8 @@ public sealed partial class CampaignService(
         var campaign = await campaigns
             .AsNoTracking()
             .Include(c => c.BusinessObjective)
+            .Include(c => c.OwnerDepartment)
+            .Include(c => c.CreatedByEmployee)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
         if (campaign is null)
@@ -259,7 +264,10 @@ public sealed partial class CampaignService(
             figures.Kpi?.Unit,
             figures.Target,
             figures.Actual,
-            issuesOf.GetValueOrDefault(id, []));
+            issuesOf.GetValueOrDefault(id, []),
+            campaign.OwnerDepartment?.Name,
+            campaign.OwnerDepartment?.LevelType.ToString().ToUpperInvariant(),
+            campaign.CreatedByEmployee?.FullName);
     }
 
     public async Task<CampaignDetailDto> CreateCampaignAsync(

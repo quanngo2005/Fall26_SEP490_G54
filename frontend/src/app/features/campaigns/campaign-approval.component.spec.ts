@@ -44,6 +44,8 @@ const summary = (id: string, code: string): CampaignSummary => ({
   customerClosed: 0,
   blockingIssueCount: 0,
   warningIssueCount: 0,
+  ownerDepartmentName: 'Phòng Khách hàng',
+  ownerDepartmentLevel: 'DEPARTMENT',
 });
 
 const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
@@ -90,6 +92,9 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
   targetValue: 60,
   actualValue: 0,
   approvalIssues: [],
+  ownerDepartmentName: 'Phòng Khách hàng',
+  ownerDepartmentLevel: 'DEPARTMENT',
+  createdByName: 'Trần Quản Lý',
   ...overrides,
 });
 
@@ -112,7 +117,7 @@ const overview = (items: CampaignSummary[]) => ({
   },
   canCreate: true,
   canReview: true,
-  campaigns: { items, totalCount: items.length, page: 1, pageSize: 50 },
+  campaigns: { items, totalCount: items.length, page: 1, pageSize: 20 },
 });
 
 describe('CampaignApprovalComponent', () => {
@@ -174,7 +179,7 @@ describe('CampaignApprovalComponent', () => {
     const rows = root.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('45 tỷ đồng');
-    expect(rows[1].textContent).toContain('Chưa đặt chỉ tiêu');
+    expect(rows[1].textContent).toContain('Chưa đặt');
     expect(api.detail).not.toHaveBeenCalled();
   });
 
@@ -182,47 +187,30 @@ describe('CampaignApprovalComponent', () => {
     const { harness, root } = await open();
     const router = TestBed.inject(Router);
 
-    button(root, 'Thẩm định')?.click();
+    button(root, 'Xem xét')?.click();
     await harness.fixture.whenStable();
     harness.detectChanges();
     expect(router.url).toBe('/campaigns/approval?view=record');
     expect(api.detail).toHaveBeenCalledOnceWith('c1');
-    expect(root.querySelector('h1')?.textContent).toContain('CMP-1 – Plan c1');
-    expect(root.querySelector('.facts')?.textContent).toContain('60 tài khoản');
+    expect(root.querySelector('h1')?.textContent).toBe('Plan c1');
+    expect(root.querySelector('.record-title')?.textContent).toContain('CMP-1');
+    expect(root.querySelector('app-campaign-plan-info')?.textContent).toMatch(/60\s+tài khoản/);
 
-    root.querySelector<HTMLButtonElement>('.record-title button')!.click();
+    button(root, 'Trở về bảng chờ duyệt')?.click();
     await harness.fixture.whenStable();
     harness.detectChanges();
     expect(router.url).toBe('/campaigns/approval');
     expect(root.querySelectorAll('tbody tr').length).toBe(2);
   });
 
-  it('breaks participants down by job position', async () => {
-    const person = (employeeId: string, jobPositionTitle: string | null) => ({
-      employeeId,
-      employeeCode: employeeId,
-      fullName: employeeId,
-      jobPositionTitle,
-      departmentName: null,
-      assignedTasksCount: 0,
-      completedTasksCount: 0,
-    });
-    api.detail.and.callFake((id: string) =>
-      of(
-        detail(id, {
-          participants: [
-            person('a', 'SO'),
-            person('b', 'SO'),
-            person('c', 'QA'),
-            person('d', null),
-          ],
-        }),
-      ),
-    );
+  it('goes back to the campaign list when the plan was opened from there', async () => {
+    const { harness, root } = await open({ campaignId: 'c1', from: 'list' });
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
 
-    const { root } = await open({ campaignId: 'c1' });
+    button(root, 'Trở về danh sách chiến dịch')?.click();
+    await harness.fixture.whenStable();
 
-    expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 QA)');
+    expect(navigate).toHaveBeenCalledWith(['/campaigns'], { replaceUrl: true });
   });
 
   it('opens the campaign passed in the navigation state, with no id in the URL', async () => {
@@ -239,12 +227,12 @@ describe('CampaignApprovalComponent', () => {
     const { harness, root } = await open({ campaignId: 'c1' });
     api.list.and.returnValue(of(overview([summary('c2', 'CMP-2')])));
 
-    button(root, 'Duyệt kế hoạch')?.click();
+    button(root, 'Duyệt')?.click();
     await harness.fixture.whenStable();
     harness.detectChanges();
 
     expect(api.decide).toHaveBeenCalledWith('c1', { decision: 'APPROVE', note: null });
-    expect(root.textContent).toContain('Đã phê duyệt');
+    expect(root.textContent).toContain('Đã duyệt CMP-1.');
     expect(root.querySelectorAll('tbody tr').length).toBe(1);
   });
 
@@ -270,15 +258,13 @@ describe('CampaignApprovalComponent', () => {
 
   it('locks approval while a blocking issue is left but still allows rejecting', async () => {
     api.detail.and.callFake((id: string) => of(detail(id, { approvalIssues: [targetMissing] })));
-    const { harness, component, root } = await open({ campaignId: 'c1' });
+    const { root } = await open({ campaignId: 'c1' });
 
-    expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
+    expect((button(root, 'Duyệt') as HTMLButtonElement).disabled).toBeTrue();
     expect(root.querySelector('#approval-blocked')?.textContent).toContain('Còn 1 lỗi chặn');
     expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain(
       'Chưa đặt chỉ tiêu chiến dịch',
     );
-    (component as unknown as { note: string }).note = 'Thiếu chỉ tiêu';
-    harness.detectChanges();
     expect((button(root, 'Từ chối') as HTMLButtonElement).disabled).toBeFalse();
   });
 
@@ -291,37 +277,38 @@ describe('CampaignApprovalComponent', () => {
     const { harness, root } = await open({ campaignId: 'c1' });
     api.detail.and.callFake((id: string) => of(detail(id, { approvalIssues: [targetMissing] })));
 
-    button(root, 'Duyệt kế hoạch')?.click();
+    button(root, 'Duyệt')?.click();
     await harness.fixture.whenStable();
     harness.detectChanges();
 
     expect(root.querySelector('.notice.is-error')?.textContent).toContain('dữ liệu vừa thay đổi');
-    expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
+    expect((button(root, 'Duyệt') as HTMLButtonElement).disabled).toBeTrue();
   });
 
-  it('requires a note to reject', async () => {
-    api.decide.and.returnValue(
-      of({ campaignId: 'c1', status: 'CANCELLED', decidedAt: '', message: 'Đã từ chối' }),
-    );
-    const { harness, component, root } = await open({ campaignId: 'c1' });
-    const reject = () => button(root, 'Từ chối') as HTMLButtonElement;
+  it('rejects through the modal and returns to the queue', async () => {
+    api.decide.and.returnValue(of({ campaignId: 'c1', status: 'CANCELLED', decidedAt: '' }));
+    const { harness, root } = await open({ campaignId: 'c1' });
 
-    expect(reject().disabled).toBeTrue();
-
-    (component as unknown as { note: string }).note = 'Thiếu chỉ tiêu';
+    button(root, 'Từ chối')?.click();
     harness.detectChanges();
-    expect(reject().disabled).toBeFalse();
+    const reason = root.querySelector<HTMLTextAreaElement>('#campaign-reject-reason')!;
+    reason.value = 'Thiếu chỉ tiêu';
+    reason.dispatchEvent(new Event('input'));
+    root.querySelector<HTMLButtonElement>('.modal-footer .button-danger')!.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
 
-    reject().click();
     expect(api.decide).toHaveBeenCalledWith('c1', { decision: 'REJECT', note: 'Thiếu chỉ tiêu' });
+    expect(root.textContent).toContain('Đã từ chối CMP-1.');
+    expect(root.querySelectorAll('tbody tr').length).toBe(2);
   });
 
-  it('disables the decision when the user cannot approve', async () => {
+  it('shows no decision button to a user who cannot approve', async () => {
     api.detail.and.callFake((id: string) => of(detail(id, { canApprove: false })));
     const { root } = await open({ campaignId: 'c1' });
 
-    expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
-    expect(root.querySelector('.hint')).not.toBeNull();
+    expect(root.querySelector('app-campaign-plan-info')).not.toBeNull();
+    expect(root.querySelector('.actions')).toBeNull();
   });
 
   it('shows the server message when the decision fails', async () => {
@@ -330,18 +317,18 @@ describe('CampaignApprovalComponent', () => {
     );
     const { harness, root } = await open({ campaignId: 'c1' });
 
-    button(root, 'Duyệt kế hoạch')?.click();
+    button(root, 'Duyệt')?.click();
     harness.detectChanges();
 
     expect(root.querySelector('.notice.is-error')?.textContent).toContain('Maker không được duyệt');
-    expect(root.querySelector('h1')?.textContent).toContain('CMP-1');
+    expect(root.querySelector('h1')?.textContent).toBe('Plan c1');
   });
 
   it('shows an empty state when nothing is pending', async () => {
     api.list.and.returnValue(of(overview([])));
     const { root } = await open();
 
-    expect(button(root, 'Thẩm định')).toBeUndefined();
+    expect(button(root, 'Xem xét')).toBeUndefined();
     expect(root.textContent).toContain('Không có kế hoạch nào đang chờ duyệt');
   });
 

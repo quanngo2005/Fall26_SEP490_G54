@@ -1,41 +1,96 @@
-/* Table cells and tabs, filters and pagination come from the shared Common UI Kit (data-table.scss). */
-.progress-text,
-.muted {
+/* Table, tabs, filters and pagination come from the shared Common UI Kit (data-table.scss). */
+.tab-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  margin: -4px 0 14px;
+
+  label {
+    display: grid;
+    gap: 4px;
+    width: 200px;
+    color: #64748b;
+    font-size: 13px;
+  }
+
+  p {
+    margin: 0 0 10px;
+    font-size: 13px;
+  }
+}
+
+.name {
+  border: 0;
+  background: none;
+  color: #0f172a;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  text-align: left;
+}
+
+.name:hover {
+  text-decoration: underline;
+}
+
+.sub {
   display: block;
-  white-space: nowrap;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
 }
 
 .muted {
   color: #64748b;
 }
 
-.col-primary,
-.col-objective {
-  min-width: 124px;
+.late {
+  color: #be123c;
 }
 
-.progress-track {
+.col-primary {
+  min-width: 160px;
+}
+
+.objective {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.track {
   display: block;
-  min-width: 120px;
-  margin-bottom: 4px;
+  width: 120px;
   height: 6px;
   overflow: hidden;
+  margin-bottom: 4px;
   border-radius: 9999px;
   background: #e2e8f0;
+
+  i {
+    display: block;
+    height: 100%;
+    background: #0e7490;
+  }
 }
 
-.progress-fill {
-  display: block;
-  height: 100%;
-  background: #0e7490;
-}
+/* Phone: the cards themselves are in campaign-cards.scss. */
+@media (max-width: 720px) {
+  .range label {
+    width: 100%;
+  }
 
-.link {
-  color: #1d4ed8;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.link:hover {
-  text-decoration: underline;
+  .track {
+    margin-left: auto;
+  }
 }

@@ -305,6 +305,7 @@
       [campaign]="campaign()"
       (closed)="importOpen.set(false)"
       (committed)="onImported()"
+      (allocate)="onImported(); allocateOpen.set(true)"
     />
   }
   @if (allocateOpen()) {

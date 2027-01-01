@@ -96,6 +96,9 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
   targetValue: 45e9,
   actualValue: 31.5e9,
   approvalIssues: [],
+  ownerDepartmentName: 'Phòng Khách hàng',
+  ownerDepartmentLevel: 'DEPARTMENT',
+  createdByName: 'Trần Quản Lý',
   ...overrides,
 });
 

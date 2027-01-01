@@ -30,7 +30,6 @@ export class CampaignCheckPanelComponent extends LocalizedComponent {
       return {
         code,
         isBlocking: issues[0].isBlocking,
-        count: people.length,
         names: (all ? people : people.slice(0, SHOWN_PEOPLE)).join(', '),
         hidden: all ? 0 : people.length - SHOWN_PEOPLE,
       };

@@ -86,7 +86,7 @@ public sealed class CampaignControllerTests
     [Fact]
     public async Task GetCampaigns_ReturnsOkWithTheRequestedPage()
     {
-        var result = await CreateController(Guid.NewGuid()).GetCampaigns("q", "RUNNING", null, 3, 10);
+        var result = await CreateController(Guid.NewGuid()).GetCampaigns("q", "RUNNING", null, new CampaignListFilter(), 3, 10);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var response = Assert.IsType<ApiResponse<CampaignListOverviewDto>>(ok.Value);
@@ -237,11 +237,12 @@ public sealed class CampaignControllerTests
             int page,
             int pageSize,
             Guid currentUserId,
+            CampaignListFilter? filter = null,
             CancellationToken cancellationToken = default)
         {
             var overview = new CampaignOverviewMetricsDto(1, 1, 0, 0, 10, 5);
             var paged = new PagedResult<CampaignSummaryDto>([], 0, page, pageSize);
-            return Task.FromResult(new CampaignListOverviewDto(overview, paged, true, true));
+            return Task.FromResult(new CampaignListOverviewDto(overview, paged, true, true, new DateOnly(2027, 1, 2), 0, [], []));
         }
 
         public Task<CampaignDetailDto> GetCampaignByIdAsync(Guid id, Guid currentUserId, CancellationToken cancellationToken = default)

@@ -1,0 +1,75 @@
+@let c = campaign();
+@let text = localization.campaign;
+<section class="panel" aria-labelledby="plan-info-title">
+  <h2 id="plan-info-title">{{text.approval.dossier}}</h2>
+  <dl class="key">
+    <div>
+      <dt>{{text.target}}</dt>
+      <dd class="big main">
+        @if (target(); as figures) {
+          <b>{{figures.value}}</b>
+          {{figures.unit}}
+        } @else {
+          <b class="late">{{text.notSet}}</b>
+        }
+      </dd>
+      <dd>{{product()}}</dd>
+    </div>
+    <div>
+      <dt>{{text.colPeriod}}</dt>
+      <dd class="big">
+        <b>{{days()}}</b>
+        {{text.daysUnit}}
+      </dd>
+      <dd>{{c.startDate | appDate}} – {{c.endDate | appDate}}{{startsIn()}}</dd>
+    </div>
+    <div>
+      <dt>{{text.form.participants}}</dt>
+      <dd class="big">
+        <b>{{c.participants.length}}</b>
+        {{text.employeesUnit}}
+      </dd>
+      <dd>{{customersEach()}}</dd>
+    </div>
+    <div>
+      <dt>{{text.approval.customers}}</dt>
+      <dd class="big">
+        <b>{{i18n.formatNumber(c.metrics.customerTotal)}}</b>
+        {{text.customersUnit}}
+      </dd>
+      @if (c.metrics.customerTotal) {
+        <dd>
+          <button type="button" class="button button-secondary" (click)="showCustomers.emit()">
+            <app-layout-icon name="people" />
+            {{text.approval.viewCustomers}}
+          </button>
+        </dd>
+      }
+    </div>
+  </dl>
+  <dl class="more">
+    <div>
+      <dt>{{text.form.objective}}</dt>
+      <dd>{{c.businessObjective.name}}</dd>
+    </div>
+    <div>
+      <dt>{{text.colUnit}}</dt>
+      <dd>{{c.ownerDepartmentName ?? text.noValue}}</dd>
+    </div>
+    <div>
+      <dt>{{text.approval.sentBy}}</dt>
+      <dd>{{c.createdByName ?? text.noValue}} · {{c.updatedAt | appDate}}</dd>
+    </div>
+    <div class="full">
+      <dt>{{text.form.description}}</dt>
+      <dd>{{c.description || text.detail.noDescription}}</dd>
+    </div>
+  </dl>
+  @if (c.participants.length) {
+    <ul [attr.aria-label]="text.form.participants">
+      @for (person of c.participants; track person.employeeId) {
+        <li>{{person.fullName}}</li>
+      }
+    </ul>
+  }
+</section>

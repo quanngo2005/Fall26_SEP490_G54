@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { CampaignCustomer } from '../../core/campaign-customer.models';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { contactResultText } from './campaign.utils';
+import { contactResultText, daysBetween, foldText, periodRange } from './campaign.utils';
 
 describe('contactResultText', () => {
   const at = new Date(2026, 11, 1, 9, 30).toISOString();
@@ -46,4 +46,19 @@ describe('contactResultText', () => {
       i18n.setLanguage('vi');
     });
   }
+});
+
+describe('campaign list helpers', () => {
+  it('folds accents and case so a search matches either way', () => {
+    expect(foldText(' Tiền GỬI Đông ')).toBe('tien gui dong');
+  });
+
+  it('counts days and fills this month, quarter and year, leap February included', () => {
+    expect(daysBetween('2027-02-27', '2027-03-01')).toBe(2);
+    expect(daysBetween('2027-03-01', '2027-02-27')).toBe(-2);
+    expect(periodRange('month', '2028-02-10')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(periodRange('quarter', '2027-12-31')).toEqual({ from: '2027-10-01', to: '2027-12-31' });
+    expect(periodRange('year', '2027-06-01')).toEqual({ from: '2027-01-01', to: '2027-12-31' });
+    expect(periodRange('custom', '2027-06-01')).toEqual({ from: '', to: '' });
+  });
 });
