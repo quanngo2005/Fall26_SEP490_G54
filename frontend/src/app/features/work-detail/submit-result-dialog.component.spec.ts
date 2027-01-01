@@ -106,6 +106,19 @@ describe('SubmitResultDialogComponent', () => {
     await show(detail());
     expect(text()).toContain('KPI 0 (đồng)');
     expect(text()).toContain('KPI 1 (HĐ)');
+
+    await type('#submit-codes', 'FT1');
+    await type('#metric-value-0', '5000000');
+    await save();
+    expect(text()).toContain('Nhập giá trị đạt được.');
+    expect(api.createSubmission).not.toHaveBeenCalled();
+
+    await type('#metric-value-1', '1');
+    await save();
+    expect(JSON.parse(sent().get('metricItemsJson') as string)).toEqual([
+      { kpiDefinitionId: 'k0', value: 5000000 },
+      { kpiDefinitionId: 'k1', value: 1 },
+    ]);
   });
 
   it('asks the first CIF of a campaign customer once there is a code', async () => {
