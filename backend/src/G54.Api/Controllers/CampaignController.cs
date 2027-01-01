@@ -30,11 +30,12 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
         [FromQuery] string? search,
         [FromQuery] string? status,
         [FromQuery] Guid? objectiveId,
+        [FromQuery] CampaignListFilter filter,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        var result = await campaignService.GetCampaignsAsync(search, status, objectiveId, page, pageSize, User.GetRequiredUserId(), cancellationToken);
+        var result = await campaignService.GetCampaignsAsync(search, status, objectiveId, page, pageSize, User.GetRequiredUserId(), filter, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 
