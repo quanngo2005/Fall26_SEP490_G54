@@ -145,6 +145,17 @@ public sealed class VerificationServiceTests
                 UpdatedAt = DateTimeOffset.UtcNow,
             };
             context.Evidences.Add(evidence);
+            work.CustomerName = "Trần Thị B";
+            work.CustomerCif = "0012345";
+            context.WorkTransactions.Add(new WorkTransaction
+            {
+                Id = Guid.NewGuid(),
+                WorkId = work.Id,
+                TransactionCode = "FT001",
+                Status = WorkTransactionStatus.InReview,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
             await context.SaveChangesAsync();
 
             var result = await service.GetDossierAsync(submission.Id, Guid.NewGuid());
@@ -156,6 +167,10 @@ public sealed class VerificationServiceTests
             Assert.Single(result.EvidenceFiles);
             Assert.Equal("scan_the.pdf", result.EvidenceFiles[0].FileName);
             Assert.NotEmpty(result.ControlStandards);
+            Assert.Equal("SUBMITTED", result.Work.Status);
+            Assert.Equal("Trần Thị B", result.Work.CustomerName);
+            Assert.Equal("0012345", result.Work.CustomerCif);
+            Assert.Equal("FT001", Assert.Single(result.Work.Transactions).TransactionCode);
         }
     }
 

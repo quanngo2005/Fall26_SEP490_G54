@@ -1,3 +1,6 @@
+using G54.BLL.Dtos.Work;
+using G54.BLL.Dtos.WorkTransaction;
+
 namespace G54.BLL.Dtos.Verification;
 
 public sealed record SubmitterInfoDto(
@@ -27,6 +30,16 @@ public sealed record ControlStandardDto(
     string Name,
     bool Passed);
 
+/// <summary>The work behind the submission, for reviewers who may not read works.</summary>
+public sealed record VerificationWorkDto(
+    string Status,
+    string? WorkTypeName,
+    string? CustomerName,
+    string? CustomerCif,
+    DateOnly? PlannedEndDate,
+    WorkKpiStatusDto? Kpi,
+    IReadOnlyList<WorkDetailTransactionDto> Transactions);
+
 public sealed record VerificationDossierDto(
     Guid SubmissionId,
     string SubmissionCode,
@@ -40,4 +53,5 @@ public sealed record VerificationDossierDto(
     string? Narrative,
     List<EvidenceItemDto> EvidenceFiles,
     List<ControlStandardDto> ControlStandards,
-    string Status);
+    string Status,
+    VerificationWorkDto Work);

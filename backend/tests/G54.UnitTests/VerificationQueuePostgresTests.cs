@@ -122,6 +122,7 @@ public sealed class VerificationQueuePostgresTests : IAsyncLifetime
                 Id = Guid.NewGuid(),
                 Code = $"WRK-{tag}-{w}",
                 Title = works[w].Title,
+                CustomerName = $"Khách {w}",
                 AssigneeEmployeeId = submitter.Id,
                 CreatedBy = submitter.Id,
                 Status = WorkStatus.Submitted,
@@ -190,6 +191,7 @@ public sealed class VerificationQueuePostgresTests : IAsyncLifetime
         Assert.Equal("có mã lệch", (await Filter("NOT_MATCHED")).Single().WorkTitle);
         var waiting = (await Filter("IN_REVIEW")).Single();
         Assert.Equal("chờ dữ liệu", waiting.WorkTitle);
+        Assert.Equal("Khách 3", waiting.CustomerName);
         Assert.Equal(2, waiting.TransactionCount);
         Assert.Equal(1, waiting.MatchedTransactionCount);
 

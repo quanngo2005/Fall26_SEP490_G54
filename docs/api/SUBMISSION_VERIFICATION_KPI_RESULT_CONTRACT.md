@@ -101,14 +101,26 @@ Chỉ trả submission `SUBMITTED` / `UNDER_REVIEW` của nhân sự thuộc ph�
       "submitterEmployeeId": "guid", "submitterEmployeeCode": "NV004", "submitterName": "Nguyễn Văn A",
       "departmentId": "guid", "departmentName": "Phòng Tín dụng",
       "submittedAt": "2026-11-08T03:00:00+00:00", "status": "SUBMITTED",
-      "matchStatus": "IN_REVIEW", "transactionCount": 3, "matchedTransactionCount": 1
+      "matchStatus": "IN_REVIEW", "transactionCount": 3, "matchedTransactionCount": 1,
+      "customerName": "Trần Thị B"
     }],
     "totalCount": 1, "page": 1, "pageSize": 20
   },
   "traceId": "..."
 }
 ```
-`workTypeName` có thể `null`. `submissionId` dùng cho `/verifications/{submissionId}/dossier`.
+`workTypeName` và `customerName` có thể `null`. `submissionId` dùng cho `/verifications/{submissionId}/dossier`.
+
+Hồ sơ (`GET /verifications/{submissionId}/dossier`) có thêm khối `work`, chỉ đọc, cho người thẩm định không có quyền `work:read`:
+```json
+"work": {
+  "status": "SUBMITTED", "workTypeName": "Cho vay", "customerName": "Trần Thị B", "customerCif": "0012345",
+  "plannedEndDate": "2027-01-25",
+  "kpi": { "status": "WAITING_CORE", "matchedCount": 0, "totalCount": 1, "reason": null },
+  "transactions": [{ "id": "guid", "transactionCode": "FT001", "status": "IN_REVIEW", "reason": null, "transactionDate": null, "amount": null, "coreWorkTypeName": null }]
+}
+```
+`kpi` và `transactions` có cùng dạng với `GET /works/{id}`. Không trả số điện thoại khách.
 Lỗi: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`.
 
 `SubmitVerificationDecisionDto`:

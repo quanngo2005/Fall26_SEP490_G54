@@ -12,8 +12,6 @@ namespace G54.BLL.Services;
 // What the work panel shows besides the work itself (WORK_CONTRACT §4): read only, for everyone who may open the work.
 public sealed partial class WorkService
 {
-    private const string ProductMismatch = "PRODUCT_MISMATCH";
-
     private sealed record DetailView(
         WorkClosingDto? Closing,
         DateOnly? CoreDataThrough,
@@ -30,7 +28,7 @@ public sealed partial class WorkService
         return new DetailView(
             await LoadClosingAsync(work, cancellationToken),
             coreThrough,
-            await LoadDetailTransactionsAsync(work.Id, cancellationToken),
+            await WorkCodes.LoadAsync(db, work.Id, cancellationToken),
             assignee is null ? null : await LoadRiskEventsAsync(work.Id, assignee, accountId, viewerDepartmentId, hierarchy, cancellationToken));
     }
 
@@ -60,42 +58,6 @@ public sealed partial class WorkService
         return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("reason", out var reason)
             ? reason.GetString()
             : null;
-    }
-
-    private async Task<List<WorkDetailTransactionDto>> LoadDetailTransactionsAsync(Guid workId, CancellationToken cancellationToken)
-    {
-        var rows = await db.WorkTransactions.AsNoTracking()
-            .Where(t => t.WorkId == workId)
-            .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode)
-            .Select(t => new
-            {
-                t.Id,
-                t.TransactionCode,
-                t.Status,
-                t.Reason,
-                Core = db.ImportedTransactions
-                    .Where(i => i.Id == t.ImportedTransactionId)
-                    .Select(i => new { i.TransactionDate, i.Amount })
-                    .FirstOrDefault(),
-                CoreWorkTypeName = t.Reason == ProductMismatch
-                    ? db.ImportedTransactions
-                        .Where(i => i.TransactionCode == t.TransactionCode)
-                        .SelectMany(i => db.WorkTypes.Where(w => w.ProductCode == i.ProductCode))
-                        .Select(w => w.Name)
-                        .FirstOrDefault()
-                    : null,
-            })
-            .ToListAsync(cancellationToken);
-        return rows
-            .Select(t => new WorkDetailTransactionDto(
-                t.Id,
-                t.TransactionCode,
-                t.Status,
-                t.Reason,
-                t.Status == WorkTransactionStatus.Matched ? t.Core?.TransactionDate : null,
-                t.Status == WorkTransactionStatus.Matched ? t.Core?.Amount : null,
-                t.CoreWorkTypeName))
-            .ToList();
     }
 
     /// <summary>Null when the viewer's <c>risk_event:read</c> scope does not cover the assignee.</summary>

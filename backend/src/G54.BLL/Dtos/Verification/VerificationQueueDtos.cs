@@ -53,4 +53,5 @@ public sealed record VerificationQueueItemDto(
     string Status,
     string MatchStatus,
     int TransactionCount,
-    int MatchedTransactionCount);
+    int MatchedTransactionCount,
+    string? CustomerName);

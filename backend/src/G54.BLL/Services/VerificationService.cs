@@ -91,6 +91,8 @@ public sealed partial class VerificationService(
             new("STD-03", "Tuân thủ chữ ký pháp lý trên hợp đồng tín dụng", true),
         };
 
+        var kpi = await WorkKpiStatus.LoadAsync(
+            db.Works.AsNoTracking(), db.WorkTransactions.AsNoTracking(), [submission.WorkId], cancellationToken);
         return new VerificationDossierDto(
             submission.Id,
             SubmissionCode(submission.Work.Code, submission.SubmissionNo),
@@ -104,7 +106,15 @@ public sealed partial class VerificationService(
             submission.Comment,
             evidenceFiles,
             controlStandards,
-            submission.Status.ToEnumString());
+            submission.Status.ToEnumString(),
+            new VerificationWorkDto(
+                submission.Work.Status.ToEnumString(),
+                submission.Work.WorkType?.Name,
+                submission.Work.CustomerName,
+                submission.Work.CustomerCif,
+                submission.Work.PlannedEndDate,
+                kpi.GetValueOrDefault(submission.WorkId),
+                await WorkCodes.LoadAsync(db, submission.WorkId, cancellationToken)));
     }
 
     public async Task<VerificationDecisionResultDto> SubmitDecisionAsync(

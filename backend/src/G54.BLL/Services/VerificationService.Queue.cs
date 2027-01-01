@@ -63,6 +63,7 @@ public sealed partial class VerificationService
             WorkCode = s.Work.Code,
             WorkTitle = s.Work.Title,
             WorkTypeName = s.Work.WorkType != null ? s.Work.WorkType.Name : null,
+            s.Work.CustomerName,
             s.SubmitterEmployeeId,
             SubmitterCode = s.SubmitterEmployee.EmployeeCode,
             SubmitterName = s.SubmitterEmployee.FullName,
@@ -119,7 +120,8 @@ public sealed partial class VerificationService
                 r.Status.ToEnumString(),
                 MatchStatusOf(r.Total, r.Matched, r.NotMatched),
                 r.Total,
-                r.Matched))
+                r.Matched,
+                r.CustomerName))
             .ToList();
 
         return new PagedResult<VerificationQueueItemDto>(items, totalCount, page, pageSize);
