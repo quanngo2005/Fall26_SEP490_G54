@@ -1,7 +1,7 @@
 # Hợp đồng API: Chăm sóc khách hàng (M12 Khách hàng của tôi, M3 Ghi kết quả liên hệ)
 
-**Trạng thái: BẢN NHÁP, CHỜ DUYỆT (02/01/2027).** Chưa có endpoint, bảng hay migration nào trong tài liệu này được làm.
-Khi được duyệt, các mục ở §10 của hợp đồng hiện có sẽ được sửa theo. Trước đó, code vẫn chạy theo hợp đồng cũ.
+**Trạng thái: đã rà kỹ thuật 02/01/2027, đang làm từng phần.** Phần nào đã chạy được ghi ở `docs/BE_STATUS.md` và `docs/FE_STATUS.md`.
+Phần chưa làm vẫn chạy theo hợp đồng cũ. Các mục ở §10 được sửa cùng lúc với code.
 
 Quy ước chung: `API_CONVENTIONS.md`. Mockup: `m12-khach-hang-cua-toi.html`, `m3-cap-nhat-lien-he.html`.
 
@@ -59,13 +59,14 @@ Nhờ tách hai bảng, khách có hai lời mời chỉ có một lần gọi t
 | `customer:read` (mới) | Own | Dept | Branch | Xem khách, lịch sử liên hệ, dịch vụ |
 | `customer:contact` (mới) | Own | Own | Own | Ghi liên hệ, đặt lịch, hoàn tác |
 
-Người thẩm định và các vai trò khác không có hai quyền này. Quản trị hệ thống theo luật chung của ma trận quyền.
+Người thẩm định và các vai trò khác không có hai quyền này. Quản trị hệ thống cũng không tự có quyền ghi liên hệ.
 
 **Khách "của tôi"** khi có một trong ba: tôi là người phụ trách; tôi giữ một lời mời đang mở; tôi giữ một công việc đang mở của khách.
 
 Kiểm ở BLL:
 - Chỉ ghi kết quả cho lời mời giao cho chính mình. Gửi lời mời của người khác: 404.
 - Khách ngoài phạm vi: 404, không báo là khách có tồn tại.
+- Hai nhân viên cùng chi nhánh giữ cùng một khách xem được lịch sử liên hệ của nhau: ngày, kênh, kết quả, người liên hệ. `note` của người khác trả null (cách tạm, chờ người dùng). Khác chi nhánh: chỉ thấy liên hệ của mình.
 - Dịch vụ do người khác xử lý: thấy tên dịch vụ, người xử lý, trạng thái; `workId`, mã giao dịch và KPI là null.
 
 **Người phụ trách** được đặt khi khách chưa có ai (hoặc người cũ đã nghỉ): lấy người được phân bổ, hoặc người nhận công việc đầu tiên. Phân bổ thêm hay bàn giao công việc không tự đổi người phụ trách.
@@ -209,7 +210,7 @@ Dịch vụ trùng sản phẩm của một lời mời đang mở phải ghi b�
 
 Chỉ lần mới nhất của chính mình, trong 5 phút. Trả lời mời, lịch, CIF vừa nhập và người phụ trách về như trước. Đánh dấu `undone_at`, giữ dòng liên hệ trong DB.
 
-Công việc vừa tạo bị **xóa hẳn**, chỉ khi chưa ai đụng tới: chưa có mã, hồ sơ, bàn giao, sửa kế hoạch hay đổi trạng thái. Nếu đã đụng: 409 `CONTACT_UNDO_UNAVAILABLE`, không hoàn tác một phần. Việc cũ được nối hoặc mở lại thì trở về trạng thái trước, không xóa.
+Công việc vừa tạo được **đóng `CANCELLED` với lý do `CREATED_BY_MISTAKE`** và ẩn khỏi danh sách, số đếm; không xóa dòng. Chỉ làm khi chưa ai đụng tới: chưa có mã, hồ sơ, khiếu nại, bàn giao, sửa kế hoạch hay đổi trạng thái. Nếu đã đụng: 409 `CONTACT_UNDO_UNAVAILABLE`, không hoàn tác một phần. Việc cũ được nối hoặc mở lại thì trở về trạng thái trước.
 
 ### 4.6 `PUT /customers/{id}/next-step`
 
@@ -297,7 +298,7 @@ Chạy một lần trong migration, một giao dịch. Chạy lại không sinh 
 - Tiến độ theo tuần tính theo liên hệ của khách. Người tham gia đếm khách thay cho công việc.
 - Khách đã phân bổ nhưng chưa đồng ý không còn xuất hiện ở Công việc của tôi.
 - `POST /works/{id}/contacts`, `/undo` và `GET /works/my-customers` bị bỏ. Ghi liên hệ cho việc ngoài chiến dịch đi qua khách.
-- `PATCH /my-campaigns/{campaignId}/customers/{customerId}/contact` còn được màn Chiến dịch của tôi (M6, ngoài phạm vi) dùng, xem câu 9, §9.2.
+- Bỏ màn Chiến dịch của tôi (M6). M12 hiện dải chiến dịch khi lọc theo Nguồn. Màn và endpoint `/my-campaigns` cũ chỉ giữ tới khi M12 chạy được.
 - Phần cho M7 (số theo nhân viên, lọc theo phòng, phân bổ một phần) không làm ở đây.
 
 ## 9. Điểm kỹ thuật và điểm nghiệp vụ
@@ -315,10 +316,10 @@ Chạy một lần trong migration, một giao dịch. Chạy lại không sinh 
 | Hai loại việc hỗ trợ, khiếu nại không có KPI (§2.3) | Quyết định hai loại việc mới |
 | Không xem được mã và KPI của dịch vụ do người khác xử lý (§3) | Quyết định lịch sử dịch vụ |
 
-Cần người rà kiểm riêng, vì quyết định gốc không nói rõ:
-- Hai quyền mới `customer:read`, `customer:contact` (§3).
-- Hoàn tác xóa hẳn dòng công việc, không đóng "Tạo nhầm" (§4.5).
-- Khách được tính là "của tôi" theo ba điều kiện ở §3.
+Đã rà 02/01/2027:
+- Hai quyền mới `customer:read`, `customer:contact` và ba điều kiện "khách của tôi" (§3): chấp nhận.
+- Hoàn tác đóng việc "Tạo nhầm" và ẩn, không xóa (§4.5).
+- Hai nhân viên cùng chi nhánh xem lịch sử liên hệ của nhau; bỏ màn M6 (quyết định 01/01/2027).
 
 ### 9.2 Điểm nghiệp vụ mới: chờ người dùng
 
@@ -328,8 +329,7 @@ Chưa code phần nào, trừ cách tạm giữ hành vi hiện tại. Số câu
 |---|---|---|
 | 4. Hẹn gặp của khách có hai lời mời | Khóa theo từng lời mời, như mockup | Xét theo khách |
 | 7. Công việc tạo sẵn của chiến dịch đã hoàn thành có đổi sang "Tạo nhầm" không? 13.959 việc này đã ngừng sẵn | Không đụng, chỉ xử lý chiến dịch chưa kết thúc | Giữ như cách tạm, để báo cáo kỳ cũ không đổi |
-| 8. Hai nhân viên giữ cùng một khách ở hai chiến dịch có thấy liên hệ của nhau không? | Chỉ thấy liên hệ của mình | Cùng chi nhánh thì thấy ngày, kênh, kết quả, người liên hệ; không thấy ghi chú |
-| 9. Màn Chiến dịch của tôi cũ | Giữ màn, chỉ đọc; nút ghi liên hệ dẫn sang Khách hàng của tôi | Bỏ hẳn màn |
+| Ghi chú liên hệ của nhân viên khác cùng chi nhánh | Không hiện | Giữ như cách tạm |
 | 10. Bao lâu thì nhắc khách đang dùng dịch vụ (mockup giả định 90 ngày) | Chưa nhắc | Chốt số ngày rồi mới làm |
 | 11. Nhân viên xem sự kiện rủi ro trên việc của mình | Chưa cho xem | Cho xem, không sửa |
 | 12. Nhập CIF lần đầu ở việc ngoài chiến dịch | Chưa có nút | Cho nhập, không cần lý do ở lần đầu |
