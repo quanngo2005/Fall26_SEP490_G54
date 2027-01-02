@@ -412,11 +412,14 @@ For the chart of actual progress against elapsed time. Read from the contact his
 {
   "customerTotal": 200,
   "customersWithoutHistory": 12,
-  "weeks": [{ "from": "2027-01-04", "to": "2027-01-10", "contacts": 85, "handled": 60, "agreed": 14, "timeElapsedPercent": 14.0 }]
+  "customerAssigned": 192,
+  "weeks": [{ "from": "2027-01-04", "to": "2027-01-10", "contacts": 85, "handled": 60, "agreed": 14, "timeElapsedPercent": 14.0, "reached": 57 }]
 }
 ```
 
 - Weeks are seven days from the campaign's start day, up to the week of today or the end day; a campaign that has not started has none.
+- Contacts are those about the campaign's customers (`CUSTOMER_CARE_CONTRACT.md` §2.2), with or without a Work, plus the older ones kept on a Work only. Each is read once.
+- `customerAssigned` is the number of customers with an assignee today; the chart draws three layers over it: `agreed`, `reached - agreed`, and the rest. `weeks[].reached` adds up the customers talked to at least once (§5.10).
 - `contacts` is the number made in that week. `handled` and `agreed` add up since the start: `handled` counts customers reached at least once, `agreed` those whose last contact by then is `AGREED`. Example: a customer agrees in week 2 and changes their mind in week 3; week 2 counts them in `agreed`, week 3 does not.
 - `customersWithoutHistory` are handled customers with no such contact, handled before contacts were kept. No week counts them, so the last `handled` plus this number equals the campaign's `customerHandled`.
 - Contacts dated outside the campaign count in its first or last week. Outside the caller's campaigns: `404`.
@@ -683,7 +686,7 @@ Every customer is in exactly one of five groups, returned as `group` on each cus
 
 `summary` of the first endpoint and every item of `GET /my-campaigns` also return:
 
-- `byGroup`: the five groups in this order, in the shape of `byStatus`.
+- `byGroup`: the five groups in this order, in the shape of `byStatus`. Only customers with an assignee are counted, so the groups add up to `total - unassigned`.
 - `waitingCore`: agreed customers of a transaction product with at least one code sent and none matched yet.
 - `coreConfirmed`: the same rule as `customerVerified` in §3.2.
 
@@ -696,3 +699,48 @@ A customer whose CIF is also in another `RUNNING` campaign of the same branch wi
 - `otherCampaigns` on each customer: the names of those campaigns, null when there is none.
 - Import: the row carries the warning `CUSTOMER_IN_OTHER_CAMPAIGN` in the shape of `CUSTOMER_NAME_MISMATCH` (§5.5) and is still imported.
 - A campaign of another branch is not named and gives no warning, so the check never tells who else knows the customer.
+
+### 5.10 Campaign detail screen
+
+**Figures.** Progress divides by all customers; every rate divides by the customers with an assignee.
+
+| Figure | Rule |
+| :--- | :--- |
+| Handled | `customerHandled` (§3.2). `LOST` counts, whatever the reason. |
+| Reached | Talked to at least once: a contact that was answered, or a current status that needs one. `LOST` for `UNREACHABLE` alone is not reached. A later missed call never takes it away. |
+| Agreement rate | `closed / assigned` |
+| Conversion rate | `confirmed / assigned`, `confirmed` being `customerVerified` (§3.2) |
+
+**`GET /campaigns/{id}`** adds to `metrics`: `customerAssigned`, `customerReached`, `customerWaitingCore`; and to the campaign: `canManage` (may edit, import, allocate, complete or cancel it), `endedAt` and `endReason` (when it was completed or cancelled and the reason typed; null before).
+
+**`GET /campaigns/{id}/customers`** also accepts `departmentId` (department of the assignee) and `lostReason` (§5.3); an unknown reason returns `400`. Each customer adds:
+
+| Field | Meaning |
+| :--- | :--- |
+| `lastContactAt` | Latest contact about this invitation, null when there is none |
+| `workCode`, `workKpi` | Code and KPI status (`WORK_CONTRACT.md`) of the Work, null until the customer agrees |
+| `pendingSubmissionId` | The result waiting for review, null when there is none |
+| `canReassign` | The caller may give the customer to someone else now |
+| `reassignBlock` | Why an agreed customer cannot move: `WORK_ENDED` or `SUBMISSION_PENDING`; null otherwise |
+
+`summary` adds:
+
+- `filtered`: `{ "total": 40, "byGroup": [...] }`, counted with every filter of the list except `status` and `group`, for the strip above the list.
+- `byAssignee[]`: `departmentId`, `departmentName`, `reached`, `confirmed`, `appointmentLate` (still invited, next step before today), `unattended` (still invited, nothing planned, more than `customerUnattendedDays` since the last contact, or since the assignment when never contacted).
+- `byDepartment[]`: `departmentId`, `departmentName`, `assigned`, `reached`, `closed`, `confirmed`, `actualValue` (the part of the campaign's `actualValue` credited to employees of the department). Null unless the caller reads campaigns at branch scope or wider: a department manager never receives it.
+
+**`GET /campaigns/{id}/customers/receivers`** (`campaign:manage`, Dept) lists the participants for the allocate and change-owner dialogs: `[{ "employeeId", "employeeCode", "employeeName", "inviting": 34, "canReceive": true }]`. `inviting` counts customers neither agreed nor lost in every `RUNNING` campaign. `canReceive` is false for an employee who is no longer active.
+
+**`POST /campaigns/{id}/customers/allocate`** also accepts:
+
+```json
+{ "rule": "LOAD_BALANCING", "employeeIds": ["..."], "customerIds": ["..."], "assignments": [{ "customerId": "...", "employeeId": "..." }] }
+```
+
+- `customerIds`: allocate only these; omitted means every unassigned customer. `assignments`: customers given to a chosen person; the rule splits the others. A customer picked by hand must be in `customerIds` when both are sent.
+- A customer in either list that has an assignee by now returns `409 CAMPAIGN_CUSTOMER_ALREADY_ASSIGNED`, and nothing is saved. A customer of another campaign returns `404`; a chosen person who is not an active participant returns `400 EMPLOYEE_NOT_PARTICIPANT`.
+- `LOAD_BALANCING` starts from `inviting` above and adds the customers picked by hand.
+
+**`PUT /campaigns/{id}/customers/{customerId}/assignee`** also accepts an agreed customer while the Work is open and no result waits for review; the customer and the Work move together. Otherwise `409 CAMPAIGN_CUSTOMER_CLOSED`. Codes already matched stay credited to the previous employee. A `LOST` customer never moves.
+
+**`GET /works?waitingCore=true`** keeps works whose customer is counted in `waitingCore` (§5.8). The "By work" view calls `GET /works` and `GET /works/summary` with `campaignId` and `customerStage=AGREED`.
