@@ -1,0 +1,51 @@
+@if (points().length) {
+  <section class="panel surface-card">
+    <h2>{{text.byWeek}}</h2>
+    <ul class="legend">
+      @for (layer of layers; track layer) {
+        <li><i [class]="'is-' + layer"></i>{{text.layers[layer]}}</li>
+      }
+    </ul>
+    <div class="chart" aria-hidden="true">
+      <div class="axis">
+        @for (tick of ticks(); track $index) {
+          <span>{{tick}}</span>
+        }
+      </div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        @for (area of areas(); track area.layer) {
+          <path [attr.d]="area.path" [class]="'is-' + area.layer" />
+        }
+      </svg>
+      <div class="dates">
+        <span>{{progress().weeks[0].from | appDate}}</span>
+        <span>{{points()[points().length - 1].to | appDate}}</span>
+      </div>
+    </div>
+    <details>
+      <summary>{{text.asTable}}</summary>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{text.asOf}}</th>
+              @for (layer of layers; track layer) {
+                <th scope="col">{{text.layers[layer]}}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of points(); track p.to) {
+              <tr>
+                <td>{{p.to | appDate}}</td>
+                @for (layer of layers; track layer) {
+                  <td>{{p[layer]}}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+}

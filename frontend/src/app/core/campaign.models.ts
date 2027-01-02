@@ -135,6 +135,39 @@ export interface CampaignMetrics {
   timeElapsedPercent: number;
   /** Days left after the business date; negative once the end date has passed. */
   daysLeft: number;
+  /** Customers with an assignee; the denominator of every rate (§5.10). */
+  customerAssigned: number;
+  /** Customers talked to at least once. */
+  customerReached: number;
+  /** Agreed customers whose codes are sent and none is matched yet. */
+  customerWaitingCore: number;
+}
+
+/** One department of the assignees, compared on the overview. */
+export interface CampaignDepartment {
+  departmentId: string;
+  departmentName: string;
+  assigned: number;
+  reached: number;
+  closed: number;
+  confirmed: number;
+  actualValue: number | null;
+}
+
+/** Weeks since the start day; every count but `contacts` adds up (§3.6). */
+export interface CampaignWeeklyProgress {
+  customerTotal: number;
+  customersWithoutHistory: number;
+  customerAssigned: number;
+  weeks: {
+    from: string;
+    to: string;
+    contacts: number;
+    handled: number;
+    agreed: number;
+    timeElapsedPercent: number;
+    reached: number;
+  }[];
 }
 
 export type CampaignIssueCode =
@@ -178,6 +211,13 @@ export interface CampaignDetail {
   ownerDepartmentLevel: UnitLevel | null;
   /** Who sent the plan; null for older campaigns. */
   createdByName: string | null;
+  /** The caller may edit, import, allocate, complete or cancel it. */
+  canManage: boolean;
+  /** When it was completed or cancelled, and the reason typed; null before. */
+  endedAt: string | null;
+  endReason: string | null;
+  /** Null for a department manager, who never compares departments. */
+  byDepartment: CampaignDepartment[] | null;
 }
 
 export interface CreateCampaignPayload {

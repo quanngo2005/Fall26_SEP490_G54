@@ -15,6 +15,11 @@ export function statusBadgeClass(status: CampaignStatus): string {
   return STATUS_BADGE[status] ?? 'is-muted';
 }
 
+/** Whole percent of a part in a total; 0 when there is nothing. */
+export function percentOf(part: number, total: number): number {
+  return total > 0 ? Math.round((part * 100) / total) : 0;
+}
+
 /** Share of generated works that are completed, or null when nothing was generated yet. */
 export function worksProgress(generated: number, completed: number): number | null {
   return generated > 0 ? Math.round((completed * 100) / generated) : null;

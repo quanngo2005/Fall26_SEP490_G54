@@ -1,0 +1,105 @@
+:host {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+ul {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.muted {
+  margin: 0 0 8px;
+  color: #64748b;
+}
+.donut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+svg {
+  width: 180px;
+  height: 180px;
+  path,
+  circle {
+    stroke: #fff;
+    stroke-width: 1;
+  }
+  text {
+    text-anchor: middle;
+    fill: #0f172a;
+  }
+  .hole {
+    fill: #fff;
+  }
+  .total {
+    font-size: 32px;
+    font-weight: 700;
+  }
+  .unit {
+    font-size: 13px;
+  }
+}
+button {
+  display: grid;
+  grid-template-columns: 12px 1fr auto 44px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    background: #f1f5f9;
+  }
+  &:disabled {
+    cursor: default;
+  }
+  small {
+    text-align: right;
+  }
+}
+li i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.reasons button {
+  grid-template-columns: minmax(0, 150px) 1fr 32px;
+  b {
+    text-align: right;
+  }
+}
+.track i {
+  display: block;
+  background: #64748b;
+}
+@each $group,
+  $color
+    in (
+      NOT_CONTACTED: #cbd5e1,
+      UNREACHED: #d97706,
+      IN_PROGRESS: #2563eb,
+      AGREED: #047857,
+      LOST: #475569
+    )
+{
+  .is-#{$group} {
+    fill: $color;
+    background: $color;
+  }
+}

@@ -49,6 +49,14 @@ describe('CampaignService', () => {
     expect(code).toBe('CMP-1');
   });
 
+  it('reads the weekly progress of a campaign', () => {
+    let assigned = 0;
+    service.weeklyProgress('c1').subscribe((progress) => (assigned = progress.customerAssigned));
+
+    http.expectOne(`${url}/c1/weekly-progress`).flush(envelope({ customerAssigned: 4, weeks: [] }));
+    expect(assigned).toBe(4);
+  });
+
   it('loads the business objectives for the plan form', () => {
     let count = 0;
     service.objectives().subscribe((objectives) => (count = objectives.length));

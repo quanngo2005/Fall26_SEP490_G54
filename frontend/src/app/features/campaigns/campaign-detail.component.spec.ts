@@ -1,25 +1,41 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { CampaignDetail } from '../../core/campaign.models';
-import { AuthService } from '../../core/auth.service';
 import { CampaignService } from '../../core/campaign.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { CampaignBatchModalComponent } from './campaign-batch-modal.component';
 import { CampaignCreateModalComponent } from './campaign-create-modal.component';
+import { CampaignCustomerAllocateModalComponent } from './campaign-customer-allocate-modal.component';
+import { CampaignCustomersTabComponent } from './campaign-customers-tab.component';
 import { CampaignDetailComponent } from './campaign-detail.component';
+import { CampaignOverviewComponent, CustomerPreset } from './campaign-overview.component';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
 @Component({ selector: 'app-sidebar', template: '' })
 class SidebarStub {}
-@Component({ selector: 'app-campaign-batch-modal', template: '' })
-class BatchModalStub {
+@Component({ selector: 'app-campaign-overview', template: '' })
+class OverviewStub {
   @Input() campaign?: CampaignDetail;
+  @Output() opened = new EventEmitter<CustomerPreset>();
+  @Output() allocate = new EventEmitter<void>();
+}
+@Component({ selector: 'app-campaign-customers-tab', template: '{{ preset?.group }}' })
+class CustomersTabStub {
+  @Input() campaign?: CampaignDetail;
+  @Input() canManage?: boolean;
+  @Input() preset?: CustomerPreset;
+}
+@Component({ selector: 'app-campaign-customer-allocate-modal', template: '' })
+class AllocateModalStub {
+  @Input() campaign?: CampaignDetail;
+  @Input() unassigned?: number;
+  @Output() allocated = new EventEmitter<void>();
 }
 @Component({ selector: 'app-campaign-create-modal', template: '' })
 class EditModalStub {
@@ -87,6 +103,9 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
     customerLost: 5,
     timeElapsedPercent: 60,
     daysLeft: 12,
+    customerAssigned: 42,
+    customerReached: 20,
+    customerWaitingCore: 1,
   },
   canGenerateBatchWork: true,
   canApprove: false,
@@ -99,12 +118,15 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
   ownerDepartmentName: 'Phòng Khách hàng',
   ownerDepartmentLevel: 'DEPARTMENT',
   createdByName: 'Trần Quản Lý',
+  canManage: false,
+  endedAt: null,
+  endReason: null,
+  byDepartment: null,
   ...overrides,
 });
 
 describe('CampaignDetailComponent', () => {
   const api = { detail: jasmine.createSpy('detail') };
-  let permissions: string[] = [];
 
   const open = async () => {
     const harness = await RouterTestingHarness.create();
@@ -116,7 +138,6 @@ describe('CampaignDetailComponent', () => {
   };
 
   beforeEach(async () => {
-    permissions = [];
     api.detail.calls.reset();
     api.detail.and.returnValue(of(detail()));
     await TestBed.configureTestingModule({
@@ -124,7 +145,6 @@ describe('CampaignDetailComponent', () => {
       providers: [
         provideRouter([{ path: 'campaigns/detail', component: CampaignDetailComponent }]),
         { provide: CampaignService, useValue: api },
-        { provide: AuthService, useValue: { currentUser: () => ({ permissions }) } },
       ],
     })
       .overrideComponent(CampaignDetailComponent, {
@@ -132,60 +152,25 @@ describe('CampaignDetailComponent', () => {
           imports: [
             HeaderComponent,
             SidebarComponent,
-            CampaignBatchModalComponent,
+            CampaignOverviewComponent,
+            CampaignCustomersTabComponent,
+            CampaignCustomerAllocateModalComponent,
             CampaignCreateModalComponent,
           ],
         },
-        add: { imports: [HeaderStub, SidebarStub, BatchModalStub, EditModalStub] },
+        add: {
+          imports: [
+            HeaderStub,
+            SidebarStub,
+            OverviewStub,
+            CustomersTabStub,
+            AllocateModalStub,
+            EditModalStub,
+          ],
+        },
       })
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
-  });
-
-  it('loads the campaign named by the route and shows its overview', async () => {
-    const { root } = await open();
-
-    expect(api.detail).toHaveBeenCalledWith('c1');
-    expect(root.querySelector('h1')?.textContent).toContain('CMP-2026-07 – Đẩy mạnh thẻ tín dụng');
-    const stats = Array.from(root.querySelectorAll('.stats article')).map((card) =>
-      (card.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    );
-    expect(stats[0]).toBe('Đã xử lý 24/48 khách · 50% Chậm 10 điểm · đã qua 60% thời gian');
-    expect(stats[1]).toBe('Đã chốt 9 khách7 đã đối soát');
-    expect(stats[2]).toBe('Kết quả 31,5/45 tỷ đồng · 70% Tiền gửi có kỳ hạn mở mới');
-    expect(root.querySelector<HTMLElement>('.time-marker')?.style.left).toBe('60%');
-    expect(root.querySelector('.overview')?.textContent).toContain('45 tỷ đồng');
-    expect(root.textContent).toContain('Tăng trưởng');
-    expect(root.textContent).not.toContain('OBJ-2026-03');
-    expect(root.textContent).toContain('WT-S01');
-  });
-
-  it('measures a campaign without customers by its works and says when no target is set', async () => {
-    const { metrics } = detail();
-    api.detail.and.returnValue(
-      of(
-        detail({
-          metrics: { ...metrics, customerTotal: 0, progressPercent: 60, timeElapsedPercent: 50 },
-          targetUnit: 'TK',
-          targetValue: null,
-          actualValue: 28,
-        }),
-      ),
-    );
-    const { root } = await open();
-
-    const stats = root.querySelector('.stats')?.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(stats).toContain('Việc hoàn thành 41/96 việc · 60% Nhanh 10 điểm');
-    expect(stats).toContain('Chưa có khách');
-    expect(stats).toContain('28 tài khoản Chưa đặt chỉ tiêu');
-  });
-
-  it('shows the pace only while the campaign is running', async () => {
-    api.detail.and.returnValue(of(detail({ status: 'COMPLETED' })));
-    const { root } = await open();
-
-    expect(root.querySelector('.time-marker')).toBeNull();
-    expect(root.querySelector('.stats')?.textContent).not.toContain('Chậm');
   });
 
   it('names the code of a plan that was just created', async () => {
@@ -198,102 +183,6 @@ describe('CampaignDetailComponent', () => {
     expect(harness.routeNativeElement?.querySelector('.notice')?.textContent).toContain(
       'Đã gửi duyệt kế hoạch CMP-2027-001',
     );
-  });
-
-  it('shows the checks of a plan instead of results it cannot have yet', async () => {
-    api.detail.and.returnValue(of(detail(planned)));
-    const { root } = await open();
-
-    const stats = root.querySelector('.stats')?.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(stats).toContain('Nhịp độ tính từ ngày bắt đầu 05/01/2027');
-    expect(stats).toContain('Chia khách sau khi được duyệt');
-    expect(stats).toContain('Chưa đặt chỉ tiêu');
-    const checks = root.querySelector('app-campaign-check-panel')?.textContent;
-    expect(checks).toContain('Chưa đặt chỉ tiêu chiến dịch');
-    expect(checks).toContain('Giám đốc chi nhánh chưa duyệt được');
-    expect(root.querySelector('.page-toolbar')?.textContent).not.toContain('Sửa kế hoạch');
-  });
-
-  it('edits a plan and reloads its checks after saving', async () => {
-    permissions = ['campaign:manage'];
-    api.detail.and.returnValue(of(detail(planned)));
-    const { harness, component, root } = await open();
-
-    [...root.querySelectorAll<HTMLButtonElement>('.page-toolbar button')]
-      .find((button) => button.textContent?.includes('Sửa kế hoạch'))!
-      .click();
-    harness.detectChanges();
-    expect(root.querySelector('app-campaign-create-modal')).not.toBeNull();
-
-    api.detail.and.returnValue(of(detail({ ...planned, targetValue: 45e9, approvalIssues: [] })));
-    component['onEdited']();
-    harness.detectChanges();
-    expect(root.querySelector('app-campaign-create-modal')).toBeNull();
-    expect(root.querySelector('.notice')?.textContent).toContain('Đã lưu thay đổi');
-    expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain('Đạt hết');
-    expect(root.querySelector('.stats')?.textContent).toContain('Chỉ tiêu 45 tỷ đồng');
-  });
-
-  it('does not offer to edit a running campaign', async () => {
-    permissions = ['campaign:manage'];
-    const { root } = await open();
-
-    expect(root.querySelector('.page-toolbar')?.textContent).not.toContain('Sửa kế hoạch');
-    expect(root.querySelector('app-campaign-check-panel')).toBeNull();
-  });
-
-  it('switches to the participants tab', async () => {
-    const { harness, root } = await open();
-
-    root.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
-    harness.detectChanges();
-
-    expect(root.querySelector('tbody')?.textContent).toContain('Phạm Thu Hà');
-    expect(root.querySelector('tbody')?.textContent).toContain('44%');
-  });
-
-  it('shows the work status breakdown on the works tab', async () => {
-    const { harness, root } = await open();
-
-    root.querySelectorAll<HTMLButtonElement>('[role="tab"]')[2].click();
-    harness.detectChanges();
-
-    const metrics = root.querySelector('.metrics')?.textContent ?? '';
-    expect(metrics).toContain('96');
-    expect(metrics).toContain('30');
-    expect(metrics).toContain('25');
-  });
-
-  it('opens the batch work modal from the toolbar button', async () => {
-    const { harness, root } = await open();
-
-    root.querySelector<HTMLButtonElement>('.page-toolbar .button-primary')!.click();
-    harness.detectChanges();
-
-    expect(root.querySelector('app-campaign-batch-modal')).not.toBeNull();
-  });
-
-  it('hides the batch work button when the campaign does not allow it', async () => {
-    api.detail.and.returnValue(of(detail({ canGenerateBatchWork: false })));
-    const { root } = await open();
-
-    expect(root.querySelector('.page-toolbar .button-primary')).toBeNull();
-  });
-
-  it('shows the result and reloads after batch work is generated', async () => {
-    const { harness, component, root } = await open();
-
-    component['onGenerated']({
-      campaignId: 'c1',
-      campaignCode: 'CMP-2026-07',
-      totalGenerated: 36,
-      participantCount: 3,
-      message: 'Đã tạo 36 công việc',
-    });
-    harness.detectChanges();
-
-    expect(api.detail).toHaveBeenCalledTimes(2);
-    expect(root.querySelector('.notice')?.textContent).toContain('Đã tạo 36 công việc');
   });
 
   it('shows a not-found state when the API answers 404', async () => {
@@ -317,10 +206,92 @@ describe('CampaignDetailComponent', () => {
     expect(api.detail).toHaveBeenCalledTimes(2);
   });
 
-  it('marks a campaign past its end date as overdue', async () => {
-    api.detail.and.returnValue(of(detail({ metrics: { ...detail().metrics, daysLeft: -3 } })));
+  const button = (root: HTMLElement, label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent?.includes(label),
+    );
+
+  it('loads the campaign named by the route and opens on the overview', async () => {
     const { root } = await open();
 
-    expect(root.querySelector('.is-overdue')?.textContent).toContain('Quá hạn 3 ngày');
+    expect(api.detail).toHaveBeenCalledWith('c1');
+    expect(root.querySelector('h1')?.textContent).toContain('Đẩy mạnh thẻ tín dụng');
+    expect(root.querySelector('.meta')?.textContent).toContain('CMP-2026-07');
+    expect(root.querySelector('app-campaign-overview')).not.toBeNull();
+    expect(root.querySelector('a.back')?.getAttribute('href')).toBe('/campaigns');
+  });
+
+  it('offers no change to a caller who may not manage the campaign', async () => {
+    const { root } = await open();
+
+    expect(root.querySelectorAll('.ui-page-actions > *').length).toBe(0);
+  });
+
+  it('offers a manager to edit, cancel and complete a running campaign', async () => {
+    api.detail.and.returnValue(of(detail({ canManage: true })));
+    const { root } = await open();
+
+    expect(root.querySelectorAll('.ui-page-actions button').length).toBe(3);
+  });
+
+  it('shows the checks of a plan, edits it and reloads them after saving', async () => {
+    api.detail.and.returnValue(of(detail({ ...planned, canManage: true })));
+    const { harness, component, root } = await open();
+    expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain(
+      'Chưa đặt chỉ tiêu chiến dịch',
+    );
+    expect(root.querySelectorAll('.ui-page-actions button').length).toBe(2);
+
+    root.querySelector<HTMLButtonElement>('.ui-page-actions button')!.click();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-create-modal')).not.toBeNull();
+
+    api.detail.and.returnValue(of(detail({ ...planned, approvalIssues: [] })));
+    component['onEdited']();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-create-modal')).toBeNull();
+    expect(root.querySelector('.notice')?.textContent).toContain('Đã lưu thay đổi');
+    expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain('Đạt hết');
+  });
+
+  it('opens the customers behind a figure, and all of them from the tab itself', async () => {
+    const { harness, root } = await open();
+    const overview = harness.routeDebugElement!.query(By.directive(OverviewStub));
+    (overview.componentInstance as OverviewStub).opened.emit({ group: 'LOST' });
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-customers-tab')?.textContent).toContain('LOST');
+
+    button(root, 'Khách hàng và công việc')!.click();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-customers-tab')?.textContent).not.toContain('LOST');
+  });
+
+  it('opens the allocation from the overview and reloads afterwards', async () => {
+    const { harness, root } = await open();
+    const overview = harness.routeDebugElement!.query(By.directive(OverviewStub));
+    (overview.componentInstance as OverviewStub).allocate.emit();
+    harness.detectChanges();
+
+    const modal = harness.routeDebugElement!.query(By.directive(AllocateModalStub));
+    expect((modal.componentInstance as AllocateModalStub).unassigned).toBe(6);
+    (modal.componentInstance as AllocateModalStub).allocated.emit();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-customer-allocate-modal')).toBeNull();
+    expect(api.detail).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when a campaign is overdue and how it ended', async () => {
+    api.detail.and.returnValue(of(detail({ metrics: { ...detail().metrics, daysLeft: -3 } })));
+    const { harness, component, root } = await open();
+    expect(root.querySelector('.is-warning')?.textContent).toContain('Quá hạn 3 ngày');
+
+    api.detail.and.returnValue(
+      of(detail({ status: 'CANCELLED', endedAt: '2026-11-02T03:00:00Z', endReason: 'Hết vốn' })),
+    );
+    component['reload'].next();
+    harness.detectChanges();
+    expect(root.querySelector('.is-warning')).toBeNull();
+    expect(root.querySelector('.notice')?.textContent).toContain('Đã hủy 02/11/2026');
+    expect(root.querySelector('.notice')?.textContent).toContain('Hết vốn');
   });
 });

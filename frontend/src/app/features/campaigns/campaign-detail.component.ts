@@ -1,25 +1,25 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, map, startWith, Subject, switchMap } from 'rxjs';
-import { BatchWorkResult, CampaignDetail, CampaignStatus } from '../../core/campaign.models';
+import { CampaignDetail } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
-import { AuthService } from '../../core/auth.service';
-import { canManageCampaigns } from '../../core/campaign-permissions';
-import { ROLE, hasRole } from '../../core/role-codes';
 import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
 import { AppDatePipe } from '../../shared/pipes';
-import { CampaignBatchModalComponent } from './campaign-batch-modal.component';
 import { CampaignCheckPanelComponent } from './campaign-check-panel.component';
 import { CampaignCreateModalComponent } from './campaign-create-modal.component';
+import { CampaignCustomerAllocateModalComponent } from './campaign-customer-allocate-modal.component';
 import { CampaignCustomersTabComponent } from './campaign-customers-tab.component';
 import { CampaignLifecycleModalComponent } from './campaign-lifecycle-modal.component';
-import { fillTemplate, kpiFigures, statusBadgeClass, worksProgress } from './campaign.utils';
+import { CampaignOverviewComponent, CustomerPreset } from './campaign-overview.component';
+import { CampaignStatusBadgeComponent } from './campaign-status-badge.component';
+import { fillTemplate } from './campaign.utils';
 
-type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
+type DetailTab = 'overview' | 'customers';
 
 @Component({
   selector: 'app-campaign-detail',
@@ -27,11 +27,14 @@ type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
     RouterLink,
     HeaderComponent,
     SidebarComponent,
-    CampaignBatchModalComponent,
+    LayoutIconComponent,
     CampaignCheckPanelComponent,
     CampaignCreateModalComponent,
+    CampaignCustomerAllocateModalComponent,
     CampaignCustomersTabComponent,
     CampaignLifecycleModalComponent,
+    CampaignOverviewComponent,
+    CampaignStatusBadgeComponent,
     AppDatePipe,
   ],
   templateUrl: './campaign-detail.component.html',
@@ -45,8 +48,6 @@ type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
 export class CampaignDetailComponent extends LocalizedComponent {
   private readonly api = inject(CampaignService);
   private readonly routeState = inject(RouteStateService);
-  private readonly router = inject(Router);
-  private readonly auth = inject(AuthService);
   protected readonly reload = new Subject<void>();
 
   protected readonly campaign = signal<CampaignDetail | null>(null);
@@ -54,16 +55,11 @@ export class CampaignDetailComponent extends LocalizedComponent {
   protected readonly failed = signal(false);
   protected readonly notFound = signal(false);
   protected readonly tab = signal<DetailTab>('overview');
-  protected readonly batchOpen = signal(false);
+  protected readonly allocateOpen = signal(false);
+  protected readonly preset = signal<CustomerPreset>({});
   protected readonly editOpen = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly lifecycle = signal<'complete' | 'cancel' | null>(null);
-  protected readonly canManage = canManageCampaigns(this.auth.currentUser()?.permissions);
-  /** A department manager runs one department, so the participants table does not repeat it. */
-  protected readonly isDeptManager = hasRole(this.auth.currentUser()?.roles, ROLE.deptManager);
-
-  protected readonly badgeClass = statusBadgeClass;
-  protected readonly progress = worksProgress;
 
   constructor() {
     super();
@@ -103,34 +99,23 @@ export class CampaignDetailComponent extends LocalizedComponent {
       .subscribe((campaign) => this.campaign.set(campaign));
   }
 
-  protected statusLabel(status: CampaignStatus): string {
-    return this.localization.campaign.status[status] ?? status;
-  }
-
-  /** Whole points the progress is ahead of (or, negative, behind) the elapsed time. */
-  protected paceGap({ metrics }: CampaignDetail): number {
-    return Math.round(metrics.progressPercent - metrics.timeElapsedPercent);
-  }
-
-  protected paceText(gap: number): string {
-    const text = this.localization.campaign.detail;
-    if (gap === 0) return text.paceOn;
-    return fillTemplate(gap < 0 ? text.paceSlow : text.paceFast, { points: Math.abs(gap) });
-  }
-
-  protected figures(campaign: CampaignDetail, ...values: (number | null)[]) {
-    return kpiFigures(this.i18n, campaign.targetUnit, ...values);
-  }
-
   protected fill = fillTemplate;
 
-  protected back(): void {
-    void this.router.navigate(['/campaigns']);
+  /** A figure of the overview opens the customers behind it. */
+  protected openCustomers(preset: CustomerPreset): void {
+    this.preset.set(preset);
+    this.tab.set('customers');
   }
 
-  protected onGenerated(result: BatchWorkResult): void {
-    this.batchOpen.set(false);
-    this.notice.set(result.message || this.localization.campaign.batch.done);
+  protected endedText(campaign: CampaignDetail): string {
+    const text = this.localization.campaignOverview;
+    return fillTemplate(campaign.status === 'CANCELLED' ? text.cancelledOn : text.completedOn, {
+      date: this.i18n.formatDate(campaign.endedAt ?? ''),
+    });
+  }
+
+  protected onAllocated(): void {
+    this.allocateOpen.set(false);
     this.reload.next();
   }
 

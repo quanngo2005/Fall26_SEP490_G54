@@ -1,0 +1,52 @@
+<section class="panel surface-card">
+  <h2>{{text.byGroup}}</h2>
+  <div class="donut">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      @for (g of groups(); track g.group) {
+        @if (g.full) {
+          <circle cx="100" cy="100" r="98" [class]="'is-' + g.group" />
+        } @else if (g.count) {
+          <path [attr.d]="g.path" [class]="'is-' + g.group" />
+        }
+      }
+      <circle class="hole" cx="100" cy="100" r="58" />
+      <text class="total" x="100" y="98">{{total()}}</text>
+      <text class="unit" x="100" y="118">{{text.customers}}</text>
+    </svg>
+    <ul>
+      @for (g of groups(); track g.group) {
+        <li>
+          <button type="button" (click)="opened.emit({ group: g.group })">
+            <i [class]="'is-' + g.group"></i>
+            <span>{{text.groups[g.group]}}</span>
+            <b>{{g.count}}</b>
+            <small>{{g.percent}}%</small>
+          </button>
+        </li>
+      }
+    </ul>
+  </div>
+</section>
+<section class="panel surface-card">
+  <h2>{{text.byReason}}</h2>
+  @if (lost()) {
+    <p class="muted">{{fill(text.lostCount, { count: lost() })}}</p>
+    <ul class="reasons">
+      @for (r of reasons(); track r.status) {
+        <li>
+          <button
+            type="button"
+            [disabled]="!r.count"
+            (click)="opened.emit({ lostReason: r.status })"
+          >
+            <span>{{localization.campaignCustomers.lostReason[r.status]}}</span>
+            <span class="track" aria-hidden="true"><i [style.width.%]="r.width"></i></span>
+            <b>{{r.count}}</b>
+          </button>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="muted">{{text.noLost}}</p>
+  }
+</section>

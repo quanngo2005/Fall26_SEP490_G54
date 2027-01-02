@@ -55,6 +55,7 @@ const list: CampaignCustomerList = {
   summary: {
     total: 48,
     unassigned: 6,
+    byGroup: [],
     byStatus: [
       { status: 'CLOSED', count: 9 },
       { status: 'LOST', count: 5 },
@@ -71,6 +72,12 @@ const list: CampaignCustomerList = {
         assigned: 12,
         handled: 9,
         closed: 4,
+        departmentId: null,
+        departmentName: null,
+        reached: 0,
+        confirmed: 0,
+        appointmentLate: 0,
+        unattended: 0,
       },
       {
         employeeId: 'e2',
@@ -79,6 +86,12 @@ const list: CampaignCustomerList = {
         assigned: 10,
         handled: 2,
         closed: 0,
+        departmentId: null,
+        departmentName: null,
+        reached: 0,
+        confirmed: 0,
+        appointmentLate: 0,
+        unattended: 0,
       },
     ],
   },

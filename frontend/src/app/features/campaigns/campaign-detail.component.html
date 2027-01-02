@@ -23,28 +23,46 @@
           </a>
         </div>
       } @else if (campaign(); as c) {
-        <p class="breadcrumb">
-          <a routerLink="/home">{{localization.campaign.detail.home}}</a> /
-          <a routerLink="/campaigns">{{localization.campaign.title}}</a> / {{c.code}}
-        </p>
-        <div class="page-toolbar">
-          <div class="title-line">
-            <button
-              type="button"
-              class="button button-secondary back"
-              (click)="back()"
-              [attr.aria-label]="localization.campaign.detail.back"
-            >
-              ←
-            </button>
-            <div>
-              <h1>{{c.code}} – {{c.name}}</h1>
-              <span class="status-badge" [class]="badgeClass(c.status)">
-                {{statusLabel(c.status)}}
-              </span>
-            </div>
+        @let text = localization.campaignOverview;
+        <a class="button button-secondary back" routerLink="/campaigns">
+          <app-layout-icon name="chevron" />{{text.backToList}}
+        </a>
+        <header class="ui-page-header">
+          <div class="ui-page-heading">
+            <p class="ui-breadcrumb">{{localization.campaign.title}} / {{c.code}}</p>
+            <h1 class="ui-page-title">{{c.name}}</h1>
+            <p class="meta">
+              <app-campaign-status-badge [status]="c.status" />
+              <span>{{c.code}} · {{c.startDate | appDate}} – {{c.endDate | appDate}}</span>
+            </p>
           </div>
-          <div class="toolbar-actions">
+          <div class="ui-page-actions">
+            @if (c.canManage && (c.status === 'RUNNING' || c.status === 'PLANNED')) {
+              <button type="button" class="button button-secondary" (click)="editOpen.set(true)">
+                <app-layout-icon name="pen" />{{localization.campaign.detail.edit}}
+              </button>
+            }
+            @if (c.canManage && (c.status === 'RUNNING' || c.status === 'PLANNED')) {
+              <button
+                type="button"
+                class="button button-secondary"
+                (click)="lifecycle.set('cancel')"
+              >
+                <app-layout-icon class="is-danger" name="close" />
+                {{localization.campaignCustomers.lifecycle.cancel}}
+              </button>
+            }
+            @if (c.canManage && c.status === 'RUNNING') {
+              <button
+                type="button"
+                class="button"
+                [class]="c.metrics.daysLeft < 0 ? 'button-primary' : 'button-secondary'"
+                (click)="lifecycle.set('complete')"
+              >
+                <app-layout-icon name="done" />
+                {{localization.campaignCustomers.lifecycle.complete}}
+              </button>
+            }
             @if (c.canApprove) {
               <a
                 class="button button-primary"
@@ -54,41 +72,8 @@
                 {{localization.campaign.reviewPlans}}
               </a>
             }
-            @if (canManage && c.status === 'RUNNING') {
-              <button
-                type="button"
-                class="button button-secondary"
-                (click)="lifecycle.set('complete')"
-              >
-                {{localization.campaignCustomers.lifecycle.complete}}
-              </button>
-            }
-            @if (canManage && (c.status === 'RUNNING' || c.status === 'PLANNED')) {
-              <button
-                type="button"
-                class="button button-secondary"
-                (click)="lifecycle.set('cancel')"
-              >
-                {{localization.campaignCustomers.lifecycle.cancel}}
-              </button>
-            }
-            @if (canManage && c.status === 'PLANNED') {
-              <button
-                type="button"
-                class="button"
-                [class]="c.canApprove ? 'button-secondary' : 'button-primary'"
-                (click)="editOpen.set(true)"
-              >
-                {{localization.campaign.detail.edit}}
-              </button>
-            }
-            @if (c.canGenerateBatchWork && c.workTypes.length && c.participants.length) {
-              <button type="button" class="button button-primary" (click)="batchOpen.set(true)">
-                ＋ {{localization.campaign.detail.createBatch}}
-              </button>
-            }
           </div>
-        </div>
+        </header>
 
         @if (notice(); as message) {
           <div class="notice" role="status">
@@ -102,302 +87,71 @@
             </button>
           </div>
         }
-
-        @if (canManage && c.status === 'RUNNING' && c.metrics.daysLeft < 0) {
+        @if (c.status === 'RUNNING' && c.metrics.daysLeft < 0) {
           <div class="notice is-warning" role="status">
-            <span>{{localization.campaignCustomers.lifecycle.overdueNotice}}</span>
+            <b>{{fill(text.overdue, { days: -c.metrics.daysLeft })}}</b>
           </div>
         }
-
-        <section class="stats">
-          @let text = localization.campaign.detail;
-          @let m = c.metrics;
-          @let planned = c.status === 'PLANNED';
-          @let hasCustomers = planned || m.customerTotal > 0;
-          <article class="panel surface-card">
-            <p class="stat-label">{{hasCustomers ? text.handled : text.worksDone}}</p>
-            <p class="stat-value">
-              @if (hasCustomers) {
-                {{m.customerHandled}}/{{m.customerTotal}}
-              } @else {
-                {{m.completedWorksCount}}/{{m.totalWorksCount}}
+        @if (c.endedAt) {
+          <div class="notice" role="status">
+            <span>
+              <b>{{endedText(c)}}</b>
+              @if (c.endReason) {
+                {{text.reason}}: {{c.endReason}}
               }
-              <small>
-                {{hasCustomers
-                    ? localization.campaign.customersUnit
-                    : localization.campaign.worksUnit}}
-                · {{i18n.formatNumber(m.progressPercent)}}%
-              </small>
-            </p>
-            <div class="paced">
-              <span class="progress-track">
-                <span class="progress-fill" [style.width.%]="m.progressPercent"></span>
-              </span>
-              @if (c.status === 'RUNNING') {
-                <span class="time-marker" [style.left.%]="m.timeElapsedPercent"></span>
-              }
-            </div>
-            @if (planned) {
-              <p class="stat-note">
-                {{fill(text.paceFrom, { date: i18n.formatDate(c.startDate) })}}
-              </p>
-            } @else if (c.status === 'RUNNING') {
-              @let gap = paceGap(c);
-              <p class="stat-note">
-                <strong [class.is-slow]="gap < 0" [class.is-ahead]="gap >= 0">{{paceText(gap)}}</strong>
-                · {{fill(text.elapsed, { percent: i18n.formatNumber(m.timeElapsedPercent) })}}
-              </p>
-            }
-          </article>
-          <article class="panel surface-card">
-            <p class="stat-label">{{text.closed}}</p>
-            @if (planned) {
-              <p class="stat-value">
-                <small>{{localization.campaign.notStarted}}</small>
-              </p>
-              <p class="stat-note">{{text.allocateLater}}</p>
-            } @else if (hasCustomers) {
-              <p class="stat-value">
-                {{m.customerClosed}} <small>{{localization.campaign.customersUnit}}</small>
-              </p>
-              <p class="stat-note">{{fill(text.verified, { count: m.customerVerified })}}</p>
-            } @else {
-              <p class="stat-value">
-                <small>{{text.noCustomers}}</small>
-              </p>
-              <p class="stat-note">{{text.worksOnly}}</p>
-            }
-          </article>
-          <article class="panel surface-card">
-            <p class="stat-label">{{text.result}}</p>
-            @if (planned) {
-              <p class="stat-value">
-                <small>
-                  {{c.targetValue === null
-                      ? localization.campaign.noTarget
-                      : localization.campaign.notStarted}}
-                </small>
-              </p>
-            } @else if (c.actualValue !== null) {
-              @let result = figures(c, c.actualValue, c.targetValue);
-              @let share = c.targetValue ? (c.actualValue * 100) / c.targetValue : null;
-              <p class="stat-value">
-                {{result.value}}
-                <small>
-                  {{result.unit}}
-                  @if (share !== null) {
-                    · {{i18n.formatNumber(share, 0)}}%
-                  }
-                </small>
-              </p>
-              @if (share !== null) {
-                <span class="progress-track">
-                  <span class="progress-fill" [style.width.%]="share"></span>
-                </span>
-              }
-            } @else {
-              <p class="stat-value">{{localization.campaign.noValue}}</p>
-            }
-            <p class="stat-note">
-              @if (planned && c.targetValue !== null) {
-                @let goal = figures(c, c.targetValue);
-                {{fill(text.targetIs, { value: goal.value + ' ' + goal.unit })}} ·
-              } @else if (!planned && c.targetValue === null) {
-                {{localization.campaign.noTarget}} ·
-              }
-              {{c.kpiName ?? localization.campaign.form.noKpi}}
-            </p>
-          </article>
-          <article class="panel surface-card">
-            <p class="stat-label">{{localization.campaign.detail.statRemaining}}</p>
-            @let days = m.daysLeft;
-            <p class="stat-value" [class.is-overdue]="days < 0">
-              @if (days >= 0) {
-                {{days}} <small>{{localization.campaign.detail.days}}</small>
-              } @else {
-                <small>{{fill(localization.campaign.detail.overdue, { days: -days })}}</small>
-              }
-            </p>
-            <p class="stat-note">
-              {{localization.campaign.detail.deadline}}: {{c.endDate | appDate}}
-            </p>
-          </article>
-        </section>
-
-        @if (planned) {
-          <app-campaign-check-panel
-            class="checks"
-            [issues]="c.approvalIssues"
-            [showWaiting]="!c.canApprove"
-          />
+            </span>
+          </div>
+        }
+        @if (c.status === 'PLANNED') {
+          <app-campaign-check-panel [issues]="c.approvalIssues" />
         }
 
-        <div class="tabs" role="tablist">
+        <nav class="ui-tabs" role="tablist">
           <button
             type="button"
             role="tab"
-            class="tab"
+            class="ui-tab"
             [class.is-active]="tab() === 'overview'"
             [attr.aria-selected]="tab() === 'overview'"
             (click)="tab.set('overview')"
           >
-            {{localization.campaign.detail.tabOverview}}
+            {{text.tabOverview}}
           </button>
           <button
             type="button"
             role="tab"
-            class="tab"
-            [class.is-active]="tab() === 'participants'"
-            [attr.aria-selected]="tab() === 'participants'"
-            (click)="tab.set('participants')"
-          >
-            {{localization.campaign.detail.tabParticipants}}
-            <span class="tab-count">{{c.participants.length}}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="tab"
-            [class.is-active]="tab() === 'works'"
-            [attr.aria-selected]="tab() === 'works'"
-            (click)="tab.set('works')"
-          >
-            {{localization.campaign.detail.tabWorks}}
-            <span class="tab-count">{{c.metrics.totalWorksCount}}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="tab"
+            class="ui-tab"
             [class.is-active]="tab() === 'customers'"
             [attr.aria-selected]="tab() === 'customers'"
-            (click)="tab.set('customers')"
+            (click)="openCustomers({})"
           >
-            {{localization.campaignCustomers.tab}}
-            <span class="tab-count">{{c.metrics.customerTotal}}</span>
+            {{text.tabCustomers}}
           </button>
-        </div>
+        </nav>
 
         @if (tab() === 'overview') {
-          <div class="overview">
-            <section class="panel surface-card">
-              <h2>{{localization.campaign.detail.generalInfo}}</h2>
-              <dl>
-                <dt>{{localization.campaign.detail.target}}</dt>
-                <dd>
-                  @if (c.targetValue !== null) {
-                    @let target = figures(c, c.targetValue);
-                    <strong>{{target.value}} {{target.unit}}</strong>
-                  } @else {
-                    {{localization.campaign.noTarget}}
-                  }
-                  @if (c.kpiName) {
-                    <span class="muted">&nbsp;· {{c.kpiName}}</span>
-                  }
-                </dd>
-                <dt>{{localization.campaign.detail.objective}}</dt>
-                <dd>{{c.businessObjective.name}}</dd>
-                <dt>{{localization.campaign.detail.period}}</dt>
-                <dd class="mono">{{c.startDate | appDate}} – {{c.endDate | appDate}}</dd>
-                <dt>{{localization.campaign.detail.description}}</dt>
-                <dd>{{c.description || localization.campaign.detail.noDescription}}</dd>
-              </dl>
-            </section>
-            <section class="panel surface-card">
-              <h2>{{localization.campaign.detail.workTypes}}</h2>
-              <ul class="chips">
-                @for (workType of c.workTypes; track workType.workTypeId) {
-                  <li class="chip">
-                    <span class="mono">{{workType.code}}</span> {{workType.name}}
-                  </li>
-                } @empty {
-                  <li class="muted">{{localization.campaign.detail.noWorkTypes}}</li>
-                }
-              </ul>
-            </section>
-          </div>
-        } @else if (tab() === 'customers') {
+          <app-campaign-overview
+            [campaign]="c"
+            (opened)="openCustomers($event)"
+            (allocate)="allocateOpen.set(true)"
+          />
+        } @else {
           <app-campaign-customers-tab
             [campaign]="c"
-            [canManage]="canManage"
+            [canManage]="c.canManage"
+            [preset]="preset()"
             (changed)="reload.next()"
           />
-        } @else if (tab() === 'works') {
-          <section class="panel surface-card">
-            <h2>{{localization.campaign.detail.metrics}}</h2>
-            <ul class="metrics">
-              <li>
-                <span>{{localization.campaign.detail.total}}</span>
-                <strong>{{c.metrics.totalWorksCount}}</strong>
-              </li>
-              <li>
-                <span>{{localization.campaign.detail.completed}}</span>
-                <strong>{{c.metrics.completedWorksCount}}</strong>
-              </li>
-              <li>
-                <span>{{localization.campaign.detail.inExecution}}</span>
-                <strong>{{c.metrics.inExecutionWorksCount}}</strong>
-              </li>
-              <li>
-                <span>{{localization.campaign.detail.pending}}</span>
-                <strong>{{c.metrics.pendingWorksCount}}</strong>
-              </li>
-            </ul>
-          </section>
-        } @else {
-          <section class="panel surface-card">
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{{localization.campaign.detail.employee}}</th>
-                    <th>{{localization.campaign.detail.position}}</th>
-                    @if (!isDeptManager) {
-                      <th>{{localization.campaign.detail.department}}</th>
-                    }
-                    <th class="num">{{localization.campaign.detail.assigned}}</th>
-                    <th class="num">{{localization.campaign.detail.done}}</th>
-                    <th>{{localization.campaign.detail.completion}}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (participant of c.participants; track participant.employeeId) {
-                    <tr>
-                      <td>
-                        <strong>{{participant.fullName}}</strong>
-                        <span class="muted mono"> {{participant.employeeCode}}</span>
-                      </td>
-                      <td>{{participant.jobPositionTitle ?? localization.campaign.noValue}}</td>
-                      @if (!isDeptManager) {
-                        <td>{{participant.departmentName ?? localization.campaign.noValue}}</td>
-                      }
-                      <td class="num">{{participant.assignedTasksCount}}</td>
-                      <td class="num">{{participant.completedTasksCount}}</td>
-                      <td>
-                        @let share =
-                          progress(
-                            participant.assignedTasksCount,
-                            participant.completedTasksCount
-                          ) ?? 0;
-                        <span class="progress-track">
-                          <span class="progress-fill" [style.width.%]="share"></span>
-                        </span>
-                        <span class="muted">{{share}}%</span>
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td class="empty-cell" colspan="6">
-                        {{localization.campaign.detail.noParticipants}}
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </section>
         }
 
+        @if (allocateOpen()) {
+          <app-campaign-customer-allocate-modal
+            [campaign]="c"
+            [unassigned]="c.metrics.customerUnassigned"
+            (closed)="allocateOpen.set(false)"
+            (allocated)="onAllocated()"
+          />
+        }
         @if (lifecycle(); as mode) {
           <app-campaign-lifecycle-modal
             [campaign]="c"
@@ -411,13 +165,6 @@
             [campaign]="c"
             (closed)="editOpen.set(false)"
             (created)="onEdited()"
-          />
-        }
-        @if (batchOpen()) {
-          <app-campaign-batch-modal
-            [campaign]="c"
-            (closed)="batchOpen.set(false)"
-            (generated)="onGenerated($event)"
           />
         }
       }

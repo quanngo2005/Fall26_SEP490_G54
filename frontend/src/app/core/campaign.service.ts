@@ -14,6 +14,7 @@ import {
   CampaignObjective,
   CreateCampaignPayload,
   UpdateCampaignPayload,
+  CampaignWeeklyProgress,
 } from './campaign.models';
 
 @Injectable({ providedIn: 'root' })
@@ -30,6 +31,14 @@ export class CampaignService {
   detail(id: string): Observable<CampaignDetail> {
     return this.http
       .get<ApiResponse<CampaignDetail>>(`${this.url}/${encodeURIComponent(id)}`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  weeklyProgress(id: string): Observable<CampaignWeeklyProgress> {
+    return this.http
+      .get<ApiResponse<CampaignWeeklyProgress>>(
+        `${this.url}/${encodeURIComponent(id)}/weekly-progress`,
+      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

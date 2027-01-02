@@ -4,6 +4,7 @@ import {
   CampaignCustomerList,
   CONTACT_STATUSES,
   ContactStatus,
+  CustomerGroup,
   isFinalContact,
   LOST_REASONS,
   LostReason,
@@ -16,6 +17,7 @@ import { TablePaginationComponent, UiSearchInputComponent } from '../../shared/u
 import { saveFile } from '../performance-dashboard/performance-page';
 import { CampaignCustomerAllocateModalComponent } from './campaign-customer-allocate-modal.component';
 import { CampaignCustomerImportModalComponent } from './campaign-customer-import-modal.component';
+import { CustomerPreset } from './campaign-overview.component';
 import { apiErrorCode, contactBadgeClass, contactResultText, fillTemplate } from './campaign.utils';
 
 const PAGE_SIZE = 20;
@@ -45,6 +47,8 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
 
   readonly campaign = input.required<CampaignDetail>();
   readonly canManage = input(false);
+  /** The filter a figure of the overview was opened with. */
+  readonly preset = input<CustomerPreset>({});
   /** Emitted after a change that alters the campaign's own numbers (import, allocate). */
   readonly changed = output<void>();
 
@@ -63,6 +67,9 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
   protected readonly status = signal<ContactStatus | ''>('');
   protected readonly assigneeId = signal('');
   protected readonly unassignedOnly = signal(false);
+  protected readonly group = signal<CustomerGroup | ''>('');
+  protected readonly departmentId = signal('');
+  protected readonly lostReason = signal<LostReason | ''>('');
   protected readonly page = signal(1);
 
   private readonly campaignId = computed(() => this.campaign().id);
@@ -98,6 +105,14 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    effect(() => {
+      const preset = this.preset();
+      this.group.set(preset.waitingCore ? 'AGREED' : (preset.group ?? ''));
+      this.assigneeId.set(preset.assigneeId ?? '');
+      this.departmentId.set(preset.departmentId ?? '');
+      this.lostReason.set(preset.lostReason ?? '');
+      this.page.set(1);
+    });
     // Loads once the campaign is known and again whenever a filter or the page changes.
     effect(() => {
       const id = this.campaignId();
@@ -106,6 +121,9 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
         status: this.status(),
         assigneeId: this.assigneeId(),
         unassignedOnly: this.unassignedOnly(),
+        group: this.group(),
+        departmentId: this.departmentId(),
+        lostReason: this.lostReason(),
         page: this.page(),
         pageSize: PAGE_SIZE,
       };
@@ -225,6 +243,9 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
       status: this.status(),
       assigneeId: this.assigneeId(),
       unassignedOnly: this.unassignedOnly(),
+      group: this.group(),
+      departmentId: this.departmentId(),
+      lostReason: this.lostReason(),
       page: this.page(),
       pageSize: PAGE_SIZE,
     });

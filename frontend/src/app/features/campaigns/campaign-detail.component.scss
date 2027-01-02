@@ -1,195 +1,27 @@
-.breadcrumb a {
-  color: inherit;
+.back {
+  margin-bottom: 12px;
   text-decoration: none;
 }
-.title-line {
-  gap: 12px;
+.button app-layout-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
 }
-.back {
-  min-width: 40px;
+.is-danger {
+  color: #b91c1c;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.checks {
-  display: block;
-  margin-bottom: 20px;
-}
-.stat-label {
-  margin-bottom: 6px;
-  color: #64748b;
-  font-size: 13px;
-}
-.stat-value {
-  margin-bottom: 8px;
-  color: #0f172a;
-  font:
-    700 28px 'Nunito Sans',
-    sans-serif;
-}
-.stat-value small {
-  color: #64748b;
-  font:
-    400 13px 'Nunito Sans',
-    sans-serif;
-}
-.stat-value.is-overdue small {
-  color: #be123c;
-}
-.stat-note {
-  margin: 0;
-  color: #64748b;
-  font-size: 12px;
-}
-.progress-track {
-  display: block;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: #e2e8f0;
-}
-td .progress-track {
-  display: inline-block;
-  width: 96px;
-  margin-right: 8px;
-  vertical-align: middle;
-}
-.progress-fill {
-  display: block;
-  height: 100%;
-  background: #0e7490;
-}
-.paced {
-  position: relative;
-  margin-bottom: 8px;
-}
-.time-marker {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 12px;
-  background: #0f172a;
-}
-.is-slow {
-  color: #b45309;
-}
-.is-ahead {
-  color: #047857;
-}
-.tabs {
+.meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 6px 0 0;
+  color: #64748b;
+}
+.ui-page-title {
+  overflow-wrap: anywhere;
+}
+app-campaign-check-panel {
+  display: block;
   margin-bottom: 16px;
-  border-bottom: 1px solid #e2e8f0;
-}
-.tab {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: #64748b;
-  cursor: pointer;
-  font:
-    500 14px 'Nunito Sans',
-    sans-serif;
-  padding: 10px 14px;
-}
-.tab:hover,
-.tab.is-active {
-  color: #002b49;
-}
-.tab.is-active {
-  border-bottom-color: #002b49;
-}
-.tab-count {
-  margin-left: 6px;
-  border-radius: 9999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
-  padding: 1px 8px;
-}
-.overview {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-dt {
-  margin-top: 14px;
-  color: #64748b;
-  font-size: 12px;
-  text-transform: uppercase;
-}
-dd {
-  margin: 4px 0 0;
-  color: #0f172a;
-  font-size: 14px;
-}
-.metrics {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.metrics li {
-  display: flex;
-  justify-content: space-between;
-  border-bottom: 1px solid #f1f5f9;
-  color: #475569;
-  font-size: 14px;
-  padding: 6px 0;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.chip {
-  border: 1px solid #cbd5e1;
-  border-radius: 9999px;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 12px;
-  padding: 4px 12px;
-}
-.muted {
-  color: #64748b;
-  font-size: 12px;
-}
-.num {
-  text-align: right;
-}
-@media (max-width: 960px) {
-  .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .overview {
-    grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 480px) {
-  .stats {
-    grid-template-columns: 1fr;
-  }
-}
-.toolbar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  border-top: 0;
-}
-.notice.is-warning {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #b45309;
 }

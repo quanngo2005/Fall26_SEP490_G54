@@ -1,0 +1,183 @@
+@let c = campaign();
+@let m = c.metrics;
+<dl class="numbers">
+  <div>
+    @if (m.customerTotal) {
+      <dt>{{text.handled}}</dt>
+      <dd>
+        <b>{{m.customerHandled}}</b
+        >/{{m.customerTotal}} {{text.customers}} ·
+        {{percent(m.customerHandled, m.customerTotal)}}%
+      </dd>
+    } @else {
+      <dt>{{text.worksDone}}</dt>
+      <dd>
+        <b>{{m.completedWorksCount}}</b
+        >/{{m.totalWorksCount}} {{text.works}}
+      </dd>
+    }
+    @if (running()) {
+      <dd class="small" [class]="pace() < 0 ? 'is-late' : 'is-good'">{{paceText()}}</dd>
+    }
+  </div>
+  <div>
+    <dt>{{text.result}}</dt>
+    <dd>
+      <b>{{result().value}}</b> {{result().unit}}
+    </dd>
+    @if (c.targetValue === null) {
+      <dd class="small">{{text.noTarget}}</dd>
+    }
+  </div>
+  <div>
+    <dt>{{text.agreed}}</dt>
+    <dd>
+      <b>{{m.customerClosed}}</b>
+      @if (m.customerAssigned) {
+        · {{percent(m.customerClosed, m.customerAssigned)}}%
+      }
+    </dd>
+    <dd class="small">
+      {{text.confirmed}} {{m.customerVerified}} ·
+      <button
+        type="button"
+        class="link"
+        [disabled]="!m.customerWaitingCore"
+        (click)="opened.emit({ waitingCore: true })"
+      >
+        {{text.waitingCore}} {{m.customerWaitingCore}}
+      </button>
+      @if (withoutCode() > 0) {
+        · {{text.withoutCode}} {{withoutCode()}}
+      }
+    </dd>
+  </div>
+  <div>
+    <dt>{{text.timeLeft}}</dt>
+    <dd>
+      @if (!running()) {
+        —
+      } @else if (m.daysLeft < 0) {
+        <b class="is-late">{{-m.daysLeft}}</b> {{text.daysOverdue}}
+      } @else {
+        <b>{{m.daysLeft}}</b> {{text.days}}
+      }
+    </dd>
+    <dd class="small">{{text.until}} {{c.endDate | appDate}}</dd>
+  </div>
+</dl>
+
+@if (m.customerUnassigned) {
+  <p class="unassigned">
+    <span>{{fill(text.unassigned, { count: m.customerUnassigned })}}</span>
+    @if (c.canManage && (running() || c.status === 'PLANNED')) {
+      <button
+        type="button"
+        class="button"
+        [class]="running() ? 'button-primary' : 'button-secondary'"
+        [disabled]="!running()"
+        (click)="allocate.emit()"
+      >
+        {{text.allocate}}
+      </button>
+    }
+    @if (c.status === 'PLANNED') {
+      <small>{{text.allocateLater}}</small>
+    }
+  </p>
+}
+
+@if (failed()) {
+  <div class="state-card state-error" role="alert">
+    <p>{{text.loadFailed}}</p>
+    <button type="button" class="button button-secondary" (click)="reload()">
+      {{text.retry}}
+    </button>
+  </div>
+} @else if (!m.customerAssigned) {
+  <p class="panel surface-card empty">{{text.noneAssigned}}</p>
+} @else if (summary(); as s) {
+  @if (departments().length) {
+    <section class="panel surface-card">
+      <h2>{{text.departments}}</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{text.department}}</th>
+              <th scope="col" class="num">{{text.customersColumn}}</th>
+              <th scope="col">{{text.reach}}</th>
+              <th scope="col">{{text.conversion}}</th>
+              <th scope="col" class="num">{{text.confirmedColumn}}</th>
+              <th scope="col" class="num">{{text.result}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (d of departments(); track d.departmentId) {
+              <tr>
+                <td>
+                  <button
+                    type="button"
+                    class="link"
+                    (click)="opened.emit({ departmentId: d.departmentId })"
+                  >
+                    {{d.departmentName}}
+                  </button>
+                </td>
+                <td class="num">{{d.assigned}}</td>
+                <td>
+                  <b>{{d.reach}}%</b>
+                  <span class="bar is-reach" aria-hidden="true"
+                    ><i [style.width.%]="d.reach"></i
+                  ></span>
+                </td>
+                <td>
+                  <b>{{d.conversion}}%</b>
+                  <span class="bar is-conversion" aria-hidden="true"
+                    ><i [style.width.%]="d.conversion"></i
+                  ></span>
+                </td>
+                <td class="num">{{d.confirmed}} {{text.customers}}</td>
+                <td class="num">
+                  <b>{{d.result.value}}</b> {{d.result.unit}}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+  <app-campaign-groups-chart [summary]="s" (opened)="opened.emit($event)" />
+  <app-campaign-staff-chart [rows]="s.byAssignee" (opened)="opened.emit({ assigneeId: $event })" />
+  @if (weekly(); as data) {
+    <app-campaign-weekly-chart
+      [progress]="data"
+      [agreed]="m.customerClosed"
+      [reached]="m.customerReached"
+    />
+  }
+} @else {
+  <div class="state-card" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <p>{{text.loading}}</p>
+  </div>
+}
+
+<section class="panel surface-card">
+  <h2>{{text.plan}}</h2>
+  <dl class="plan">
+    <div>
+      <dt>{{text.product}}</dt>
+      <dd>{{c.workTypes[0]?.name ?? '—'}}</dd>
+    </div>
+    <div>
+      <dt>{{text.objective}}</dt>
+      <dd>{{c.businessObjective.name}}</dd>
+    </div>
+    <div>
+      <dt>{{text.description}}</dt>
+      <dd>{{c.description || '—'}}</dd>
+    </div>
+  </dl>
+</section>

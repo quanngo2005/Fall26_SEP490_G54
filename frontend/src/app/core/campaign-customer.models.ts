@@ -25,6 +25,17 @@ export const LOST_REASONS = [
 
 export type LostReason = (typeof LOST_REASONS)[number];
 
+/** The five groups customers are shown in (§5.8), in display order. */
+export const CUSTOMER_GROUPS = [
+  'NOT_CONTACTED',
+  'UNREACHED',
+  'IN_PROGRESS',
+  'AGREED',
+  'LOST',
+] as const;
+
+export type CustomerGroup = (typeof CUSTOMER_GROUPS)[number];
+
 /** A customer with a final result can no longer be updated or reassigned. */
 export function isFinalContact(status: ContactStatus): boolean {
   return status === 'CLOSED' || status === 'LOST';
@@ -67,6 +78,19 @@ export interface CustomerAssigneeSummary {
   assigned: number;
   handled: number;
   closed: number;
+  departmentId: string | null;
+  departmentName: string | null;
+  reached: number;
+  confirmed: number;
+  /** Still invited, the next step was planned before today. */
+  appointmentLate: number;
+  /** Still invited, nothing planned and no contact for too long. */
+  unattended: number;
+}
+
+export interface CustomerGroupCount {
+  status: CustomerGroup;
+  count: number;
 }
 
 export interface CampaignCustomerSummary {
@@ -75,6 +99,8 @@ export interface CampaignCustomerSummary {
   byStatus: CustomerStatusCount[];
   byLostReason: { status: LostReason; count: number }[];
   byAssignee: CustomerAssigneeSummary[];
+  /** Customers with an assignee only. */
+  byGroup: CustomerGroupCount[];
 }
 
 export interface CampaignCustomerList {
@@ -85,7 +111,10 @@ export interface CampaignCustomerList {
 export interface CampaignCustomerFilter {
   search?: string;
   status?: ContactStatus | '';
+  group?: CustomerGroup | '';
   assigneeId?: string;
+  departmentId?: string;
+  lostReason?: LostReason | '';
   unassignedOnly?: boolean;
   page?: number;
   pageSize?: number;

@@ -1,0 +1,60 @@
+<section class="panel surface-card">
+  <h2>{{text.byStaff}}</h2>
+  <ul class="legend">
+    <li><i class="is-reach"></i>{{text.reach}}</li>
+    <li><i class="is-conversion"></i>{{text.conversion}}</li>
+  </ul>
+  <div class="columns">
+    @for (p of staff(); track p.employeeId) {
+      <button type="button" (click)="opened.emit(p.employeeId)">
+        <span class="pair">
+          <span class="column">
+            <b>{{p.reach}}%</b>
+            <i class="is-reach" [style.height.%]="p.reach * 0.8"></i>
+          </span>
+          <span class="column">
+            <b>{{p.conversion}}%</b>
+            <i class="is-conversion" [style.height.%]="p.conversion * 0.8"></i>
+          </span>
+        </span>
+        <span>{{p.employeeName}}</span>
+        <small>{{p.assigned}} {{text.customers}}</small>
+      </button>
+    }
+  </div>
+  <details>
+    <summary>{{text.staffTable}}</summary>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{text.employee}}</th>
+            <th scope="col">{{text.assigned}}</th>
+            <th scope="col">{{text.handled}}</th>
+            <th scope="col">{{text.agreedColumn}}</th>
+            <th scope="col">{{text.confirmedColumn}}</th>
+            <th scope="col">{{text.appointmentLate}}</th>
+            <th scope="col">{{text.unattended}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of staff(); track p.employeeId) {
+            <tr>
+              <td>
+                <button type="button" class="link" (click)="opened.emit(p.employeeId)">
+                  {{p.employeeName}}
+                </button>
+              </td>
+              <td>{{p.assigned}}</td>
+              <td>{{p.handled}}</td>
+              <td>{{p.closed}}</td>
+              <td>{{p.confirmed}}</td>
+              <td [class.is-late]="p.appointmentLate">{{p.appointmentLate}}</td>
+              <td [class.is-late]="p.unattended">{{p.unattended}}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>

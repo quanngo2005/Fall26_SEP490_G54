@@ -83,6 +83,9 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
     customerLost: 0,
     timeElapsedPercent: 0,
     daysLeft: 30,
+    customerAssigned: 0,
+    customerReached: 0,
+    customerWaitingCore: 0,
   },
   canGenerateBatchWork: false,
   canApprove: true,
@@ -95,6 +98,10 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
   ownerDepartmentName: 'Phòng Khách hàng',
   ownerDepartmentLevel: 'DEPARTMENT',
   createdByName: 'Trần Quản Lý',
+  canManage: false,
+  endedAt: null,
+  endReason: null,
+  byDepartment: null,
   ...overrides,
 });
 
