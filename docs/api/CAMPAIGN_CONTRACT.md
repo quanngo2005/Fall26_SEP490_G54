@@ -476,7 +476,7 @@ itself never writes KPI; only the reconciled Work does.
 | `POST` | `/campaigns/{id}/cancel` | Cancels a `PLANNED` or `RUNNING` campaign; body `{ "reason": "..." }` required (§5.7). | `[Authorize]` `campaign:manage` (Dept) |
 | `GET` | `/my-campaigns` | Lists campaigns where the caller has assigned customers, with per-status counts. | `[Authorize]` `campaign_customer:update` (Own) |
 | `GET` | `/my-campaigns/{campaignId}/customers` | Lists the caller's own customers in the campaign. | `[Authorize]` `campaign_customer:update` (Own) |
-| `PATCH` | `/my-campaigns/{campaignId}/customers/{customerId}/contact` | Kept for the current screens; records a contact through the same rules as `POST /works/{id}/contacts` (`WORK_CONTRACT.md` §Contacts). | `[Authorize]` `campaign_customer:update` (Own) |
+| `PATCH` | `/my-campaigns/{campaignId}/customers/{customerId}/contact` | Kept for the current screens; records a contact through the same rules as `POST /works/{id}/contacts` (`WORK_CONTRACT.md` §Contacts). A customer without a Work goes through `POST /customers/{id}/contacts` (`CUSTOMER_CARE_CONTRACT.md` §4.4, §5) instead; `CLOSED` then creates the Work, due on the campaign's end date (today when that has passed). | `[Authorize]` `campaign_customer:update` (Own) |
 | `POST` | `/my-campaigns/{campaignId}/customers/{customerId}/reopen` | Reopens the caller's own `LOST` customer and its Work. | `[Authorize]` `campaign_customer:update` (Own) |
 
 File endpoints (`import/template`, `import/preview`, `import/commit`) follow the same notation as

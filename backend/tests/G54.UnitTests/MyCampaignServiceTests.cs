@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
@@ -179,6 +180,94 @@ public sealed class MyCampaignServiceTests
         };
         customer.WorkId = work.Id;
         return (customer, work);
+    }
+
+    // ---- a customer without a Work ----------------------------------------------------------------------------
+
+    private static async Task<CampaignCustomer> AddCustomerWithoutWorkAsync(
+        Fixture f, string? cif = null, CampaignContactStatus status = CampaignContactStatus.NotContacted)
+    {
+        var shared = new Customer { Id = Guid.NewGuid(), Cif = cif, Phone = "0900000001", FullName = "Khách hàng", OwnerEmployeeId = f.Emp1.Id };
+        var lead = NewCustomer(f.Campaign.Id, null!, f.Emp1.Id, status);
+        (lead.CustomerCif, lead.Phone, lead.CustomerId) = (cif, shared.Phone, shared.Id);
+        f.Db.Customers.Add(shared);
+        f.Db.CampaignCustomers.Add(lead);
+        await f.Db.SaveChangesAsync();
+        return lead;
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_WithoutAWork_RecordsTheContactOnTheCustomer()
+    {
+        var f = await CreateAsync();
+        var lead = await AddCustomerWithoutWorkAsync(f);
+        var tomorrow = TimeProvider.System.GetBusinessToday().AddDays(1).ToDateTime(new TimeOnly(9, 0));
+        var at = new DateTimeOffset(tomorrow, TimeSpan.FromHours(7));
+
+        var called = await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("CALLED", true, null, null, null));
+        var booked = await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("APPOINTMENT_SET", null, at, null, null));
+        var metAt = DateTimeOffset.UtcNow.AddHours(-2);
+        var met = await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("MET", null, null, metAt, null));
+
+        Assert.Equal(("CALLED", "APPOINTMENT_SET", "MET"), (called.ContactStatus, booked.ContactStatus, met.ContactStatus));
+        Assert.Equal((ContactNextStep.Appointment, at), (booked.NextStepType, booked.NextStepAt!.Value));
+        Assert.Equal(metAt, met.MetAt);
+        Assert.Equal(3, await f.Db.CustomerContacts.CountAsync(c => c.CustomerId == lead.CustomerId));
+        Assert.Empty(f.Db.Works);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_WithoutAWork_Agreed_CreatesTheWorkDueWhenTheCampaignEnds()
+    {
+        var end = TimeProvider.System.GetBusinessToday().AddDays(20);
+        var f = await CreateAsync(endDate: end);
+        var lead = await AddCustomerWithoutWorkAsync(f);
+
+        var result = await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("CLOSED", null, null, null, null));
+
+        var work = await f.Db.Works.SingleAsync();
+        Assert.Equal(("CLOSED", work.Id, f.WorkType.Id), (result.ContactStatus, result.WorkId, result.ClosedWorkTypeId));
+        Assert.Equal((WorkStatus.InProgress, end, lead.CustomerId), (work.Status, work.PlannedEndDate, work.CustomerId));
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_WithoutAWork_AgreedWithACode_NeedsACif_AndSubmitsTheWork()
+    {
+        var f = await CreateAsync();
+        var lead = await AddCustomerWithoutWorkAsync(f);
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("CLOSED", null, null, null, ["TXN-001"])));
+        Assert.Empty(f.Db.Works);
+        await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("CLOSED", null, null, null, ["TXN-001"]) { CustomerCif = "CUST-NEW-1" });
+
+        Assert.Equal("TXN-001", (await f.Db.WorkTransactions.SingleAsync()).TransactionCode);
+        Assert.Equal((WorkStatus.Submitted, "CUST-NEW-1"), await f.Db.Works.Select(w => ValueTuple.Create(w.Status, w.CustomerCif)).SingleAsync());
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_WithoutAWork_Lost_CanBeReopened()
+    {
+        var f = await CreateAsync();
+        var lead = await AddCustomerWithoutWorkAsync(f);
+
+        var lost = await f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("LOST", null, null, null, null) { LostReason = "REFUSED" });
+        var reopened = await f.Service.ReopenAsync(f.Campaign.Id, lead.Id, f.Emp1.Id, new("CLOSED_BY_MISTAKE", "Bấm nhầm"));
+
+        Assert.Equal(("LOST", "REFUSED"), (lost.ContactStatus, lost.LostReason));
+        Assert.Equal("NOT_CONTACTED", reopened.ContactStatus);
+        Assert.Empty(f.Db.Works);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_WithoutAWork_AnotherEmployeesCustomer_ThrowsNotFound()
+    {
+        var f = await CreateAsync();
+        var lead = await AddCustomerWithoutWorkAsync(f);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => f.Service.UpdateContactAsync(f.Campaign.Id, lead.Id, f.Emp2.Id, new("CALLED", true, null, null, null)));
+        Assert.Empty(f.Db.CustomerContacts);
     }
 
     // ---- GetMyCampaignsAsync --------------------------------------------------------------------------------

@@ -428,8 +428,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.Work?.Status.ToEnumString(),
             c.UpdatedAt,
             viewerCanReopen && c.ContactStatus == CampaignContactStatus.Lost,
-            c.Work?.NextStepType,
-            c.Work?.NextStepAt,
+            c.WorkId is null ? c.NextStepType : c.Work?.NextStepType,
+            c.WorkId is null ? c.NextStepAt : c.Work?.NextStepAt,
             CustomerGroups.Of(c.ContactStatus, c.CallAnswered));
     }
 

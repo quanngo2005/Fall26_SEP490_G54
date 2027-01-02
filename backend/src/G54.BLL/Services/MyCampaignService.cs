@@ -5,6 +5,7 @@ using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
 using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.CampaignCustomer;
+using G54.BLL.Dtos.Customer;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly WorkContactService _contacts = new(db, workTransactionService, time ?? TimeProvider.System);
+    private readonly CustomerContactService _customerContacts = new(db, time ?? TimeProvider.System);
 
     private const int MaxReopenReasonLength = 500;
 
@@ -174,9 +176,73 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         CancellationToken cancellationToken = default)
     {
         var entry = ToEntry(request);
+        if (await FindWithoutWorkAsync(campaignId, customerId, currentUserId, cancellationToken) is { } lead)
+        {
+            return await RecordWithoutWorkAsync(lead, currentUserId, entry, cancellationToken);
+        }
+
         var (customer, _, employee) = await _contacts.RecordForCustomerAsync(campaignId, customerId, currentUserId, entry, cancellationToken);
         var closedWorkType = customer.ClosedWorkTypeId is null ? null : customer.Work?.WorkType;
         return CampaignCustomerService.ToDto(customer, employee, closedWorkType, viewerCanReopen: true);
+    }
+
+    /// <summary>The caller's open invitation that has no Work to record the contact on; the other cases are answered by <see cref="WorkContactService"/>.</summary>
+    private Task<CampaignCustomer?> FindWithoutWorkAsync(Guid campaignId, Guid customerId, Guid userId, CancellationToken cancellationToken) =>
+        db.CampaignCustomers.AsNoTracking().Include(c => c.BusinessCampaign).FirstOrDefaultAsync(
+            c => c.Id == customerId && c.BusinessCampaignId == campaignId
+                && (c.AssigneeEmployeeId == userId || c.AssigneeEmployee!.Account!.Id == userId)
+                && c.BusinessCampaign.Status == BusinessCampaignStatus.Running
+                && c.ContactStatus != CampaignContactStatus.Closed && c.ContactStatus != CampaignContactStatus.Lost
+                && c.WorkId == null && c.CustomerId != null,
+            cancellationToken);
+
+    /// <summary>
+    /// Until "My customers" has its screen, this screen records the contact on the customer (CUSTOMER_CARE_CONTRACT.md §4.4). It
+    /// does not ask for a deadline, so the Work of a customer who agrees is due when the campaign ends.
+    /// </summary>
+    private async Task<CampaignCustomerDto> RecordWithoutWorkAsync(
+        CampaignCustomer lead, Guid userId, WorkContactService.Entry entry, CancellationToken cancellationToken)
+    {
+        if (entry.TransactionCodes.Count > 0 && lead.CustomerCif is null && string.IsNullOrWhiteSpace(entry.CustomerCif))
+        {
+            throw new ValidationException("Trường customerCif là bắt buộc khi nhập mã giao dịch cho khách hàng chưa có CIF.");
+        }
+
+        var today = _time.GetBusinessToday();
+        var hasAgreed = entry.Result == ContactResult.Agreed;
+        var contact = new RecordCustomerContactDto
+        {
+            Channel = entry.Channel ?? ContactChannel.Call,
+            Note = entry.Note,
+            Results = [new(lead.Id, entry.Result, entry.LostReason)],
+            Works = hasAgreed ? [new(lead.Id, null, lead.BusinessCampaign.EndDate > today ? lead.BusinessCampaign.EndDate : today)] : null,
+            NextStep = entry.NextStepType is null ? null : new(entry.NextStepType, entry.NextStepAt),
+            CustomerCif = hasAgreed && entry.TransactionCodes.Count > 0 && lead.CustomerCif is null ? entry.CustomerCif : null,
+        };
+        await _customerContacts.RecordAsync(lead.CustomerId!.Value, userId, contact, SaveRestAsync, cancellationToken);
+
+        var saved = await LoadAsync();
+        var employee = await ResolveEmployeeAsync(userId, cancellationToken);
+        return CampaignCustomerService.ToDto(saved, employee, saved.ClosedWorkTypeId is null ? null : saved.Work?.WorkType, viewerCanReopen: true);
+
+        Task<CampaignCustomer> LoadAsync() => db.CampaignCustomers
+            .Include(c => c.Work!.WorkType!.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
+            .FirstAsync(c => c.Id == lead.Id, cancellationToken);
+
+        async Task SaveRestAsync()
+        {
+            var current = await LoadAsync();
+            if (entry.MetAt is { } metAt)
+            {
+                current.MetAt = metAt.ToUniversalTime();
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            if (entry.TransactionCodes.Count > 0)
+            {
+                await workTransactionService.AddForLeadCloseAsync(current.Work!, entry.TransactionCodes, cancellationToken);
+            }
+        }
     }
 
     /// <summary>The older request names a contact status; the contact it stands for goes through the same rules as a new one.</summary>

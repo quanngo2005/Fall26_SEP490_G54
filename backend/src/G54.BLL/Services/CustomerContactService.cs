@@ -28,8 +28,13 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
     private static readonly string[] ServiceResults =
         [ContactResult.NoAnswer, ContactResult.Talked, ContactResult.WantsMore, ContactResult.NeedsSupport, ContactResult.Complaint];
 
-    public async Task<CustomerContactDto> RecordAsync(
-        Guid customerId, Guid userId, RecordCustomerContactDto dto, CancellationToken cancellationToken = default)
+    public Task<CustomerContactDto> RecordAsync(
+        Guid customerId, Guid userId, RecordCustomerContactDto dto, CancellationToken cancellationToken = default) =>
+        RecordAsync(customerId, userId, dto, null, cancellationToken);
+
+    /// <param name="beforeCommit">What else has to be saved with the contact, or nothing is.</param>
+    internal async Task<CustomerContactDto> RecordAsync(
+        Guid customerId, Guid userId, RecordCustomerContactDto dto, Func<Task>? beforeCommit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dto);
         var results = ValidateRequest(dto);
@@ -95,7 +100,7 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
         var saved = await CreateWorksAsync(loaded with { Customer = customer }, results, dto.Works ?? [], contact, employee, now, cancellationToken);
         customer.OwnerEmployeeId ??= employee.Id;
         contact.UndoState = SerializeUndo(before, Capture(customer, leads, works), customerId, movedContacts, saved);
-        await SaveAsync(transaction, cancellationToken);
+        await SaveAsync(transaction, cancellationToken, beforeCommit);
 
         return new CustomerContactDto(
             customer.Id, contact.Id, now + WorkContactService.UndoWindow, StatusesOf(leads, results), saved, ToDto(plan));
@@ -497,7 +502,7 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
         return isMine ? new Loaded(customer!, leads, works) : throw new NotFoundException("Khách hàng", customerId);
     }
 
-    private async Task SaveAsync(IDbContextTransaction? transaction, CancellationToken cancellationToken)
+    private async Task SaveAsync(IDbContextTransaction? transaction, CancellationToken cancellationToken, Func<Task>? beforeCommit = null)
     {
         try
         {
@@ -511,6 +516,11 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "uq_work_code" })
         {
             throw new ConflictException("Có một lượt tạo công việc khác đang chạy, vui lòng thử lại.");
+        }
+
+        if (beforeCommit is not null)
+        {
+            await beforeCommit();
         }
 
         if (transaction is not null)
