@@ -11,13 +11,11 @@
         </div>
         @if (overview(); as data) {
           <div class="ui-page-actions">
-            <a
-              class="button"
-              [class]="data.canReview ? 'button-primary' : 'button-secondary'"
-              routerLink="/campaigns/approval"
-            >
-              {{text.reviewPlans}} ({{data.pendingApprovalCount ?? 0}})
-            </a>
+            @if (data.canReview) {
+              <a class="button button-primary" routerLink="/campaigns/approval">
+                {{text.reviewPlans}} ({{data.pendingApprovalCount ?? 0}})
+              </a>
+            }
             @if (data.canCreate) {
               <button
                 type="button"
@@ -90,7 +88,7 @@
           [ariaLabel]="text.product"
           [searchPlaceholder]="text.searchOption"
         />
-        @if (departmentOptions().length > 1) {
+        @if (manyDepartments()) {
           <app-ui-select
             [options]="departmentOptions()"
             [ngModel]="departmentId"
@@ -155,12 +153,14 @@
               <thead>
                 <tr>
                   <th>{{text.colName}}</th>
+                  <th>{{text.colStatus}}</th>
                   <th>{{text.colPeriod}}</th>
                   <th>{{text.colObjective}}</th>
                   <th>{{text.colProgress}}</th>
                   <th>{{text.colResult}}</th>
-                  <th>{{text.colUnit}}</th>
-                  <th>{{text.colStatus}}</th>
+                  @if (manyDepartments()) {
+                    <th>{{text.colUnit}}</th>
+                  }
                 </tr>
               </thead>
               <tbody>
@@ -175,6 +175,9 @@
                         {{campaign.name}}
                       </button>
                       <span class="sub">{{campaign.code}}</span>
+                    </td>
+                    <td [attr.data-label]="text.colStatus">
+                      <app-campaign-status-badge [status]="campaign.status" />
                     </td>
                     <td [attr.data-label]="text.colPeriod">
                       <div>
@@ -217,17 +220,16 @@
                         }
                       </div>
                     </td>
-                    <td [attr.data-label]="text.colUnit">
-                      <div>
-                        {{campaign.ownerDepartmentName ?? text.noValue}}
-                        @if (campaign.ownerDepartmentLevel; as level) {
-                          <span class="sub">{{text.unitLevel[level]}}</span>
-                        }
-                      </div>
-                    </td>
-                    <td [attr.data-label]="text.colStatus">
-                      <app-campaign-status-badge [status]="campaign.status" />
-                    </td>
+                    @if (manyDepartments()) {
+                      <td [attr.data-label]="text.colUnit">
+                        <div>
+                          {{campaign.ownerDepartmentName ?? text.noValue}}
+                          @if (campaign.ownerDepartmentLevel; as level) {
+                            <span class="sub">{{text.unitLevel[level]}}</span>
+                          }
+                        </div>
+                      </td>
+                    }
                   </tr>
                 }
               </tbody>

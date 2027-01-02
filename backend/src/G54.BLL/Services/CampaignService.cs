@@ -103,7 +103,11 @@ public sealed partial class CampaignService(
             await CountSlowCampaignsAsync(query, today, cancellationToken));
 
         var items = await query
-            .OrderByDescending(c => c.UpdatedAt)
+            .OrderBy(c => c.Status == BusinessCampaignStatus.Planned ? 0
+                : c.Status == BusinessCampaignStatus.Running ? 1
+                : c.Status == BusinessCampaignStatus.Paused ? 2
+                : c.Status == BusinessCampaignStatus.Completed ? 3 : 4)
+            .ThenByDescending(c => c.UpdatedAt)
             .ThenBy(c => c.Code)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)

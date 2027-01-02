@@ -8,6 +8,7 @@ import { qaQueueGuard } from './core/qa-queue.guard';
 import { riskEventGuard } from './core/risk-event.guard';
 import { appealQueueGuard, appealsHomeRedirect, ownAppealsGuard } from './core/appeal-queue.guard';
 import { departmentEvaluationGuard } from './core/department-evaluation.guard';
+import { campaignApprovalGuard } from './core/campaign-approval.guard';
 import { myCampaignsGuard } from './core/my-campaigns.guard';
 import { personalEvaluationGuard } from './core/personal-evaluation.guard';
 import { reconciliationGuard } from './core/reconciliation.guard';
@@ -499,7 +500,7 @@ export const routes: Routes = [
   },
   {
     path: 'campaigns/approval',
-    canActivate: [authGuard, permissionGuard('CAMPAIGN_READ')],
+    canActivate: [authGuard, permissionGuard('CAMPAIGN_READ'), campaignApprovalGuard],
     title: 'Duyệt kế hoạch chiến dịch',
     loadComponent: () =>
       import('./features/campaigns/campaign-approval.component').then(

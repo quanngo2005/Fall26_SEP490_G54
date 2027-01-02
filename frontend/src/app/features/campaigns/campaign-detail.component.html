@@ -352,7 +352,9 @@
                   <tr>
                     <th>{{localization.campaign.detail.employee}}</th>
                     <th>{{localization.campaign.detail.position}}</th>
-                    <th>{{localization.campaign.detail.department}}</th>
+                    @if (!isDeptManager) {
+                      <th>{{localization.campaign.detail.department}}</th>
+                    }
                     <th class="num">{{localization.campaign.detail.assigned}}</th>
                     <th class="num">{{localization.campaign.detail.done}}</th>
                     <th>{{localization.campaign.detail.completion}}</th>
@@ -366,7 +368,9 @@
                         <span class="muted mono"> {{participant.employeeCode}}</span>
                       </td>
                       <td>{{participant.jobPositionTitle ?? localization.campaign.noValue}}</td>
-                      <td>{{participant.departmentName ?? localization.campaign.noValue}}</td>
+                      @if (!isDeptManager) {
+                        <td>{{participant.departmentName ?? localization.campaign.noValue}}</td>
+                      }
                       <td class="num">{{participant.assignedTasksCount}}</td>
                       <td class="num">{{participant.completedTasksCount}}</td>
                       <td>

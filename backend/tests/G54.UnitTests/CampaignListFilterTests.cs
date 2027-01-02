@@ -48,6 +48,21 @@ public sealed class CampaignListFilterTests
         Assert.Equal(1, result.PendingApprovalCount);
     }
 
+    [Fact]
+    public async Task ListIsOrderedByStatusBeforeTheLastUpdate()
+    {
+        using var db = await SeedAsync(North);
+        foreach (var campaign in db.BusinessCampaigns)
+        {
+            campaign.UpdatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddDays(campaign.Code[4] - 'A');
+        }
+
+        await db.SaveChangesAsync();
+        var result = await Service(db, "Branch").GetCampaignsAsync(null, null, null, 1, 10, Account);
+
+        Assert.Equal(["CMP-A", "CMP-B", "CMP-C"], result.Campaigns.Items.Select(c => c.Code));
+    }
+
     [Theory]
     [InlineData("2026-03-31", "2026-04-01", "A,B")] // the last day of A and the first day of B
     [InlineData("2026-07-01", null, "C")]

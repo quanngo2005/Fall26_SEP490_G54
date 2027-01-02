@@ -141,6 +141,7 @@ and the detail compute every one of these figures with the same function, so the
 `blockingIssueCount` and `warningIssueCount` count the approval issues of a `PLANNED` campaign by `code`, not by person
 (§3.4); `0` for any other status.
 
+- `campaigns` is ordered by status (`PLANNED`, `RUNNING`, `PAUSED`, `COMPLETED`, `CANCELLED`), then the latest update first, then `code`.
 - `metrics`: the campaign and task counts follow every filter except `status`, so the count of each status tab equals the
   `totalCount` of that tab. `slowCampaignCount` also follows `status`, as before.
 - `businessDate`: today by the server (UTC+7), for day counts and period presets on the screen.

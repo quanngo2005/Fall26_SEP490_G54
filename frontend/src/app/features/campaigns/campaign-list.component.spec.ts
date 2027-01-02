@@ -66,7 +66,10 @@ const overview = (items: CampaignSummary[], totalCount = items.length): Campaign
   businessDate: '2026-12-04',
   pendingApprovalCount: 3,
   workTypeOptions: [{ id: 'w1', name: 'Mở tài khoản' }],
-  departmentOptions: [{ id: 'd1', name: 'Phòng Khách hàng', level: 'DEPARTMENT' }],
+  departmentOptions: [
+    { id: 'd1', name: 'Phòng Khách hàng', level: 'DEPARTMENT' },
+    { id: 'd2', name: 'PGD Hoàn Kiếm', level: 'DEPARTMENT' },
+  ],
   campaigns: { items, totalCount, page: 1, pageSize: 10 },
 });
 
@@ -253,6 +256,26 @@ describe('CampaignListComponent', () => {
       queryParams: { view: 'record' },
       state: { campaignId: 'c2', from: 'list' },
     });
+  });
+
+  it('shows a department manager neither approval nor the department, and opens a plan in its detail', async () => {
+    api.list.and.returnValue(
+      of({
+        ...overview([campaign({ status: 'PLANNED' })]),
+        canReview: false,
+        departmentOptions: [],
+      }),
+    );
+    const fixture = await create();
+    const root: HTMLElement = fixture.nativeElement;
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+
+    root.querySelector<HTMLElement>('tbody tr')!.click();
+
+    expect(root.querySelector('a[href="/campaigns/approval"]')).toBeNull();
+    expect(root.textContent).not.toContain('Phòng Khách hàng');
+    expect(root.querySelectorAll('thead th').length).toBe(6);
+    expect(navigate).toHaveBeenCalledWith(['/campaigns/detail'], { state: { campaignId: 'c1' } });
   });
 
   it('shows an empty state when nothing matches', async () => {

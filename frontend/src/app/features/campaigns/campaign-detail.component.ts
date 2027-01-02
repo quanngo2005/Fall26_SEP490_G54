@@ -7,6 +7,7 @@ import { BatchWorkResult, CampaignDetail, CampaignStatus } from '../../core/camp
 import { CampaignService } from '../../core/campaign.service';
 import { AuthService } from '../../core/auth.service';
 import { canManageCampaigns } from '../../core/campaign-permissions';
+import { ROLE, hasRole } from '../../core/role-codes';
 import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -58,6 +59,8 @@ export class CampaignDetailComponent extends LocalizedComponent {
   protected readonly notice = signal<string | null>(null);
   protected readonly lifecycle = signal<'complete' | 'cancel' | null>(null);
   protected readonly canManage = canManageCampaigns(this.auth.currentUser()?.permissions);
+  /** A department manager runs one department, so the participants table does not repeat it. */
+  protected readonly isDeptManager = hasRole(this.auth.currentUser()?.roles, ROLE.deptManager);
 
   protected readonly badgeClass = statusBadgeClass;
   protected readonly progress = worksProgress;

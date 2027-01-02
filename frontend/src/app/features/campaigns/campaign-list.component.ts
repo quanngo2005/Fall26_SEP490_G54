@@ -110,10 +110,11 @@ export class CampaignListComponent extends LocalizedComponent {
   protected readonly productOptions = computed(() =>
     this.options(this.localization.campaign.allProducts, this.overview()?.workTypeOptions),
   );
-  /** Only "all" for a caller who reads one department, whose filter is hidden. */
   protected readonly departmentOptions = computed(() =>
     this.options(this.localization.campaign.allDepartments, this.overview()?.departmentOptions),
   );
+  /** A caller who reads one department sees neither the department filter nor its column. */
+  protected readonly manyDepartments = computed(() => this.departmentOptions().length > 1);
   protected readonly timeOptions = computed<SelectOption<CampaignPeriod>[]>(() => {
     const text = this.localization.campaign.periods;
     return [
@@ -298,9 +299,9 @@ export class CampaignListComponent extends LocalizedComponent {
     return `${from}–${to} / ${total} ${this.localization.campaign.campaigns}`;
   }
 
-  /** A plan waiting for approval opens its file; any other campaign opens its detail. */
+  /** A plan waiting for the reader's approval opens its file; any other campaign opens its detail. */
   protected open(campaign: CampaignSummary): void {
-    if (campaign.status === 'PLANNED') {
+    if (campaign.status === 'PLANNED' && this.overview()?.canReview) {
       void this.router.navigate(['/campaigns/approval'], {
         queryParams: { view: 'record' },
         state: { campaignId: campaign.id, from: 'list' },
