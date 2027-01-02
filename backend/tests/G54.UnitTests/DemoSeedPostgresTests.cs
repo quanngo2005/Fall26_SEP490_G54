@@ -736,7 +736,8 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     /// <summary>
     /// S04: the acceptance seed also holds an open appeal (Acceptance/01_dashboard.sql) and results the system locked unpublished: the 2026
     /// periods the branch could not publish lock with UNPUBLISHED_AT_LOCK snapshots, and the lock block of each such period
-    /// names exactly those employees with an evaluation.
+    /// names exactly those employees with an evaluation. The appeal is in the current month, so it blocks a publication only
+    /// when that month is one of the locked ones.
     /// </summary>
     [PostgresFact]
     public async Task AcceptanceHasAnOpenAppealAndResultsLockedUnpublished()
@@ -749,9 +750,16 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             WHERE pe.snapshot_json::jsonb ->> 'Kind' = 'UNPUBLISHED_AT_LOCK'
             """);
 
+        var appealMonthLocked = await QueryAsync("""
+            SELECT (p.status = 'LOCKED')::text FROM appeal a
+            JOIN performance_evaluation pe ON pe.id = a.performance_evaluation_id
+            JOIN evaluation_period p ON p.id = pe.evaluation_period_id
+            WHERE a.id = md5('accept-appeal:W-ACCEPT-SO-07')::uuid
+            """);
+
         Assert.Equal(["OPEN"], appeals);
         Assert.Empty(mismatches);
-        Assert.NotEqual("0", Assert.Single(unpublished));
+        Assert.Equal(Assert.Single(appealMonthLocked) == "true", Assert.Single(unpublished) != "0");
     }
 
     [PostgresFact]
