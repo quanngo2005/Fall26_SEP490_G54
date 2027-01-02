@@ -18,7 +18,7 @@ public sealed class DemoMonthReadings(IServiceProvider services, SeedClock clock
 {
     private static readonly DateOnly MonthEnd = new(2027, 1, 31);
 
-    public sealed record Lead(Guid CampaignId, Guid CustomerId, Guid AccountId, string WorkCode, DateTimeOffset MetAt);
+    public sealed record Lead(Guid CampaignId, Guid CustomerId, Guid AccountId, string CampaignCode, string Cif, DateTimeOffset MetAt);
 
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
@@ -61,7 +61,7 @@ public sealed class DemoMonthReadings(IServiceProvider services, SeedClock clock
         }
 
         var count = 0;
-        foreach (var lead in leads.Where(l => DemoMonthPlanner.Hash($"{options.RandomSeed}:close:{l.WorkCode}") % 100 < 60))
+        foreach (var lead in leads.Where(l => DemoMonthPlanner.Hash($"{options.RandomSeed}:close:{l.CampaignCode}:{l.Cif}") % 100 < 60))
         {
             var metDay = DateOnly.FromDateTime(lead.MetAt.ToOffset(SeedClock.VietnamOffset).DateTime);
             var closeAt = DemoMonthPlanner.At(DemoMonthPlanner.NextWorkingDay(metDay, 1), 10, 0);
@@ -71,10 +71,11 @@ public sealed class DemoMonthReadings(IServiceProvider services, SeedClock clock
             }
 
             clock.Set(closeAt);
+            var transactionCode = $"TX-TSK-{lead.CampaignCode}-{closeAt:yyyyMMdd}-{lead.Cif}";
             await using var scope = services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IMyCampaignService>().UpdateContactAsync(
                 lead.CampaignId, lead.CustomerId, lead.AccountId,
-                new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, [$"TX-{lead.WorkCode}"]), cancellationToken);
+                new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, [transactionCode]), cancellationToken);
             count++;
         }
 
@@ -111,13 +112,16 @@ public sealed class DemoMonthReadings(IServiceProvider services, SeedClock clock
     private const string BatchFile = "giao-dich-cn-hn-2027-01.xlsx";
 
     private const string LeadSql = """
-        SELECT cc.business_campaign_id AS "CampaignId", cc.id AS "CustomerId", a.id AS "AccountId", w.code AS "WorkCode", cc.met_at AS "MetAt"
+        SELECT cc.business_campaign_id AS "CampaignId", cc.id AS "CustomerId", a.id AS "AccountId", c.code AS "CampaignCode",
+               cc.customer_cif AS "Cif", cc.met_at AS "MetAt"
         FROM campaign_customer cc
         JOIN business_campaign c ON c.id = cc.business_campaign_id AND c.code LIKE 'CMP-HN-%-2027Q1' AND c.status = 'RUNNING'
-        JOIN work w ON w.id = cc.work_id AND w.status = 'IN_PROGRESS'
         JOIN account a ON a.employee_id = cc.assignee_employee_id
-        WHERE cc.contact_status = 'MET' AND cc.met_at IS NOT NULL
-        ORDER BY cc.met_at, w.code
+        WHERE cc.contact_status = 'MET' AND cc.met_at IS NOT NULL AND cc.work_id IS NULL AND cc.customer_cif IS NOT NULL
+          -- An earlier version of the seed already passed over this customer; the upgrade then closed the Work it had.
+          AND NOT EXISTS (SELECT 1 FROM work w WHERE w.customer_id = cc.customer_id AND w.business_campaign_id = c.id
+                          AND w.outcome = 'CREATED_BY_MISTAKE')
+        ORDER BY cc.met_at, c.code, cc.customer_cif
         """;
 
     // One row per code the RM entered, dated the day it was entered. A deposit is 50-150 triệu, every other product counts 1.

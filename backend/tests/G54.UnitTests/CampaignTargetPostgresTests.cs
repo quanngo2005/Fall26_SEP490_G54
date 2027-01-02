@@ -88,7 +88,7 @@ public sealed class CampaignTargetPostgresTests
                 var detail = await Service(db).GetCampaignByIdAsync(Campaign, Account);
                 Assert.Equal((40m, 2, 0), (detail.Metrics.ProgressPercent, detail.Metrics.CustomerHandled, detail.Metrics.CustomerVerified));
 
-                var customers = await new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db))
+                var customers = await new CampaignCustomerService(db, CampaignTestAccess.All(db))
                     .ListAsync(Campaign, null, null, null, false, 1, 10, Account);
                 var assignee = Assert.Single(customers.Summary.ByAssignee);
                 Assert.Equal((4, 2, 1), (assignee.Assigned, assignee.Handled, assignee.Closed));
@@ -133,6 +133,8 @@ public sealed class CampaignTargetPostgresTests
                 """);
 
             await MigrateAsync(provider, null);
+            // The upgrade closed the Work nobody had agreed to; this customer keeps one, as a customer whose Work has a code does.
+            await ExecuteAsync(connection, $"UPDATE work SET status = 'IN_PROGRESS', outcome = NULL, completed_at = NULL; UPDATE campaign_customer SET work_id = '{Campaign}' WHERE customer_cif = 'C3'; DELETE FROM work_activity");
             Assert.Equal(PostgresErrorCodes.CheckViolation, (await Assert.ThrowsAsync<PostgresException>(
                 () => ExecuteAsync(connection, "UPDATE campaign_customer SET lost_reason = 'BORED' WHERE customer_cif = 'C3'"))).SqlState);
 
@@ -150,7 +152,7 @@ public sealed class CampaignTargetPostgresTests
                 Assert.Equal((5, 3, 1, 60m), (row.CustomerTotal, row.CustomerHandled, row.CustomerClosed, row.ProgressPercent));
                 Assert.Equal("LOST", (await new MyCampaignService(db, null!).GetMyCustomersAsync(Campaign, Account, null, null, 1, 10)).Items[^1].ContactStatus);
 
-                var manager = new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db));
+                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db));
                 Assert.Equal(1, (await manager.AllocateAsync(Campaign, "LOAD_BALANCING", null, Account)).AssignedCount);
                 var list = await manager.ListAsync(Campaign, null, "LOST", null, false, 1, 10, Account);
                 Assert.Equal("UNREACHABLE", Assert.Single(list.Page.Items).LostReason);
@@ -211,13 +213,16 @@ public sealed class CampaignTargetPostgresTests
                 var imported = await import.CommitAsync(Campaign, file, Account, default);
                 Assert.Equal((0, 1), (imported.Created, imported.Updated)); // C1 is closed, so its row is left alone
 
-                var manager = new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db));
+                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db));
                 Assert.Equal(4, (await manager.AllocateAsync(Campaign, "ROUND_ROBIN", null, Account)).AssignedCount);
                 var list = await manager.ListAsync(Campaign, "0900000001", null, null, false, 1, 10, Account);
                 Assert.Equal(["C6", null], list.Page.Items.Select(c => c.CustomerCif));
                 withoutCif = await db.CampaignCustomers.Where(c => c.CustomerCif == null).Select(c => c.Id).ToListAsync();
-                Assert.Equal(2, await db.Works.CountAsync(w => w.CustomerCif == null && w.Description!.Contains("chưa có CIF")));
+                Assert.Equal(2, withoutCif.Count);
+                Assert.Empty(await db.Works.Where(w => w.BusinessCampaignId == Campaign && w.Code.StartsWith("TSK-")).ToListAsync());
             }
+
+            await ExecuteAsync(connection, CustomerCareBackfill.Sql);
 
             // Two customers are closed with the same new CIF at the same time: one gets it, the other is refused.
             var closed = await Task.WhenAll(withoutCif.Select(async (id, i) =>
@@ -250,6 +255,14 @@ public sealed class CampaignTargetPostgresTests
             await using (var scope = provider.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var agreeing = await db.CampaignCustomers
+                    .Where(c => c.WorkId == null && c.AssigneeEmployeeId == Employee && c.CustomerCif != null && c.ContactStatus == CampaignContactStatus.NotContacted)
+                    .OrderBy(c => c.CustomerCif).Select(c => c.Id).Take(2).ToListAsync();
+                foreach (var id in agreeing)
+                {
+                    await new MyCampaignService(db, null!).UpdateContactAsync(Campaign, id, Account, new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null));
+                }
+
                 var works = await db.CampaignCustomers.Where(c => c.WorkId != null && c.CustomerCif != null && c.CustomerCif != "NEW1")
                     .OrderBy(c => c.CustomerCif).Select(c => new { c.WorkId, c.Work!.AssigneeEmployeeId }).Take(2).ToListAsync();
                 open = [.. works.Select(w => (w.WorkId!.Value, w.AssigneeEmployeeId))];
@@ -319,6 +332,7 @@ public sealed class CampaignTargetPostgresTests
                 return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
             }
 
+            await ExecuteAsync(connection, CustomerCareBackfill.Sql);
             var ids = await InScopeAsync(db => db.CampaignCustomers.ToDictionaryAsync(c => c.CustomerCif!, c => c.Id));
             Task<string> UpdateAsync(string cif, string status, string? lostReason = null) => InScopeAsync(async db =>
             {
@@ -352,15 +366,16 @@ public sealed class CampaignTargetPostgresTests
             var results = await Task.WhenAll(UpdateAsync("C4", "LOST", "REFUSED"), UpdateAsync("C4", "LOST", "NOT_ELIGIBLE"));
             Assert.Equal([ErrorCodes.CampaignCustomerClosed, "LOST"], results.Order(StringComparer.Ordinal));
 
-            // Two managers allocate at once: the customer goes to one employee, with one Work.
+            // Two managers allocate at once: the customer goes to one employee, once.
             var allocated = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => InScopeAsync(db =>
-                new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db)).AllocateAsync(Campaign, null, null, Account))));
+                new CampaignCustomerService(db, CampaignTestAccess.All(db)).AllocateAsync(Campaign, null, null, Account))));
             Assert.Equal([0, 1], allocated.Select(a => a.AssignedCount).Order());
 
             var rows = await InScopeAsync(db => db.CampaignCustomers.AsNoTracking().ToDictionaryAsync(c => c.CustomerCif!));
             Assert.Equal((other, CampaignContactStatus.Called), (rows["C2"].AssigneeEmployeeId, rows["C2"].ContactStatus));
             Assert.Equal(4, rows["C3"].MissedCallCount);
-            Assert.Equal(rows["C5"].WorkId, (await InScopeAsync(db => db.Works.SingleAsync())).Id);
+            Assert.NotNull(rows["C5"].AssigneeEmployeeId);
+            Assert.Null(rows["C5"].WorkId);
         }
         finally
         {

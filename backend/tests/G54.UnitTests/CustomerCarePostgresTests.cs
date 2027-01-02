@@ -13,6 +13,7 @@ namespace G54.UnitTests;
 public sealed class CustomerCarePostgresTests : IAsyncLifetime
 {
     private const string BeforeCustomerCare = "20261229194216_AddCustomerContact";
+    private const string AfterCustomerCare = "20270102024305_AddCustomerCare";
     private const string Phone = "0901234567";
     private static readonly DateTimeOffset Now = new(2027, 1, 5, 3, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Appointment = new(2027, 1, 6, 2, 0, 0, TimeSpan.Zero);
@@ -80,7 +81,7 @@ public sealed class CustomerCarePostgresTests : IAsyncLifetime
 
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(BeforeCustomerCare);
-        await migrator.MigrateAsync();
+        await migrator.MigrateAsync(AfterCustomerCare);
         var customers = await db.Customers.CountAsync();
         await db.Database.ExecuteSqlRawAsync(CustomerCareBackfill.Sql);
 
@@ -117,6 +118,68 @@ public sealed class CustomerCarePostgresTests : IAsyncLifetime
         Assert.Equal("uq_customer_phone_without_cif", await AddAsync(db, new Customer { Phone = Phone }));
         Assert.Equal("ck_customer_cif_or_phone", await AddAsync(db, new Customer { FullName = "Khách" }));
         Assert.Equal("ck_customer_next_step", await AddAsync(db, new Customer { Cif = "CIF-C", NextStepType = ContactNextStep.CallBack }));
+    }
+
+    // §7 step 4 · a Work nobody agreed to is closed and hidden after its contact and appointment moved to the customer.
+    [PostgresTheory]
+    [InlineData(CampaignContactStatus.AppointmentSet, WorkStatus.InProgress)]
+    [InlineData(CampaignContactStatus.Lost, WorkStatus.Cancelled)]
+    public async Task Cleanup_ClosesTheWorkOfACustomerWhoHasNotAgreed(CampaignContactStatus status, WorkStatus workStatus)
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var lead = await WorkReopenTests.AddLeadAsync(db, work, status, workStatus);
+        if (status == CampaignContactStatus.AppointmentSet)
+        {
+            await db.Works.Where(w => w.Id == work.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(w => w.NextStepType, ContactNextStep.CallBack).SetProperty(w => w.NextStepAt, Appointment));
+        }
+
+        await CleanUpAsync(db);
+        await CleanUpAsync(db);
+
+        var closed = await db.Works.SingleAsync(w => w.Id == work.Id);
+        Assert.Equal((WorkStatus.Cancelled, WorkOutcome.CreatedByMistake, null), (closed.Status, closed.Outcome, closed.NextStepType));
+        Assert.Equal(1, await db.WorkActivities.CountAsync(a => a.WorkId == work.Id && a.Message.StartsWith("Đổi cách tạo việc")));
+        var kept = await db.CampaignCustomers.SingleAsync(c => c.Id == lead.Id);
+        Assert.Equal((null, status), (kept.WorkId, kept.ContactStatus));
+        Assert.Equal(status == CampaignContactStatus.AppointmentSet ? ContactNextStep.CallBack : null, kept.NextStepType);
+    }
+
+    // §7 step 4 · an agreed Work gets the end of the campaign as its deadline; a code, or an ended campaign, leaves the Work alone.
+    [PostgresTheory]
+    [InlineData(CampaignContactStatus.Closed, false, BusinessCampaignStatus.Running, true)]
+    [InlineData(CampaignContactStatus.Met, true, BusinessCampaignStatus.Running, false)]
+    [InlineData(CampaignContactStatus.Met, false, BusinessCampaignStatus.Completed, false)]
+    public async Task Cleanup_KeepsTheOtherWorks(
+        CampaignContactStatus status, bool hasCode, BusinessCampaignStatus campaignStatus, bool getsDeadline)
+    {
+        await using var scope = _provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, _) = await SeedAsync(db);
+        var lead = await WorkReopenTests.AddLeadAsync(db, work, status, WorkStatus.InProgress);
+        await db.Works.Where(w => w.Id == work.Id).ExecuteUpdateAsync(s => s.SetProperty(w => w.PlannedEndDate, (DateOnly?)null));
+        await db.BusinessCampaigns.Where(c => c.Id == lead.BusinessCampaignId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, campaignStatus));
+        if (hasCode)
+        {
+            db.WorkTransactions.Add(new WorkTransaction { Id = Guid.NewGuid(), WorkId = work.Id, TransactionCode = "TX1", CreatedAt = Now, UpdatedAt = Now });
+            await db.SaveChangesAsync();
+        }
+
+        await CleanUpAsync(db);
+
+        var kept = await db.Works.SingleAsync(w => w.Id == work.Id);
+        Assert.Equal((WorkStatus.InProgress, null), (kept.Status, kept.Outcome));
+        Assert.Equal(getsDeadline ? new DateOnly(2027, 3, 31) : null, kept.PlannedEndDate);
+        Assert.Equal(work.Id, await db.CampaignCustomers.Where(c => c.Id == lead.Id).Select(c => c.WorkId).SingleAsync());
+    }
+
+    private static async Task CleanUpAsync(AppDbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(CustomerCareBackfill.Sql);
+        await db.Database.ExecuteSqlRawAsync(LeadWorkCleanup.Sql);
+        db.ChangeTracker.Clear();
     }
 
     // §2.2 · one result per invitation and one for the services in use; an invitation never takes a service result.

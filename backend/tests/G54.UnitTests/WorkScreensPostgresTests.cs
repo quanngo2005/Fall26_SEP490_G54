@@ -182,6 +182,28 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
             _checkerAccount, new WorkFilterDto { CompletedFrom = Today, CompletedTo = Today.AddDays(-1) }));
     }
 
+    // CUSTOMER_CARE_CONTRACT §7 · a Work created by mistake is in no list or count, unless its manager still has to confirm it.
+    [PostgresFact]
+    public async Task WorksCreatedByMistake_AreHidden_UntilOneNeedsConfirmation()
+    {
+        await AddWorkAsync("CIF-A", WorkStatus.Cancelled, outcome: WorkOutcome.CreatedByMistake);
+        var late = await AddWorkAsync("CIF-B", WorkStatus.Cancelled, outcome: WorkOutcome.CreatedByMistake, plannedEnd: Today.AddDays(-1));
+        var open = await AddWorkAsync("CIF-C", WorkStatus.New);
+        var service = Works("Dept");
+
+        async Task<(HashSet<Guid> Ids, int Counted)> ReadAsync() => (
+            (await service.GetWorksAsync(_checkerAccount, new WorkFilterDto())).Items.Select(w => w.Id).ToHashSet(),
+            (await service.GetSummaryAsync(_checkerAccount, new WorkFilterDto())).ByStatus.Sum(s => s.Count));
+
+        var before = await ReadAsync();
+        await _db.Works.Where(w => w.Id == late.Id).ExecuteUpdateAsync(s => s.SetProperty(w => w.ExclusionConfirmedAt, Clock.GetUtcNow()));
+        var after = await ReadAsync();
+
+        Assert.Equal([late.Id, open.Id], before.Ids);
+        Assert.Equal([open.Id], after.Ids);
+        Assert.Equal((2, 1), (before.Counted, after.Counted));
+    }
+
     // §3.1a · tabs, groups and board columns come from one rule, so the rows of a tab always match its count.
     [PostgresFact]
     public async Task TabsGroupsAndColumns_MatchTheirCounts()
@@ -273,7 +295,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await AddCodeAsync(waiting.WorkId!.Value, "W-1", WorkTransactionStatus.InReview);
         await AddCodeAsync(matched.WorkId!.Value, "M-1", WorkTransactionStatus.InReview);
         await AddCodeAsync(matched.WorkId!.Value, "M-2", WorkTransactionStatus.Matched);
-        var manager = new CampaignCustomerService(_db, Clock, CampaignTestAccess.All(_db));
+        var manager = new CampaignCustomerService(_db, CampaignTestAccess.All(_db));
         var employee = new MyCampaignService(_db, null!);
 
         var list = await manager.ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount, "UNREACHED");
@@ -325,7 +347,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await AddLeadAsync("CIF-B", CampaignContactStatus.Called, WorkStatus.New, campaign: ended);
         await AddLeadAsync("CIF-NEW", CampaignContactStatus.Called, WorkStatus.New, campaign: near);
 
-        var list = await new CampaignCustomerService(_db, Clock, CampaignTestAccess.All(_db))
+        var list = await new CampaignCustomerService(_db, CampaignTestAccess.All(_db))
             .ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount);
         Assert.Equal(["Near"], list.Page.Items.Single(c => c.CustomerCif == "CIF-A").OtherCampaigns!);
         Assert.Empty(list.Page.Items.Single(c => c.CustomerCif == "CIF-B").OtherCampaigns ?? []);

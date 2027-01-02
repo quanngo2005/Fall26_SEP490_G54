@@ -293,8 +293,9 @@ Chạy một lần trong migration, một giao dịch. Chạy lại không sinh 
 | Chưa đồng ý nhưng việc có mã, hồ sơ hoặc khiếu nại | **Không đổi gì.** Ghi mã công việc ra nhật ký migration để người dùng xem |
 
 - Không xóa công việc nào.
-- Việc `CREATED_BY_MISTAKE` không tính vào danh sách và mọi số đếm công việc.
-- Seed `07_operations_2027.sql` đang tạo việc cho mọi khách, phải sửa cùng lúc, và thêm liên hệ mẫu để M12 có dữ liệu.
+- Việc `CREATED_BY_MISTAKE` không tính vào danh sách và mọi số đếm công việc. Ngoại lệ: việc do người khác giao, có hạn và chưa được quản lý xác nhận (`WORK_LIFECYCLE_CONTRACT.md` mục 6) vẫn hiện cho tới khi xác nhận.
+- Migration là `CloseUnagreedLeadWorks`. Mã việc ngoại lệ được ghi ở mức WARNING trong nhật ký PostgreSQL.
+- Seed `07_operations_2027.sql` không tạo việc cho khách của chiến dịch 2027 nữa, và có lần liên hệ mẫu cho M12.
 
 **Số đếm trên dữ liệu mẫu (02/01/2027, chỉ đọc):**
 
@@ -306,7 +307,7 @@ Chạy một lần trong migration, một giao dịch. Chạy lại không sinh 
 | Chưa đồng ý mà có mã, hồ sơ hoặc khiếu nại | 0 | 0 |
 
 - Cần bổ sung 13.469 bản ghi khách trên tổng 16.612 CIF. Không có CIF nào có hai người đang giữ việc.
-- Dữ liệu mẫu chưa có lần liên hệ nào trong nhật ký. Migration không tự dựng lịch sử từ trạng thái khách.
+- Migration không tự dựng lịch sử liên hệ từ trạng thái khách. Lần liên hệ mẫu do seed 07 thêm.
 - Đây là DB mẫu. Trước khi chạy ở nơi khác phải đếm lại bằng cùng câu truy vấn.
 
 **Kiểm trước và sau:** tổng KPI, mã giao dịch và hồ sơ phải giữ nguyên. Số công việc và tỷ lệ đúng hạn ghi lại cả hai lần để giải thích chênh lệch.

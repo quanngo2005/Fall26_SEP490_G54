@@ -142,7 +142,7 @@ public sealed class CampaignCustomerServiceTests
 
         await db.SaveChangesAsync();
 
-        return new Fixture(db, new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db)), campaign, emp1, emp2, workType, managerAccount.Id);
+        return new Fixture(db, new CampaignCustomerService(db, CampaignTestAccess.All(db)), campaign, emp1, emp2, workType, managerAccount.Id);
     }
 
     private static CampaignCustomer NewCustomer(Guid campaignId, string cif, string name = "Khách hàng", Guid? assigneeId = null) => new()
@@ -360,31 +360,26 @@ public sealed class CampaignCustomerServiceTests
     }
 
     [Fact]
-    public async Task AllocateAsync_CreatesOneLeadWorkPerCustomer_WithUniqueCodesAndNoDeadline()
+    public async Task AllocateAsync_CreatesNoWork_AndGivesCustomersWithoutAnOwnerToTheirEmployee()
     {
         var f = await CreateAsync();
-        f.Db.CampaignCustomers.AddRange(
-            NewCustomer(f.Campaign.Id, "CUST-001"),
-            NewCustomer(f.Campaign.Id, "CUST-002"),
-            NewCustomer(f.Campaign.Id, "CUST-003"));
+        var (free, owned) = (new Customer { Id = Guid.NewGuid(), Cif = "CUST-001" }, new Customer { Id = Guid.NewGuid(), Cif = "CUST-002", OwnerEmployeeId = f.Emp2.Id });
+        f.Db.Customers.AddRange(free, owned);
+        foreach (var customer in new[] { free, owned })
+        {
+            var lead = NewCustomer(f.Campaign.Id, customer.Cif!);
+            lead.CustomerId = customer.Id;
+            f.Db.CampaignCustomers.Add(lead);
+        }
+
         await f.Db.SaveChangesAsync();
 
-        var result = await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", null, f.ManagerAccountId);
+        var result = await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", [f.Emp1.Id], f.ManagerAccountId);
 
-        Assert.Equal(3, result.AssignedCount);
-        var customers = await f.Db.CampaignCustomers.Include(c => c.Work).OrderBy(c => c.CustomerCif).ToListAsync();
-        Assert.All(customers, c =>
-        {
-            Assert.NotNull(c.Work);
-            Assert.Equal(WorkStatus.New, c.Work!.Status);
-            Assert.Null(c.Work.PlannedEndDate);
-            Assert.NotNull(c.Work.PlannedStartDate);
-            Assert.Equal(c.AssigneeEmployeeId, c.Work.AssigneeEmployeeId);
-            Assert.Equal(f.WorkType.Id, c.Work.WorkTypeId);
-        });
-        Assert.Equal(3, customers.Select(c => c.Work!.Code).Distinct().Count());
-        var managerId = (await f.Db.Accounts.SingleAsync(a => a.Id == f.ManagerAccountId)).EmployeeId;
-        Assert.All(customers, c => Assert.Equal(managerId, c.Work!.CreatedBy));
+        Assert.Equal(2, result.AssignedCount);
+        Assert.Empty(f.Db.Works);
+        Assert.All(f.Db.CampaignCustomers, c => Assert.Equal((f.Emp1.Id, null), (c.AssigneeEmployeeId, c.WorkId)));
+        Assert.Equal((f.Emp1.Id, f.Emp2.Id), (free.OwnerEmployeeId, owned.OwnerEmployeeId));
     }
 
     [Fact]
@@ -404,7 +399,7 @@ public sealed class CampaignCustomerServiceTests
     {
         var notifier = new RecordingNotifier();
         var f = await CreateAsync();
-        var service = new CampaignCustomerService(f.Db, TimeProvider.System, CampaignTestAccess.All(f.Db), notifier);
+        var service = new CampaignCustomerService(f.Db, CampaignTestAccess.All(f.Db), notifier);
         f.Db.CampaignCustomers.AddRange(
             NewCustomer(f.Campaign.Id, "CUST-001"),
             NewCustomer(f.Campaign.Id, "CUST-002"));
@@ -540,7 +535,7 @@ public sealed class CampaignCustomerServiceTests
     }
 
     [Fact]
-    public async Task ReassignAsync_AnUnassignedCustomer_GetsItsLeadWork()
+    public async Task ReassignAsync_AnUnassignedCustomer_GoesToTheEmployee_WithoutAWork()
     {
         var f = await CreateAsync();
         var customer = NewCustomer(f.Campaign.Id, "CUST-001");
@@ -549,9 +544,8 @@ public sealed class CampaignCustomerServiceTests
 
         var dto = await f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId);
 
-        var work = await f.Db.Works.SingleAsync();
-        Assert.Equal((work.Id, "NEW"), (dto.WorkId, dto.WorkStatus));
-        Assert.Equal((f.Emp2.Id, "CUST-001"), (work.AssigneeEmployeeId, work.CustomerCif));
+        Assert.Equal((f.Emp2.Id, null), (dto.AssigneeEmployeeId, dto.WorkId));
+        Assert.Empty(f.Db.Works);
 
         // It now belongs to that employee: allocating the rest leaves it alone.
         Assert.Equal(0, (await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", [f.Emp1.Id], f.ManagerAccountId)).AssignedCount);
@@ -561,12 +555,13 @@ public sealed class CampaignCustomerServiceTests
     public async Task ReassignAsync_MovesTheLeadWork_AndRecordsActivity()
     {
         var f = await CreateAsync();
-        f.Db.CampaignCustomers.Add(NewCustomer(f.Campaign.Id, "CUST-001"));
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001");
+        customer.AssigneeEmployeeId = f.Emp1.Id;
+        var workId = Guid.NewGuid();
+        customer.WorkId = workId;
+        f.Db.Works.Add(new Work { Id = workId, Code = "W-1", Title = "W-1", WorkTypeId = f.WorkType.Id, AssigneeEmployeeId = f.Emp1.Id, CreatedBy = f.Emp1.Id });
+        f.Db.CampaignCustomers.Add(customer);
         await f.Db.SaveChangesAsync();
-        await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", [f.Emp1.Id], f.ManagerAccountId);
-        var customer = await f.Db.CampaignCustomers.Include(c => c.Work).SingleAsync(c => c.CustomerCif == "CUST-001");
-        var workId = customer.WorkId!.Value;
-        Assert.Equal(f.Emp1.Id, customer.Work!.AssigneeEmployeeId);
 
         await f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId);
 

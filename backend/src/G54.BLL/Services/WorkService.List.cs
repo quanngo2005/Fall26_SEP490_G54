@@ -196,7 +196,9 @@ public sealed partial class WorkService
         var visibleDepartments = ResolveVisibleDepartments(caller, hierarchy);
         var ownOnly = visibleDepartments is null && caller.Level < AllScopeLevel;
 
-        var query = unitOfWork.Works.Query();
+        // A Work created by mistake is out of every list and count, except one its manager still has to confirm.
+        var query = unitOfWork.Works.Query().Where(w => w.Outcome != WorkOutcome.CreatedByMistake
+            || (w.CreationSource != WorkCreationSource.Self && w.PlannedEndDate != null && w.ExclusionConfirmedAt == null));
 
         if (ownOnly)
         {

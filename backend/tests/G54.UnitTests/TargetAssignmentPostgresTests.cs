@@ -27,6 +27,18 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary><see cref="PostgresFactAttribute"/> for a test with data rows.</summary>
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (TestPostgres.AdminConnectionString is null)
+        {
+            Skip = TestPostgres.SkipReason;
+        }
+    }
+}
+
 /// <summary>Runs the allocation against the real schema, where the hierarchy, sum and uniqueness rules live (the in-memory provider has none).</summary>
 public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
 {

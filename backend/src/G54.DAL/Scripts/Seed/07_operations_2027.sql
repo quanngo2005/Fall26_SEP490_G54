@@ -1,6 +1,7 @@
 -- ===== Campaigns and campaign customers (formerly 17_master_spec_campaign_customers.sql) =====
 -- Master Spec seed (BPMS-SEED-DATA-MASTER-SPEC v1.3, Spec 05, Spec 07 §7.1, Spec 08 §8.1, D05/D12/D14/D16):
--- CN-HN campaigns, campaign customers (CIF + pseudonymous name), one lead Work per customer and its Activity history,
+-- CN-HN campaigns, campaign customers (CIF + pseudonymous name), one lead Work per customer of a 2025-2026 campaign and its
+-- Activity history, the contacts of the 2027 customers (their Work starts when they agree, CUSTOMER_CARE_CONTRACT.md §1),
 -- plus CIF and Activity for the existing CN-HN seed Works of files 02/03.
 --
 -- Rules followed here:
@@ -265,6 +266,12 @@ SET contacted_at = CASE WHEN l.contact_status <> 'NOT_CONTACTED'
     call_answered = CASE WHEN l.contact_status = 'CALLED' THEN l.campaign_code = 'CMP-HN-CL-2026Q4' OR abs(hashtext('ans' || l.slot_key)) % 10 >= 4
                          WHEN l.contact_status <> 'NOT_CONTACTED' THEN TRUE END,
     missed_calls = CASE WHEN l.contact_status = 'NOT_CONTACTED' THEN 0 ELSE abs(hashtext('miss' || l.slot_key)) % 3 END;
+-- The contacts of 2027 are on the customer's timeline, so they happen between 08:00 and 20:00.
+UPDATE ms17_lead l
+SET contacted_at = (date_trunc('day', x.local_at) + CASE WHEN x.local_at::time >= time '20:00' THEN interval '32 hours 30 minutes' ELSE interval '8 hours 30 minutes' END)
+                   AT TIME ZONE 'Asia/Ho_Chi_Minh'
+FROM (SELECT slot_key, contacted_at AT TIME ZONE 'Asia/Ho_Chi_Minh' AS local_at FROM ms17_lead) x
+WHERE x.slot_key = l.slot_key AND l.campaign_start >= DATE '2027-01-01' AND (x.local_at::time < time '08:00' OR x.local_at::time >= time '20:00');
 -- An unanswered call is a missed call.
 UPDATE ms17_lead SET missed_calls = 1 WHERE NOT call_answered AND missed_calls = 0;
 UPDATE ms17_lead l
@@ -295,7 +302,7 @@ CROSS JOIN ms17_cfg cfg
 WHERE x.slot_key = l.slot_key AND x.lost_at < cfg.business_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
   AND (x.lost_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date <= l.campaign_end;
 
--- Lead Works, coded like CampaignWorkCode (TSK-<campaign>-<yyyyMMdd>-NNNN) and described like CampaignLeadWork.
+-- Lead Works of the 2025-2026 campaigns, which still started a Work for every assigned customer, coded like CampaignWorkCode (TSK-<campaign>-<yyyyMMdd>-NNNN) and described like CampaignLeadWork.
 INSERT INTO work (id, work_type_id, business_campaign_id, assignee_employee_id, created_by, code, title, description,
                   priority, planned_start_date, planned_end_date, status, assigned_at, updated_at, customer_cif, customer_name)
 SELECT md5('ms-lead-work:' || l.slot_key)::uuid, wt.id, l.campaign_id, l.employee_id, bc.created_by,
@@ -316,7 +323,8 @@ JOIN business_campaign bc ON bc.id = l.campaign_id
 JOIN campaign_work_type cwt ON cwt.business_campaign_id = bc.id
 JOIN work_type wt ON wt.id = cwt.work_type_id
 -- A customer loaded unassigned that someone has since allocated in the application already has its own Work.
-WHERE NOT EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.id = md5('ms-campaign-customer:' || l.slot_key)::uuid
+WHERE l.campaign_start < DATE '2027-01-01'
+  AND NOT EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.id = md5('ms-campaign-customer:' || l.slot_key)::uuid
                   AND cc.work_id <> md5('ms-lead-work:' || l.slot_key)::uuid)
 -- A later business date moves a lead Work forward from the states this seed writes (NEW/IN_PROGRESS) only, so a Work the
 -- services have since taken further is left alone. A clash on any other key (code) fails the seed instead of skipping.
@@ -328,15 +336,23 @@ INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_
                                lost_reason, lost_note, updated_at, updated_by)
 SELECT md5('ms-campaign-customer:' || l.slot_key)::uuid, l.campaign_id, l.customer_cif, l.customer_name, l.employee_id,
        l.assigned_at, l.contact_status::campaign_contact_status, l.call_answered, l.missed_calls, l.appointment_at,
-       l.met_at, md5('ms-lead-work:' || l.slot_key)::uuid, l.lost_reason, l.lost_note, COALESCE(l.lost_at, l.met_at, l.contacted_at, l.assigned_at), a.id
+       l.met_at, w.id, l.lost_reason, l.lost_note, COALESCE(l.lost_at, l.met_at, l.contacted_at, l.assigned_at), a.id
 FROM ms17_lead l
-JOIN work w ON w.id = md5('ms-lead-work:' || l.slot_key)::uuid
+LEFT JOIN work w ON w.id = md5('ms-lead-work:' || l.slot_key)::uuid AND l.campaign_start < DATE '2027-01-01'
 LEFT JOIN account a ON a.employee_id = l.employee_id
+WHERE w.id IS NOT NULL OR l.campaign_start >= DATE '2027-01-01'
 ON CONFLICT (id) DO UPDATE SET assignee_employee_id = EXCLUDED.assignee_employee_id, assigned_at = EXCLUDED.assigned_at,
     work_id = EXCLUDED.work_id, contact_status = EXCLUDED.contact_status, call_answered = EXCLUDED.call_answered,
     missed_call_count = EXCLUDED.missed_call_count, appointment_at = EXCLUDED.appointment_at, met_at = EXCLUDED.met_at,
     lost_reason = EXCLUDED.lost_reason, lost_note = EXCLUDED.lost_note, updated_at = EXCLUDED.updated_at
 WHERE campaign_customer.contact_status IN ('NOT_CONTACTED', 'CALLED', 'APPOINTMENT_SET', 'MET')
+  -- A 2027 customer someone has since allocated, contacted or kept a Work for in the application is left alone.
+  AND (EXCLUDED.work_id IS NOT NULL OR (campaign_customer.work_id IS NULL
+       AND (campaign_customer.assigned_at IS NULL OR campaign_customer.assigned_at = EXCLUDED.assigned_at)
+       AND NOT EXISTS (SELECT 1 FROM customer_contact_result r WHERE r.campaign_customer_id = campaign_customer.id
+                       AND r.contact_id NOT IN (md5('ms-contact:call:' || campaign_customer.id)::uuid,
+                                                md5('ms-contact:meeting:' || campaign_customer.id)::uuid,
+                                                md5('ms-contact:lost:' || campaign_customer.id)::uuid))))
   AND (campaign_customer.contact_status, campaign_customer.appointment_at, campaign_customer.met_at, campaign_customer.work_id)
       IS DISTINCT FROM (EXCLUDED.contact_status, EXCLUDED.appointment_at, EXCLUDED.met_at, EXCLUDED.work_id);
 
@@ -370,6 +386,49 @@ CROSS JOIN LATERAL (VALUES
 ) AS a(key, actor, action, message, at)
 WHERE a.at IS NOT NULL
 ON CONFLICT DO NOTHING;
+
+-- The contacts behind the 2027 customers, on the shared customer, as CustomerContactService writes them: the first call (or
+-- the last missed one), the meeting, and the refusal. An appointment still to keep is the next step of the invitation.
+CREATE TEMP TABLE ms17_contact ON COMMIT DROP AS
+SELECT cc.id AS lead_id, l.customer_cif, l.customer_name, l.employee_id, l.assigned_at, x.*
+FROM ms17_lead l
+JOIN campaign_customer cc ON cc.id = md5('ms-campaign-customer:' || l.slot_key)::uuid AND cc.assigned_at = l.assigned_at
+    AND cc.contact_status = l.contact_status::campaign_contact_status AND cc.work_id IS NULL
+CROSS JOIN LATERAL (VALUES
+    ('call', 'CALL', CASE WHEN l.call_answered THEN 'TALKED' ELSE 'NO_ANSWER' END, NULL,
+     CASE WHEN l.call_answered THEN 'Đã giới thiệu sản phẩm của chiến dịch' END, l.appointment_at, l.contacted_at),
+    ('meeting', 'MEETING', 'TALKED', NULL, 'Gặp trực tiếp, khách xem điều kiện sản phẩm', NULL, l.met_at),
+    ('lost', 'CALL', 'LOST', l.lost_reason, l.lost_note, NULL, l.lost_at)
+) AS x(kind, channel, result, lost_reason, note, appointment_at, contacted_at)
+WHERE l.campaign_start >= DATE '2027-01-01' AND x.contacted_at IS NOT NULL;
+
+INSERT INTO customer (id, cif, full_name, event_status, owner_employee_id, created_at)
+SELECT DISTINCT ON (customer_cif) md5('ms-customer:' || customer_cif)::uuid, customer_cif, customer_name, 'PENDING', employee_id, assigned_at
+FROM ms17_contact ORDER BY customer_cif, assigned_at
+ON CONFLICT DO NOTHING;
+
+UPDATE campaign_customer cc SET customer_id = c.id
+FROM ms17_contact x JOIN customer c ON c.cif = x.customer_cif
+WHERE cc.id = x.lead_id AND cc.customer_id IS NULL;
+
+INSERT INTO customer_contact (id, customer_id, employee_id, channel, note, next_step_type, next_step_at, contacted_at)
+SELECT md5('ms-contact:' || x.kind || ':' || x.lead_id)::uuid, c.id, x.employee_id, x.channel, x.note,
+       CASE WHEN x.appointment_at IS NOT NULL THEN 'APPOINTMENT' END, x.appointment_at, x.contacted_at
+FROM ms17_contact x JOIN customer c ON c.cif = x.customer_cif
+ON CONFLICT DO NOTHING;
+
+INSERT INTO customer_contact_result (contact_id, campaign_customer_id, result, lost_reason)
+SELECT md5('ms-contact:' || x.kind || ':' || x.lead_id)::uuid, x.lead_id, x.result, x.lost_reason
+FROM ms17_contact x
+ON CONFLICT DO NOTHING;
+
+UPDATE campaign_customer cc
+SET next_step_type = CASE WHEN cc.contact_status = 'APPOINTMENT_SET' THEN 'APPOINTMENT' END,
+    next_step_at = CASE WHEN cc.contact_status = 'APPOINTMENT_SET' THEN cc.appointment_at END
+FROM ms17_contact x
+WHERE cc.id = x.lead_id AND x.kind = 'call'
+  AND NOT EXISTS (SELECT 1 FROM customer_contact_result r WHERE r.campaign_customer_id = cc.id
+                  AND r.contact_id NOT IN (SELECT md5('ms-contact:' || y.kind || ':' || y.lead_id)::uuid FROM ms17_contact y));
 
 -- Existing CN-HN seed Works of files 02/03 (W-BULK-, W-SALES-, W-2026-) without one get a customer: account-opening and new-customer
 -- Works open a new CIF, other products go to an earlier customer of the same RM (multi-product), else a new CIF.

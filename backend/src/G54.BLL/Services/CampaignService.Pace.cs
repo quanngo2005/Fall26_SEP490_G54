@@ -71,7 +71,7 @@ public sealed partial class CampaignService
                 c.EndDate,
                 Customers = c.CampaignCustomers.Count,
                 Handled = c.CampaignCustomers.AsQueryable().Count(IsHandled),
-                Works = c.Works.Count,
+                Works = c.Works.Count(w => w.Outcome != WorkOutcome.CreatedByMistake),
                 Completed = c.Works.Count(w => WorkStatusGroups.Completed.Contains(w.Status)),
             })
             .ToListAsync(cancellationToken);

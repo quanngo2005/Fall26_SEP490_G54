@@ -622,7 +622,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 - No further contact updates once a row is `CLOSED` or `LOST`, with one exception: a `CLOSED` customer whose Work has no transaction code may still become `LOST` (the customer changed their mind). A `LOST` row takes updates again after it is reopened. `LOST` is reachable from every open status, including `NOT_CONTACTED`.
 - `LOAD_BALANCING` counts open customers only, so a `CLOSED` or `LOST` customer adds no load.
 - A campaign has exactly one work type: `POST /campaigns` and `PUT /campaigns/{id}` require `workTypeIds` of length 1. `batch-generate-work` requires its `workTypeId` to be the campaign's work type (`WORK_TYPE_NOT_IN_CAMPAIGN` otherwise) and no longer adds a work type to the campaign; its Works have no lead and are not locked. Campaigns that already hold several work types are cleaned by a data migration (§5.6).
-- Allocate and reassign maintain the Work (§5.6). Assigning a customer that has nobody yet through `PUT .../assignee` creates its Work, as allocate does. Reassigning a row that already has a contact status keeps the status and all recorded values.
+- Allocate and reassign create no Work (§5.6); reassign moves the one a customer already has. A shared customer without an active owner gets the employee as `owner`. Reassigning a row that already has a contact status keeps the status and all recorded values.
 - `CLOSED` without `transactionCodes` leaves the Work `IN_PROGRESS`. With codes, in one database transaction it records them on the Work, submits the Work (`WorkAction.Submit`, allowed from `NEW`/`IN_PROGRESS`/`REJECTED`/`OVERDUE`) and sets the status. A code not yet present in the Core Banking import leaves the Work in `SUBMITTED` until reconciliation (accepted). The Work description is `Nguồn: chiến dịch {code} - {name}. Mã KH: {cif}, Tên KH: {customerName}. Sản phẩm: {workTypeName}.` (`chưa có CIF` in place of a missing CIF), followed by ` Ghi chú: {note}` from the customer note or the close note.
 - Import of an existing customer updates name/phone/note of a row that is not final and updates the Work's `customerName`, title and description with it; a `CLOSED` or `LOST` row is never updated.
 - File endpoints accept `.xlsx` only, signature-checked, within the configured size/row limits.
@@ -630,9 +630,11 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 
 ### 5.6 Work mirror
 
-Every assigned customer has one `Work` (`campaign_customer.work_id`, unique where not null). Allocate creates it, reassign
-moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name, `plannedStartDate = today` and
-`plannedEndDate = null` (the deadline is the campaign's `endDate`). A Work with this link is a **lead Work**.
+A customer gets one `Work` (`campaign_customer.work_id`, unique where not null) when they agree (`CUSTOMER_CARE_CONTRACT.md`
+§4.4), until then `workId` and `workStatus` are null. Reassign moves `assigneeEmployeeId`. The Work carries the campaign's
+work type, CIF, name, `plannedStartDate = today` and the deadline given with the agreement (the campaign's `endDate` from the
+older screen). A Work with this link is a **lead Work**. The rows below other than `CLOSED` only concern the Works of customers
+who have not agreed that the migration kept because they had a code, a submission or an appeal.
 
 | `contactStatus` | `Work.status` |
 | :--- | :--- |
@@ -648,11 +650,12 @@ moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name
 - `LOST` sets `completedAt` and records one `WorkActivity` (`CLOSED` or `STOPPED`). While a result is waiting for a decision (`SUBMITTED`) it is refused with `WORK_INVALID_STATE` (409).
 - A lead Work changes status only through `/my-campaigns/...`; `PATCH /works/{id}/status` and hand over return `CAMPAIGN_WORK_LOCKED`. Two exceptions, for the assignee and only while the customer is `CLOSED`: reopening the Work from `VERIFIED` or `DONE`, and closing it again (`DONE` with `outcome = SUCCESS`) from `IN_PROGRESS` or `OVERDUE`. Result submission and `POST/DELETE /works/{id}/transactions` are allowed from My Work only once the customer is `CLOSED` (re-submit after `REJECTED`, or adding a code to a legacy Work). Removing the last code of a `SUBMITTED` lead Work takes it back to `IN_PROGRESS`. Closing the Work as a success also needs at least one code or one submitted result. The customer stays `CLOSED`; `CampaignCustomerDto.workStatus` lets the list show `Kết quả bị từ chối` with a link to the Work.
 - Works created by `batch-generate-work` or manually with a `businessCampaignId` have no lead and keep the normal Work rules.
-- Lead Works have no `plannedEndDate`, so the overdue job and every overdue / on-time count skip them. They still count toward KPI once verified.
+- Lead Works created since 2027-01-02 have a deadline and count as any Work; older ones without `plannedEndDate` stay out of every overdue / on-time count. Both count toward KPI once verified.
 - Notifications: allocating customers sends one aggregate notification per employee (`Bạn được giao {n} khách hàng trong chiến dịch {code}`), never one per Work.
 - My Work gets a `campaignId` filter; campaign Works are not shown in the default tab.
 - The existing rule that `campaign.endDate` cannot be earlier than a generated Work's deadline stays (it only concerns Works with a date, i.e. not lead Works).
 - Allocation limit per request: at most **2000** customers per allocate request (above that: `VALIDATION_ERROR`); Work codes are issued sequentially for the whole batch in one go.
+- Works that allocation created before the customer agreed, in campaigns that have not ended, were closed as `CREATED_BY_MISTAKE` by the `CloseUnagreedLeadWorks` migration (`CUSTOMER_CARE_CONTRACT.md` §7). They are in no list and no count.
 - Legacy data: a migration (a) keeps exactly one `CampaignWorkType` per campaign (the work type used by most of its Works, ties by the oldest link); (b) keeps Works created at close under the old flow (their customer is `CLOSED`, so the assignee adds the transaction code from My Work); (c) creates a lead Work for every customer that is assigned, not `CLOSED` and has no Work; (d) clears `plannedEndDate` of existing lead Works. Verified Works and their KPI are untouched.
 
 ### 5.7 Campaign lifecycle

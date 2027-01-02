@@ -79,7 +79,7 @@ public sealed partial class CampaignService(
         var plannedCampaigns = await matching.CountAsync(c => c.Status == BusinessCampaignStatus.Planned, cancellationToken);
         var completedCampaigns = await matching.CountAsync(c => c.Status == BusinessCampaignStatus.Completed, cancellationToken);
 
-        var scopedWorks = matching.SelectMany(c => c.Works);
+        var scopedWorks = matching.SelectMany(c => c.Works).Where(w => w.Outcome != WorkOutcome.CreatedByMistake);
         var totalTasksGenerated = await scopedWorks.CountAsync(cancellationToken);
         var totalCompletedTasks = await scopedWorks.CountAsync(
             w => WorkStatusGroups.Completed.Contains(w.Status),
@@ -124,7 +124,7 @@ public sealed partial class CampaignService(
                 c.BusinessObjective.Name,
                 c.Participants.Count,
                 c.CampaignWorkTypes.Count,
-                c.Works.Count,
+                c.Works.Count(w => w.Outcome != WorkOutcome.CreatedByMistake),
                 c.Works.Count(w => WorkStatusGroups.Completed.Contains(w.Status)),
                 c.UpdatedAt,
                 0m,
@@ -204,11 +204,12 @@ public sealed partial class CampaignService(
                 p.Employee.FullName,
                 p.Employee.JobPosition != null ? p.Employee.JobPosition.Title : null,
                 p.Employee.Department != null ? p.Employee.Department.Name : null,
-                p.BusinessCampaign.Works.Count(w => w.AssigneeEmployeeId == p.EmployeeId),
+                p.BusinessCampaign.Works.Count(w => w.AssigneeEmployeeId == p.EmployeeId && w.Outcome != WorkOutcome.CreatedByMistake),
                 p.BusinessCampaign.Works.Count(w => w.AssigneeEmployeeId == p.EmployeeId && WorkStatusGroups.Completed.Contains(w.Status))))
             .ToListAsync(cancellationToken);
 
-        var totalWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id, cancellationToken);
+        var totalWorks = await db.Works.AsNoTracking().CountAsync(
+            w => w.BusinessCampaignId == id && w.Outcome != WorkOutcome.CreatedByMistake, cancellationToken);
         var completedWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && WorkStatusGroups.Completed.Contains(w.Status), cancellationToken);
         var inExecutionWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && WorkStatusGroups.InExecution.Contains(w.Status), cancellationToken);
         var pendingWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && w.Status == WorkStatus.New, cancellationToken);

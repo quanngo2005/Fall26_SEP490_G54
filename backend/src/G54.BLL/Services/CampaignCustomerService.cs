@@ -16,7 +16,7 @@ namespace G54.BLL.Services;
 /// Contract: docs/api/CAMPAIGN_CONTRACT.md §5. The allocation rule logic is shared with
 /// <see cref="CampaignService.BatchGenerateWorkAsync"/> via <see cref="CampaignAllocation"/>.
 /// </summary>
-public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, CampaignAccess access, INotifier? notifier = null) : ICampaignCustomerService
+public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess access, INotifier? notifier = null) : ICampaignCustomerService
 {
     private const int MaxAllocatePerRequest = 2000;
 
@@ -154,8 +154,9 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 $"Số lượng khách hàng chưa phân bổ ({unassigned.Count}) vượt quá giới hạn {MaxAllocatePerRequest} mỗi lần phân bổ.");
         }
 
-        var workType = await LoadActiveWorkTypeAsync(db, campaignId, cancellationToken);
-        var creator = await ResolveEmployeeAsync(db, currentUserId, cancellationToken)
+        // The Work starts when the customer agrees (CUSTOMER_CARE_CONTRACT.md §1); a product nobody can sell stops here already.
+        await LoadActiveWorkTypeAsync(db, campaignId, cancellationToken);
+        var actor = await ResolveEmployeeAsync(db, currentUserId, cancellationToken)
             ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
 
         var participantIds = activeParticipants.Select(p => p.EmployeeId).ToList();
@@ -177,11 +178,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
 
         var assigneeIds = CampaignAllocation.PickAssignees(normalizedRule, participantIds, unassigned.Count, loads);
 
-        var today = time.GetBusinessToday();
         var now = DateTimeOffset.UtcNow;
-        var codePrefix = CampaignWorkCode.PrefixFor(campaign, today);
-        var codes = await CampaignWorkCode.NextCodesAsync(db.Works, codePrefix, unassigned.Count, cancellationToken);
-
         var countsByEmployee = new Dictionary<Guid, int>();
         for (var i = 0; i < unassigned.Count; i++)
         {
@@ -191,15 +188,16 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             customer.AssignedAt = now;
             customer.UpdatedAt = now;
             customer.UpdatedBy = currentUserId;
-
-            var work = CampaignLeadWork.Build(campaign, workType, customer, creator.Id, codes[i], today, now);
-            db.Works.Add(work);
-            customer.WorkId = work.Id;
-
             countsByEmployee[assigneeId] = countsByEmployee.GetValueOrDefault(assigneeId) + 1;
         }
 
-        await SaveWithWorkCodesAsync(cancellationToken);
+        await CustomerIdentity.EnsureOwnerAsync(
+            db,
+            unassigned.Where(c => c.CustomerId is not null)
+                .GroupBy(c => c.CustomerId!.Value)
+                .ToDictionary(g => g.Key, g => g.First().AssigneeEmployeeId!.Value),
+            cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
 
         if (transaction is not null)
         {
@@ -221,7 +219,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             var drafts = AutomaticNotifications.BatchWorksAssigned(
                 campaign,
                 countsByEmployee.Select(kv => (kv.Key, kv.Value)),
-                creator,
+                actor,
                 "khách hàng");
             await notifier.TryPublishAsync(drafts, cancellationToken);
         }
@@ -290,19 +288,13 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 });
             }
         }
-        else
+
+        if (customer.CustomerId is { } sharedId)
         {
-            // The first employee of a customer, picked by hand: the lead Work starts here, as it does when allocating by rule.
-            var workType = await LoadActiveWorkTypeAsync(db, campaignId, cancellationToken);
-            var creator = actor ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
-            var today = time.GetBusinessToday();
-            var codes = await CampaignWorkCode.NextCodesAsync(db.Works, CampaignWorkCode.PrefixFor(campaign, today), 1, cancellationToken);
-            var work = CampaignLeadWork.Build(campaign, workType, customer, creator.Id, codes[0], today, now);
-            db.Works.Add(work);
-            customer.WorkId = work.Id;
+            await CustomerIdentity.EnsureOwnerAsync(db, new Dictionary<Guid, Guid> { [sharedId] = employeeId }, cancellationToken);
         }
 
-        await SaveWithWorkCodesAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -313,20 +305,6 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         await db.Entry(customer).Reference(c => c.Work).LoadAsync(cancellationToken);
 
         return ToDto(customer, assignee, customer.ClosedWorkType);
-    }
-
-    private async Task SaveWithWorkCodesAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
-        {
-            // A concurrent allocation/close took the same work-code sequence number; nothing was saved, so the
-            // caller can retry (same message as MyCampaignService.UpdateContactAsync).
-            throw new ConflictException("Có một lượt tạo công việc khác đang chạy cho chiến dịch này, vui lòng thử lại.");
-        }
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------
