@@ -311,7 +311,7 @@ public sealed partial class WorkService
         filter.CompletedFrom is { } first ? StartOf(first) : DateTimeOffset.MinValue,
         filter.CompletedTo is { } last ? StartOf(last.AddDays(1)) : DateTimeOffset.MaxValue);
 
-    private static DateOnly QuarterStart(DateOnly day) => new(day.Year, (day.Month - 1) / 3 * 3 + 1, 1);
+    internal static DateOnly QuarterStart(DateOnly day) => new(day.Year, (day.Month - 1) / 3 * 3 + 1, 1);
 
     private static string? ParseDue(WorkFilterDto filter) => WorkListView.Parse(
         filter.Due, "due", WorkListView.Late, WorkListView.Today, WorkListView.DueWeek, WorkListView.DueMonth);

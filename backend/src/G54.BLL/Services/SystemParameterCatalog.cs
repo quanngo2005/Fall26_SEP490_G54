@@ -197,6 +197,8 @@ public static class SystemParameterCatalog
             o => o.RankingLockDay, (o, v) => o.RankingLockDay = v),
         Int("campaignExclusivityDays", SystemParameterGroups.Deadlines, 1, 90,
             o => o.CampaignExclusivityDays, (o, v) => o.CampaignExclusivityDays = v),
+        Int("customerUnattendedDays", SystemParameterGroups.Deadlines, 1, 90,
+            o => o.CustomerUnattendedDays, (o, v) => o.CustomerUnattendedDays = v),
 
         // Group 2: APPEALS
         Int("appealRejectedHours", SystemParameterGroups.Appeals, 1, 720,

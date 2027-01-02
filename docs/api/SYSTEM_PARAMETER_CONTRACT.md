@@ -49,6 +49,7 @@ Seed mặc định: `ADMIN`, `SYSTEM_ADMIN`. Lỗi chung: `401` không token; `4
 | `workOverdueSweepMinutes` | `DEADLINES` | `INTEGER` | `15` | `1`–`1440` | `WorkOverdueBackgroundService` |
 | `rankingLockDay` | `DEADLINES` | `INTEGER` | `20` | `1`–`28` | `EvaluationService` (ngày chốt xếp hạng: đóng kỳ tháng, quý, năm) |
 | `campaignExclusivityDays` | `DEADLINES` | `INTEGER` | `7` | `1`–`90` | `CampaignService` (BR-25) |
+| `customerUnattendedDays` | `DEADLINES` | `INTEGER` | `7` | `1`–`90` | `CustomerCareService` (số ngày chưa liên hệ thì nhắc ở Khách hàng của tôi) |
 | `appealRejectedHours` | `APPEALS` | `INTEGER` | `48` | `1`–`720` | `AppealService`, `MySubmissionService` (BR-31) |
 | `appealWindowDays` | `APPEALS` | `INTEGER` | `7` | `1`–`30` | Cửa sổ phúc khảo sau công bố kỳ đánh giá |
 | `minReasonLength` | `APPEALS` | `INTEGER` | `10` | `5`–`200` | `AppealService`, `RiskEventScreenService` |

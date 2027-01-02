@@ -94,6 +94,7 @@ Kiểm ở BLL:
 | `view` | `TODAY` (mặc định), `LATE`, `DUE`, `NEVER`, `INVITING`, `USING`, `ALL` |
 | `search` | Chứa trong tên, CIF hoặc số điện thoại |
 | `campaignId` / `outsideCampaigns` | Nguồn khách. Dùng cùng lúc: 400 |
+| `group` | Trạng thái khách trong chiến dịch đang lọc (`NOT_CONTACTED`, `UNREACHED`, `IN_PROGRESS`, `AGREED`, `LOST`). Chỉ dùng cùng `campaignId`, không thì 400 |
 | `newOnly` | Chưa có CIF, hoặc CIF mở trong quý này |
 | `page`, `pageSize` | Mặc định 1 và 10, tối đa 100 |
 
@@ -127,8 +128,8 @@ N là tham số hệ thống mới `customerUnattendedDays`, mặc định 7. V�
       "nextStep": { "type": "CALL_BACK", "at": "2027-01-16T02:00:00Z" },
       "reasons": [{ "code": "APPOINTMENT_LATE", "days": 2 }],
       "invitations": [{ "campaignCustomerId": "cc000000-0000-0000-0000-000000000001", "campaignId": "ca000000-0000-0000-0000-000000000001",
-        "campaignCode": "CD-01", "campaignName": "Tiết kiệm đầu năm", "workTypeName": "Gửi tiết kiệm", "contactStatus": "CALLED", "endDate": "2027-03-31" }],
-      "openWorks": [{ "workId": "f0000000-0000-0000-0000-000000000001", "workTypeName": "Mở thẻ", "status": "IN_PROGRESS" }],
+        "campaignCode": "CD-01", "campaignName": "Tiết kiệm đầu năm", "workTypeId": "d0000000-0000-0000-0000-000000000001", "workTypeName": "Gửi tiết kiệm", "contactStatus": "CALLED", "group": "IN_PROGRESS", "endDate": "2027-03-31" }],
+      "openWorks": [{ "workId": "f0000000-0000-0000-0000-000000000001", "workTypeName": "Mở thẻ", "status": "IN_PROGRESS", "plannedEndDate": "2027-01-29", "assigneeName": "Nhân viên B" }],
       "usedServices": ["Ngân hàng điện tử"]
     }],
     "totalCount": 1, "page": 1, "pageSize": 10
@@ -140,8 +141,13 @@ N là tham số hệ thống mới `customerUnattendedDays`, mặc định 7. V�
 ```
 
 - Mỗi khách một dòng. `counts` theo mọi bộ lọc trừ `view`. `sources` không theo bộ lọc.
-- `campaign` chỉ có khi lọc theo một chiến dịch: `daysLeft`, `byGroup` (năm nhóm, khách của tôi), `coreConfirmed`.
+- `campaign` chỉ có khi lọc theo một chiến dịch: `campaignId`, `code`, `name`, `ended`, `daysLeft` (âm khi quá hạn), `byGroup` (năm nhóm, khách của tôi), `coreConfirmed`.
 - Chiến dịch không còn chạy thì lời mời không tính là đang mở.
+- `nextStep` là lịch sớm nhất trong các lời mời đang mở của tôi và lịch của khách.
+- `lastContact.result`: lần liên hệ có nhiều kết quả thì lấy kết quả quan trọng nhất (`AGREED`, `WANTS_MORE`, `NEEDS_SUPPORT`, `COMPLAINT`, `TALKED`, `LOST`, `NO_ANSWER`).
+- `openWorks` không lặp lại công việc đang chờ của một lời mời đang mở. Việc của người khác: `workId` null.
+- Khách có trạng thái đã liên hệ nhưng không có lần liên hệ nào được lưu (dữ liệu mẫu cũ): không vào `NEVER`, và không có lý do vì không biết ngày liên hệ.
+- `outside`: khách có công việc không gắn chiến dịch, hoặc không có lời mời nào của tôi.
 
 ### 4.2 `GET /customers/{id}` và các phần đọc khác
 

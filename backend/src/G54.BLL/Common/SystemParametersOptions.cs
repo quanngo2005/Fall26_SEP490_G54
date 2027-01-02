@@ -18,6 +18,7 @@ public sealed class SystemParametersOptions
     public int WorkOverdueSweepMinutes { get; set; } = 15;
     public int RankingLockDay { get; set; } = 20;
     public int CampaignExclusivityDays { get; set; } = 7;
+    public int CustomerUnattendedDays { get; set; } = 7;
 
     // Group 2: Appeals & Disputes (APPEALS)
     public int AppealRejectedHours { get; set; } = 48;
