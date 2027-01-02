@@ -1,7 +1,7 @@
 -- ===== CN-HN roster and 2027 periods (formerly 14_master_spec_organization_periods.sql) =====
 -- Master Spec seed, step 2 (BPMS-SEED-DATA-MASTER-SPEC v1.0, Spec 02/04, D02/D03): CN-HN roster and the 2027 period tree.
--- Runs after Acceptance/01_dashboard.sql and does not depend on it: the two Sales accounts are created here when it has not run, and reused
--- (same id, code and email) when it has. CN-HL (NV036-NV045) is left untouched.
+-- Runs before Acceptance/01_dashboard.sql, which needs the 2027 months: the two Sales accounts are created here, and the fixture
+-- reuses them (same id, code and email). CN-HL (NV036-NV045) is left untouched.
 -- HALF_YEAR is not created: the validate_evaluation_period trigger and EvaluationPeriodService reject it (BLOCKED).
 
 -- D03: reuse NV046-SO / NV047-SO in TS team 1 under NV004; never create a second identity for them.

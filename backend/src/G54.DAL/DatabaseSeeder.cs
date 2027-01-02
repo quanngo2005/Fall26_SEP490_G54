@@ -40,11 +40,12 @@ public sealed class DatabaseSeeder(AppDbContext dbContext, SeedDataOptions optio
          "Seed.06_targets_2027.sql", "Seed.07_operations_2027.sql"];
 
     // Acceptance mode adds the fixed cases (dates relative to CURRENT_DATE). D03: files 06 and 07 share the 2027 slots of
-    // NV046/047-SO with that fixture, and 07 closes open works its tests use, so an acceptance database skips both.
+    // NV046/047-SO with that fixture, and 07 closes open works its tests use, so an acceptance database skips both. File 05 runs
+    // before the fixture because it creates the 2027 months, and the fixture skips its cases when today has no MONTH period.
     private static readonly string[] AcceptanceScripts =
         ["Acceptance.00_remove_acceptance_fixtures.sql", "Seed.01_master_data.sql", "Seed.02_targets_2025_2026.sql",
-         "Seed.03_performance_2025_2026.sql", "Seed.04_demo_samples.sql", "Acceptance.01_dashboard.sql",
-         "Seed.05_foundation_2027.sql", "Acceptance.02_extra_cases.sql"];
+         "Seed.03_performance_2025_2026.sql", "Seed.04_demo_samples.sql", "Seed.05_foundation_2027.sql",
+         "Acceptance.01_dashboard.sql", "Acceptance.02_extra_cases.sql"];
     private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(5);
 
     // Seeded demo employees (NV001-NV045 and Sales acceptance accounts) -> the single role of their job position (one role per account), the same

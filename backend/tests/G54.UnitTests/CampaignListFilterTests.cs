@@ -136,8 +136,13 @@ public sealed class CampaignListFilterTests
         var objective = new BusinessObjective { Id = Guid.NewGuid(), Code = "OBJ", Name = "Objective", UpdatedAt = now };
         var sender = new Employee
         {
-            Id = Guid.NewGuid(), EmployeeCode = "NV-1", FullName = "Người gửi", Email = "a@g54.test",
-            DepartmentId = readerDepartment, Status = EmployeeStatus.Active, UpdatedAt = now,
+            Id = Guid.NewGuid(),
+            EmployeeCode = "NV-1",
+            FullName = "Người gửi",
+            Email = "a@g54.test",
+            DepartmentId = readerDepartment,
+            Status = EmployeeStatus.Active,
+            UpdatedAt = now,
         };
         db.AddRange(
             Unit(Branch, "Branch", DepartmentLevelType.Branch, null),
@@ -159,15 +164,29 @@ public sealed class CampaignListFilterTests
 
         Department Unit(Guid id, string name, DepartmentLevelType level, Guid? parent) => new()
         {
-            Id = id, Code = name, Name = name, LevelType = level, ParentDepartmentId = parent, Status = RecordStatus.Active, UpdatedAt = now,
+            Id = id,
+            Code = name,
+            Name = name,
+            LevelType = level,
+            ParentDepartmentId = parent,
+            Status = RecordStatus.Active,
+            UpdatedAt = now,
         };
 
         void Add(string code, string name, BusinessCampaignStatus status, Guid owner, Guid workType, DateOnly start, DateOnly end)
         {
             var campaign = new BusinessCampaign
             {
-                Id = Guid.NewGuid(), Code = $"CMP-{code}", Name = name, Status = status, OwnerDepartmentId = owner, CreatedBy = sender.Id,
-                BusinessObjectiveId = objective.Id, StartDate = start, EndDate = end, UpdatedAt = now,
+                Id = Guid.NewGuid(),
+                Code = $"CMP-{code}",
+                Name = name,
+                Status = status,
+                OwnerDepartmentId = owner,
+                CreatedBy = sender.Id,
+                BusinessObjectiveId = objective.Id,
+                StartDate = start,
+                EndDate = end,
+                UpdatedAt = now,
             };
             db.Add(campaign);
             db.Add(new CampaignWorkType { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, WorkTypeId = workType, UpdatedAt = now });

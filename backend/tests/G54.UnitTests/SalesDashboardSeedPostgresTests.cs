@@ -50,7 +50,14 @@ public sealed class SalesDashboardSeedPostgresTests(DemoSeedDatabaseFixture fixt
         Assert.Equal(20_000_000m, deposit.PendingValue);
         Assert.Equal(1, deposit.ReturnedCount);
         Assert.Equal(5_000_000m, deposit.ReturnedValue);
-        Assert.Equal("AT_RISK", Assert.Single(first.Scopes[0].Kpis, k => k.Code == "KPI_CARD_CREDIT").Status);
+        // One card of ten: nothing to compare with before a working day is closed, and at most one card is due after two.
+        var cardStatus = first.Scopes[0].ElapsedWorkingDays switch
+        {
+            0 => KpiRiskStatus.Unclassified,
+            <= 2 => KpiRiskStatus.OnTrack,
+            _ => KpiRiskStatus.AtRisk,
+        };
+        Assert.Equal(cardStatus, Assert.Single(first.Scopes[0].Kpis, k => k.Code == "KPI_CARD_CREDIT").Status);
         // The seed dates the three ratings 5..3 days ago, clamped to the first day of the month.
         var csat = Assert.Single(first.Scopes[0].Kpis, k => k.Code == "KPI_CSAT");
         Assert.Equal(3m, csat.SampleCount);
