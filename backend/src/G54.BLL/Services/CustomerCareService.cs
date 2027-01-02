@@ -14,7 +14,7 @@ namespace G54.BLL.Services;
 
 /// <summary>"My customers": who to contact today, and why.</summary>
 public sealed partial class CustomerCareService(
-    AppDbContext db, TimeProvider time, IOptions<SystemParametersOptions> parameters) : ICustomerCareService
+    AppDbContext db, TimeProvider time, IOptions<SystemParametersOptions> parameters, IPermissionService permissions) : ICustomerCareService
 {
     // When one contact had several results, the first of these stands for it.
     private static readonly string[] ResultOrder =

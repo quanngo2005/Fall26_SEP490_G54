@@ -84,3 +84,70 @@ public sealed record CustomerCareCampaignDto(
     int DaysLeft,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByGroup,
     int CoreConfirmed);
+
+/// <summary><c>GET /customers/{id}</c>: a row of the list, with who looks after the customer.</summary>
+public sealed record CustomerDetailDto : CustomerCareDto
+{
+    public CustomerDetailDto(CustomerCareDto care)
+        : base(care)
+    {
+    }
+
+    /// <summary>Null while nobody looks after the customer.</summary>
+    public CustomerOwnerDto? Owner { get; init; }
+
+    public required CustomerSourcesDto Sources { get; init; }
+
+    /// <summary>The caller may record a contact: the customer is theirs.</summary>
+    public bool CanContact { get; init; }
+}
+
+public sealed record CustomerOwnerDto(Guid EmployeeId, string Name);
+
+/// <param name="Kind"><c>CONTACT | WORK_CREATED | RESULT_SUBMITTED</c>; the fields that do not apply to it are null.</param>
+/// <param name="Note">Null for a contact of another employee.</param>
+public sealed record CustomerTimelineItemDto(
+    DateTimeOffset At,
+    string Kind,
+    string EmployeeName,
+    string? Channel = null,
+    IReadOnlyList<CustomerTimelineResultDto>? Results = null,
+    string? Note = null,
+    WorkContactNextStepDto? NextStep = null,
+    string? WorkTypeName = null);
+
+/// <param name="CampaignCode">Null for the services in use, outside any campaign.</param>
+public sealed record CustomerTimelineResultDto(string Result, string? CampaignCode);
+
+/// <summary><c>GET /customers/{id}/contact-form</c> (§4.3).</summary>
+/// <param name="NextStep">A plan that is not due yet; saving without a new one keeps it.</param>
+/// <param name="HasUsedServices">The contact may also be about the services in use.</param>
+/// <param name="WorkTypes">The services the caller may add.</param>
+/// <param name="OpenWorks">The caller's own; agreeing to the same service joins the open work.</param>
+public sealed record CustomerContactFormDto(
+    Guid CustomerId,
+    string? Name,
+    string? Cif,
+    string? Phone,
+    IReadOnlyList<CustomerTimelineItemDto> RecentContacts,
+    WorkContactNextStepDto? NextStep,
+    IReadOnlyList<CustomerContactFormInvitationDto> Invitations,
+    bool HasUsedServices,
+    IReadOnlyList<CustomerContactFormWorkTypeDto> WorkTypes,
+    IReadOnlyList<CustomerContactFormWorkDto> OpenWorks);
+
+/// <param name="Note">What the campaign list said about the customer.</param>
+public sealed record CustomerContactFormInvitationDto(CustomerInvitationDto Invitation, string? Note, IReadOnlyList<CustomerContactFormOptionDto> Options);
+
+/// <param name="LockReason">Null when the result may be recorded through the channel.</param>
+public sealed record CustomerContactFormOptionDto(string Channel, string Result, string? LockReason);
+
+public sealed record CustomerContactFormWorkTypeDto(Guid Id, string Code, string Name);
+
+public sealed record CustomerContactFormWorkDto(Guid WorkId, Guid WorkTypeId, string WorkTypeName, DateOnly? PlannedEndDate);
+
+/// <summary><c>POST /customers/lookup</c> body: the CIF, or the phone when there is no CIF.</summary>
+public sealed record CustomerLookupDto(string? Cif, string? Phone);
+
+/// <param name="OwnerName">Null when nobody looks after the customer, or somebody of another branch does.</param>
+public sealed record CustomerLookupResultDto(bool Exists, string? OwnerName, bool IsMine);

@@ -23,8 +23,8 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
     private const int MaxNoteLength = 500;
     private const int MaxCifLength = 50;
 
-    private static readonly string[] Channels = [ContactChannel.Call, ContactChannel.Message, ContactChannel.Meeting];
-    private static readonly string[] InvitationResults = [ContactResult.NoAnswer, ContactResult.Talked, ContactResult.Agreed, ContactResult.Lost];
+    internal static readonly string[] Channels = [ContactChannel.Call, ContactChannel.Message, ContactChannel.Meeting];
+    internal static readonly string[] InvitationResults = [ContactResult.NoAnswer, ContactResult.Talked, ContactResult.Agreed, ContactResult.Lost];
     private static readonly string[] ServiceResults =
         [ContactResult.NoAnswer, ContactResult.Talked, ContactResult.WantsMore, ContactResult.NeedsSupport, ContactResult.Complaint];
 
@@ -181,8 +181,7 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
         }
 
         await CampaignCustomerService.EnsureActiveParticipantAsync(db, lead.BusinessCampaignId, employeeId, cancellationToken);
-        var hasTalked = lead.CallAnswered == true || lead.MetAt is not null || await db.CustomerContactResults.AnyAsync(
-            r => r.CampaignCustomerId == lead.Id && r.Result == ContactResult.Talked && r.Contact.UndoneAt == null, cancellationToken);
+        var hasTalked = await HasTalkedAsync(db, lead, cancellationToken);
         if (ContactSteps.LockReason(lead.ContactStatus, channel, result, dto.NextStep?.Type, hasTalked) is { } reason)
         {
             throw StepNotAllowed(lead.Id, reason);
@@ -441,6 +440,10 @@ public sealed partial class CustomerContactService(AppDbContext db, TimeProvider
                 "works phải khớp kết quả: NEEDS_SUPPORT cần việc hỗ trợ, COMPLAINT cần việc khiếu nại, WANTS_MORE cần ít nhất một dịch vụ.");
         }
     }
+
+    internal static async Task<bool> HasTalkedAsync(AppDbContext db, CampaignCustomer lead, CancellationToken cancellationToken) =>
+        lead.CallAnswered == true || lead.MetAt is not null || await db.CustomerContactResults.AnyAsync(
+            r => r.CampaignCustomerId == lead.Id && r.Result == ContactResult.Talked && r.Contact.UndoneAt == null, cancellationToken);
 
     private ContactFlow.Plan? NextPlan(string? type, DateTimeOffset? at, RecordCustomerContactDto dto, string result) => ContactFlow.NextPlan(
         type is not null && at is { } pending ? new ContactFlow.Plan(type, pending) : null,

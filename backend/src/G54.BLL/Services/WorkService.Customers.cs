@@ -5,6 +5,7 @@ using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Dtos.Work;
+using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -96,9 +97,18 @@ public sealed partial class WorkService
 
         var hierarchy = await DepartmentHierarchy.LoadAsync(unitOfWork.Departments.Query(), cancellationToken);
         var visibleDepartments = AccessScope.DepartmentsInScope(caller.Level, caller.DepartmentId, hierarchy);
-        var rows = await unitOfWork.Works.Query()
-            .Where(w => (w.CustomerCif == work.CustomerCif || (w.CustomerId != null && w.CustomerId == work.CustomerId))
-                && w.Outcome != WorkOutcome.CreatedByMistake)
+        var works = unitOfWork.Works.Query().Where(w => w.CustomerCif == work.CustomerCif || (w.CustomerId != null && w.CustomerId == work.CustomerId));
+        return new ServiceHistoryDto(
+            work.CustomerCif, null, await LoadServiceHistoryAsync(db, works, caller.EmployeeId, caller.Level, visibleDepartments, cancellationToken));
+    }
+
+    /// <summary>The latest of <paramref name="works"/>. The code and the KPI belong to whoever handled the work; others only learn which service was used.</summary>
+    /// <param name="level">The caller's <c>work:read</c> scope, with the departments it covers.</param>
+    internal static async Task<List<ServiceHistoryItemDto>> LoadServiceHistoryAsync(
+        AppDbContext db, IQueryable<Work> works, Guid employeeId, int level, HashSet<Guid>? visibleDepartments, CancellationToken cancellationToken)
+    {
+        var rows = await works
+            .Where(w => w.Outcome != WorkOutcome.CreatedByMistake)
             .OrderByDescending(w => w.UpdatedAt)
             .ThenBy(w => w.Id)
             .Take(MaxServiceHistory)
@@ -118,20 +128,19 @@ public sealed partial class WorkService
             })
             .ToListAsync(cancellationToken);
 
-        // The code and the KPI belong to whoever handled the work; others only learn which service the customer used.
         var readable = rows
-            .Where(r => caller.Level >= AccessScope.AllLevel || r.AssigneeEmployeeId == caller.EmployeeId || r.ManagerId == caller.EmployeeId
+            .Where(r => level >= AccessScope.AllLevel || r.AssigneeEmployeeId == employeeId || r.ManagerId == employeeId
                 || (visibleDepartments is not null && visibleDepartments.Contains(r.DepartmentId)))
             .Select(r => r.Id)
             .ToHashSet();
-        var transactions = unitOfWork.Repository<WorkTransaction>().Query();
+        var transactions = db.WorkTransactions.AsNoTracking();
         var codes = (await transactions
                 .Where(t => readable.Contains(t.WorkId) && t.Reason != WorkTransactionReason.EnteredByMistake)
                 .Select(t => new { t.WorkId, t.TransactionCode })
                 .ToListAsync(cancellationToken))
             .ToLookup(t => t.WorkId, t => t.TransactionCode);
-        var kpis = await WorkKpiStatus.LoadAsync(unitOfWork.Works.Query(), transactions, readable, cancellationToken);
-        return new ServiceHistoryDto(work.CustomerCif, null, rows
+        var kpis = await WorkKpiStatus.LoadAsync(db.Works.AsNoTracking(), transactions, readable, cancellationToken);
+        return rows
             .Select(r => new ServiceHistoryItemDto(
                 r.WorkTypeName,
                 r.CampaignName,
@@ -143,7 +152,7 @@ public sealed partial class WorkService
                 readable.Contains(r.Id) ? r.Id : null,
                 readable.Contains(r.Id) ? codes[r.Id].ToList() : null,
                 kpis.GetValueOrDefault(r.Id)))
-            .ToList());
+            .ToList();
     }
 
     private async Task<List<MyCustomerWork>> LoadMyCustomerWorksAsync(

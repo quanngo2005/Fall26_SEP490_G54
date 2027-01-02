@@ -3,6 +3,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Customer;
+using G54.BLL.Dtos.Permission;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
-/// <summary>Reading customers (docs/api/CUSTOMER_CARE_CONTRACT.md §3, §4.1). Today is Monday 18/01/2027.</summary>
+/// <summary>Reading customers (docs/api/CUSTOMER_CARE_CONTRACT.md §3, §4.1-§4.3, §4.7). Today is Monday 18/01/2027.</summary>
 public sealed class CustomerCareServiceTests : IDisposable
 {
     private static readonly DateOnly Today = new(2027, 1, 18);
@@ -34,8 +35,7 @@ public sealed class CustomerCareServiceTests : IDisposable
         _campaign = NewCampaign("CD-01", BusinessCampaignStatus.Running);
         _db.AddRange(_branch, _otherBranch, room, _rm, _colleague, _stranger, _deposit, _card, _campaign);
         _db.Add(new CampaignWorkType { BusinessCampaignId = _campaign.Id, WorkTypeId = _deposit.Id });
-        _service = new CustomerCareService(
-            _db, new BusinessClockTimeProvider(Today), Options.Create(new SystemParametersOptions()));
+        _service = Service("Own");
     }
 
     public void Dispose() => _db.Dispose();
@@ -165,6 +165,141 @@ public sealed class CustomerCareServiceTests : IDisposable
             await Assert.ThrowsAsync<ValidationException>(() => FilterAsync(filter));
         }
     }
+
+    // §3, §4.2 · someone else's customer is a 404 for an employee; the manager of the department reads it but cannot record a contact.
+    [Fact]
+    public async Task Detail_FollowsTheReadScope()
+    {
+        var customer = AddCustomer("Khách A", _colleague);
+        AddLead(customer, _colleague);
+        var far = AddCustomer("Chi nhánh khác", _stranger);
+        await _db.SaveChangesAsync();
+
+        foreach (var read in new Func<Task>[]
+        {
+            () => _service.GetAsync(customer.Id, _rm.Id),
+            () => _service.GetTimelineAsync(customer.Id, _rm.Id, 1, 10),
+            () => _service.GetServiceHistoryAsync(customer.Id, _rm.Id),
+            () => _service.GetContactFormAsync(customer.Id, _rm.Id),
+            () => Service("Dept").GetContactFormAsync(customer.Id, _rm.Id),
+            () => Service("Branch").GetAsync(far.Id, _rm.Id),
+            () => Service("Branch").GetAsync(Guid.NewGuid(), _rm.Id),
+        })
+        {
+            await Assert.ThrowsAsync<NotFoundException>(read);
+        }
+
+        var seen = await Service("Dept").GetAsync(customer.Id, _rm.Id);
+        Assert.Equal((_colleague.Id, "NV-02", false), (seen.Owner!.EmployeeId, seen.Owner.Name, seen.CanContact));
+        Assert.Single(seen.Invitations);
+        Assert.Equal("CD-01", Assert.Single(seen.Sources.Campaigns).Code);
+        Assert.True((await _service.GetAsync(customer.Id, _colleague.Id)).CanContact);
+    }
+
+    // §3 · sharing a customer: the other employee's invitation stays theirs, and so do the id of their work and its code.
+    [Fact]
+    public async Task SharedCustomer_DoesNotShowTheInvitationOrTheWorkIdOfTheOther()
+    {
+        var customer = AddCustomer("Khách A", _rm, "1000001");
+        AddLead(customer, _colleague);
+        var theirs = AddWork(customer, _colleague, WorkStatus.InProgress, type: _card);
+        _db.Add(new WorkTransaction { Id = Guid.NewGuid(), WorkId = theirs.Id, TransactionCode = "GD-1" });
+        await _db.SaveChangesAsync();
+
+        var detail = await _service.GetAsync(customer.Id, _rm.Id);
+        Assert.Empty(detail.Invitations);
+        Assert.Equal((null, "Mở thẻ", "NV-02"), (detail.OpenWorks[0].WorkId, detail.OpenWorks[0].WorkTypeName, detail.OpenWorks[0].AssigneeName));
+
+        var service = Assert.Single((await _service.GetServiceHistoryAsync(customer.Id, _rm.Id)).Items);
+        Assert.Equal(("Mở thẻ", "NV-02"), (service.WorkTypeName, service.HandledBy));
+        Assert.Equal((null, null, null), (service.WorkId, service.TransactionCodes, service.Kpi));
+    }
+
+    // §4.2 · the latest first, in pages; undone contacts, prepared works and drafts are not events.
+    [Fact]
+    public async Task Timeline_MergesContactsWorksAndSubmissions()
+    {
+        var customer = AddCustomer("Khách A", _rm);
+        var lead = AddLead(customer, _rm);
+        lead.WorkId = AddWork(customer, _rm, WorkStatus.New, campaign: _campaign).Id;
+        var card = AddWork(customer, _rm, WorkStatus.Submitted, type: _card);
+        foreach (var (status, day) in new[] { (SubmissionStatus.Submitted, -1), (SubmissionStatus.Draft, 0) })
+        {
+            _db.Add(new ResultSubmission { Id = Guid.NewGuid(), WorkId = card.Id, SubmitterEmployeeId = _rm.Id, Status = status, SubmittedAt = At(Today.AddDays(day), 8) });
+        }
+
+        AddContact(customer, _rm, Today.AddDays(-2), note: "Của tôi").Results.First().CampaignCustomerId = lead.Id;
+        AddContact(customer, _colleague, Today.AddDays(-4), note: "Của đồng nghiệp");
+        AddContact(customer, _stranger, Today.AddDays(-5));
+        AddContact(customer, _rm, Today).UndoneAt = At(Today, 10);
+        await _db.SaveChangesAsync();
+
+        var all = await _service.GetTimelineAsync(customer.Id, _rm.Id, 1, 10);
+        Assert.Equal(
+            [("RESULT_SUBMITTED", "NV-01", null), ("CONTACT", "NV-01", "Của tôi"), ("WORK_CREATED", "NV-01", null), ("CONTACT", "NV-02", null)],
+            all.Items.Select(i => (i.Kind, i.EmployeeName, i.Note)));
+        Assert.Equal(new CustomerTimelineResultDto("TALKED", "CD-01"), Assert.Single(all.Items[1].Results!));
+
+        var second = await _service.GetTimelineAsync(customer.Id, _rm.Id, 2, 3);
+        Assert.Equal((4, "NV-02"), (second.TotalCount, Assert.Single(second.Items).EmployeeName));
+    }
+
+    // §4.3, §5 · the form gives the locks the backend enforces, the services of my position, and only my open works.
+    [Fact]
+    public async Task ContactForm_GivesLocksServicesAndOpenWorks()
+    {
+        var customer = AddCustomer("Khách A", _rm);
+        var lead = AddLead(customer, _rm);
+        (lead.Note, lead.NextStepType, lead.NextStepAt) = ("Có sổ tiết kiệm", ContactNextStep.CallBack, At(Today.AddDays(1), 9));
+        lead.WorkId = AddWork(customer, _rm, WorkStatus.New, campaign: _campaign).Id;
+        var card = AddWork(customer, _rm, WorkStatus.InProgress, type: _card);
+        AddWork(customer, _colleague, WorkStatus.Done, WorkOutcome.Success);
+        _db.Add(new JobPositionWorkType { JobPositionId = _rm.JobPositionId, WorkTypeId = _card.Id });
+        foreach (var day in Enumerable.Range(1, 4))
+        {
+            AddContact(customer, _rm, Today.AddDays(-day));
+        }
+
+        await _db.SaveChangesAsync();
+        var form = await _service.GetContactFormAsync(customer.Id, _rm.Id);
+
+        var invitation = Assert.Single(form.Invitations);
+        Assert.Equal((lead.Id, "Có sổ tiết kiệm"), (invitation.Invitation.CampaignCustomerId, invitation.Note));
+        string? Lock(string channel, string result) => invitation.Options.Single(o => o.Channel == channel && o.Result == result).LockReason;
+        Assert.Equal(
+            (null, "AGREE_NEEDS_TALK", "MEETING_NEEDS_APPOINTMENT"), (Lock("CALL", "AGREED"), Lock("MESSAGE", "AGREED"), Lock("MEETING", "TALKED")));
+        Assert.Equal((3, true, "CALL_BACK"), (form.RecentContacts.Count, form.HasUsedServices, form.NextStep!.Type));
+        Assert.Equal("WT_CARD", Assert.Single(form.WorkTypes).Code);
+        Assert.Equal(card.Id, Assert.Single(form.OpenWorks).WorkId);
+    }
+
+    // §4.7 · the owner's name only within the branch; a phone shared with a CIF customer finds the one without.
+    [Fact]
+    public async Task Lookup_NamesTheOwnerOnlyWithinTheBranch()
+    {
+        AddCustomer("Của tôi", _rm, "MINE");
+        AddCustomer("Đồng nghiệp", _colleague, "NEAR").Phone = "0912345678";
+        AddCustomer("Chi nhánh khác", _stranger, "FAR");
+        AddCustomer("Chưa có CIF", _rm).Phone = "0912345678";
+        await _db.SaveChangesAsync();
+
+        async Task<CustomerLookupResultDto> Find(string? cif, string? phone = null) => await _service.LookupAsync(_rm.Id, new(cif, phone));
+        Assert.Equal(new(true, "NV-01", true), await Find(" mine "));
+        Assert.Equal(new(true, "NV-02", false), await Find("NEAR"));
+        Assert.Equal(new(true, null, false), await Find("FAR"));
+        Assert.Equal(new(false, null, false), await Find("NONE"));
+        Assert.Equal(new(true, "NV-01", true), await Find(null, "+84 912 345 678"));
+        await Assert.ThrowsAsync<ValidationException>(() => Find(" "));
+    }
+
+    private CustomerCareService Service(string customerScope) => new(
+        _db,
+        new BusinessClockTimeProvider(Today),
+        Options.Create(new SystemParametersOptions()),
+        new FakePermissionService(
+            "Own",
+            new UserPermissionDto("customer", "read", customerScope, "CUSTOMER_READ"),
+            new UserPermissionDto("customer", "contact", "Own", "CUSTOMER_CONTACT")));
 
     private Task<CustomerCareListDto> ListAsync(string? view = null) => FilterAsync(new CustomerCareFilterDto { View = view });
 

@@ -151,14 +151,29 @@ N là tham số hệ thống mới `customerUnattendedDays`, mặc định 7. V�
 
 ### 4.2 `GET /customers/{id}` và các phần đọc khác
 
-Trả các trường của một dòng §4.1, thêm `owner` (`employeeId`, `name`, null nếu chưa phân bổ), `sources`, `openWorks[]` có `plannedEndDate` và `assigneeName`, và `canContact`.
+Trả các trường của một dòng §4.1, thêm `owner` (`employeeId`, `name`, null nếu chưa phân bổ), `sources` (như §4.1, của riêng khách này) và `canContact` (khách là của tôi và tôi có quyền `customer:contact`).
 
-- `timeline`: `items[]` gồm `at`, `kind` (`CONTACT`, `NEXT_STEP_SET`, `WORK_CREATED`, `RESULT_SUBMITTED`), `channel`, `results[]` (`result`, `campaignCode`), `note`, `employeeName`. Lần đã hoàn tác không hiện.
-- `service-history`: như `GET /works/{id}/service-history` (`WORK_CONTRACT.md` §3.9) nhưng đi từ khách, nên khách chưa có CIF vẫn có lịch sử.
+Phạm vi: nhân viên chỉ xem khách của mình. Trưởng phòng và giám đốc xem thêm khách mà nhân viên trong phòng hoặc chi nhánh đang phụ trách, từng nhận lời mời hoặc có công việc. Khách chưa phân bổ cho ai trong phạm vi: 404. `invitations` chỉ gồm lời mời trong phạm vi người xem.
+
+- `timeline`: tham số `page`, `pageSize` (mặc định 1 và 10, tối đa 100), mới nhất trước. `items[]` gồm `at`, `kind` (`CONTACT`, `WORK_CREATED`, `RESULT_SUBMITTED`), `employeeName`, `channel`, `results[]` (`result`, `campaignCode`), `note`, `nextStep`, `workTypeName`. Trường không thuộc loại đó là null. Lần đã hoàn tác, công việc còn chờ lời mời, hồ sơ nháp hoặc đã rút không hiện.
+- Chưa có loại `NEXT_STEP_SET`: nút "Đặt lịch" chỉ đổi lịch đang chờ, chưa có chỗ lưu lịch sử đặt. Lịch đặt trong lúc ghi liên hệ nằm ở `nextStep` của dòng `CONTACT`.
+- `service-history`: như `GET /works/{id}/service-history` (`WORK_CONTRACT.md` §3.9) nhưng đi từ khách, nên khách chưa có CIF vẫn có lịch sử (`unavailableReason` luôn null). Mã và KPI theo phạm vi `work:read` của người gọi.
 
 ### 4.3 `GET /customers/{id}/contact-form`
 
-Trả ba lần liên hệ gần nhất, lịch đang chờ và, cho từng lời mời đang mở của tôi, các kênh và kết quả được phép cùng mã lý do khóa (`lockReason`). Trả thêm loại công việc được chọn và công việc đang mở theo loại. Giao diện không tự tính lại luật bước.
+Chỉ cho khách của tôi, kể cả khi người gọi là trưởng phòng.
+
+| Trường | Nội dung |
+|---|---|
+| `customerId`, `name`, `cif`, `phone` | Khách |
+| `recentContacts[]` | Ba lần liên hệ gần nhất, như một dòng `CONTACT` của `timeline` |
+| `nextStep` | Lịch chưa tới giờ. Lưu mà không gửi `nextStep` thì giữ lịch này |
+| `invitations[]` | `invitation` (như §4.1), `note` (ghi chú của danh sách chiến dịch), `options[]` đủ 12 cặp `channel`, `result` và `lockReason` (null là được ghi) |
+| `hasUsedServices` | Hiện nhóm "Dịch vụ đang dùng" |
+| `workTypes[]` | `id`, `code`, `name`: loại công việc theo chức danh của tôi |
+| `openWorks[]` | `workId`, `workTypeId`, `workTypeName`, `plannedEndDate`: việc đang mở của tôi; chọn trùng loại thì nối vào việc đó |
+
+Giao diện không tự tính lại luật bước.
 
 ### 4.4 `POST /customers/{id}/contacts`
 
@@ -224,7 +239,7 @@ Công việc vừa tạo được **đóng `CANCELLED` với lý do `CREATED_BY_
 
 ### 4.7 `POST /customers/lookup`
 
-Gửi `{ "cif": "...", "phone": null }` trong body để CIF và số điện thoại không nằm trên URL. Trả `exists`, `ownerName`, `isMine`. Khách do chi nhánh khác phụ trách: chỉ trả `exists: true`, `ownerName: null`. Đây là lời nhắc, không chặn tạo việc.
+Gửi `{ "cif": "...", "phone": null }` trong body (có `cif` thì tìm theo `cif`; thiếu cả hai: 400) để CIF và số điện thoại không nằm trên URL. Trả `exists`, `ownerName`, `isMine`. Khách do chi nhánh khác phụ trách: chỉ trả `exists: true`, `ownerName: null`. Đây là lời nhắc, không chặn tạo việc.
 
 ## 5. Luật bước
 

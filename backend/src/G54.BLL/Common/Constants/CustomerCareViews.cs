@@ -24,3 +24,10 @@ public static class CustomerCareReasons
 
     public static readonly IReadOnlyList<string> All = [AppointmentLate, AppointmentToday, NotContacted, NoFollowUp];
 }
+
+public static class CustomerTimelineKinds
+{
+    public const string Contact = "CONTACT";
+    public const string WorkCreated = "WORK_CREATED";
+    public const string ResultSubmitted = "RESULT_SUBMITTED";
+}
