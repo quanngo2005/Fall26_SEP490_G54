@@ -95,16 +95,24 @@ public partial class AppDbContext
             entity.ToTable("customer", table =>
             {
                 table.HasCheckConstraint("ck_customer_cif", "cif = upper(btrim(cif)) AND cif <> ''");
+                table.HasCheckConstraint("ck_customer_cif_or_phone", "cif IS NOT NULL OR phone IS NOT NULL");
+                table.HasCheckConstraint("ck_customer_next_step", NextStepCheck);
                 table.HasCheckConstraint("ck_customer_event_status", "event_status IN ('PENDING','VERIFIED','INVALID')");
                 table.HasCheckConstraint("ck_customer_verified_evidence",
                     "event_status <> 'VERIFIED' OR (cif_opened_on IS NOT NULL AND credited_employee_id IS NOT NULL AND creation_event_source IS NOT NULL AND creation_event_reference IS NOT NULL)");
             });
             entity.HasIndex(e => e.Cif, "uq_customer_cif").IsUnique();
+            entity.HasIndex(e => e.Phone, "uq_customer_phone_without_cif").IsUnique().HasFilter("cif IS NULL");
+            entity.HasIndex(e => e.OwnerEmployeeId, "ix_customer_owner");
             entity.HasIndex(e => new { e.CreationEventSource, e.CreationEventReference }, "uq_customer_creation_event")
                 .IsUnique().HasFilter("creation_event_reference IS NOT NULL");
             entity.Property(e => e.Id).HasDefaultValueSql("gen_random_uuid()").HasColumnName("id");
             entity.Property(e => e.Cif).HasMaxLength(50).HasColumnName("cif");
             entity.Property(e => e.FullName).HasMaxLength(200).HasColumnName("full_name");
+            entity.Property(e => e.Phone).HasMaxLength(20).HasColumnName("phone");
+            entity.Property(e => e.OwnerEmployeeId).HasColumnName("owner_employee_id");
+            entity.Property(e => e.NextStepType).HasMaxLength(20).HasColumnName("next_step_type");
+            entity.Property(e => e.NextStepAt).HasColumnName("next_step_at");
             entity.Property(e => e.CifOpenedOn).HasColumnName("cif_opened_on");
             entity.Property(e => e.CreditedEmployeeId).HasColumnName("credited_employee_id");
             entity.Property(e => e.CreationEventSource).HasMaxLength(50).HasColumnName("creation_event_source");
@@ -114,10 +122,15 @@ public partial class AppDbContext
             entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             entity.HasOne(e => e.CreditedEmployee).WithMany().HasForeignKey(e => e.CreditedEmployeeId)
                 .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_customer_credited_employee");
+            entity.HasOne(e => e.OwnerEmployee).WithMany().HasForeignKey(e => e.OwnerEmployeeId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_customer_owner");
         });
 
         modelBuilder.Entity<CampaignCustomer>(entity =>
         {
+            entity.ToTable(table => table.HasCheckConstraint("ck_campaign_customer_next_step", NextStepCheck));
+            entity.Property(e => e.NextStepType).HasMaxLength(20).HasColumnName("next_step_type");
+            entity.Property(e => e.NextStepAt).HasColumnName("next_step_at");
             entity.Property(e => e.CustomerId).HasColumnName("customer_id");
             entity.HasIndex(e => e.CustomerId, "ix_campaign_customer_customer");
             entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerId }, "uq_campaign_customer_customer")

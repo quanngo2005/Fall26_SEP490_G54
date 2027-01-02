@@ -352,16 +352,24 @@ public sealed class WorkContactService(AppDbContext db, IWorkTransactionService 
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var ended = EndLostWork(work, customer, actorId, now, mistakenTransactionIds);
+        await WorkService.MarkMistakenAsync(db, work.Id, mistakenTransactionIds, now, cancellationToken);
+        return ended;
+    }
+
+    /// <summary>Ends the Work of a customer who is lost, as the reason says; refused while a submitted result is open.</summary>
+    internal static WorkActivity EndLostWork(
+        Work work, CampaignCustomer customer, Guid actorId, DateTimeOffset now, IReadOnlyList<Guid>? mistakenTransactionIds = null)
+    {
         // The rule of Cancel, not of Close or Stop: a submitted result has to be settled first.
         if (!WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Cancel, out _))
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
         }
 
-        await WorkService.MarkMistakenAsync(db, work.Id, mistakenTransactionIds, now, cancellationToken);
         (work.Status, work.Outcome) = LostOutcomes[customer.LostReason!];
         work.CompletedAt = now;
-        return WorkService.EndedActivity(work, actorId, customer.LostReason, customer.LostNote, mistakenTransactionIds, now);
+        return WorkService.EndedActivity(work, actorId, customer.LostReason, customer.LostNote, mistakenTransactionIds ?? [], now);
     }
 
     /// <summary>Stores the plan on the work and adds the log entry: <paramref name="ended"/> when the contact ended the work, a plain one otherwise.</summary>

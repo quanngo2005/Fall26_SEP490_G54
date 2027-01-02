@@ -538,20 +538,24 @@ public sealed partial class WorkService(
         return snake.ToUpperInvariant();
     }
 
-    private async Task<string> GenerateUniqueWorkCodeAsync(CancellationToken cancellationToken)
+    private Task<string> GenerateUniqueWorkCodeAsync(CancellationToken cancellationToken) =>
+        NewWorkCodeAsync(unitOfWork.Works.Query(), time.GetBusinessToday(), cancellationToken);
+
+    /// <summary>A free <c>WRK-yyyyMMdd-nnnn</c> code for a work outside campaigns.</summary>
+    internal static async Task<string> NewWorkCodeAsync(IQueryable<Work> works, DateOnly today, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 5; attempt++)
         {
             var randomSuffix = RandomNumberGenerator.GetInt32(1000, 9999);
-            var candidate = $"WRK-{time.GetBusinessToday():yyyyMMdd}-{randomSuffix}";
-            var exists = await unitOfWork.Works.ExistsByCodeAsync(candidate, cancellationToken);
+            var candidate = $"WRK-{today:yyyyMMdd}-{randomSuffix}";
+            var exists = await works.AnyAsync(w => w.Code == candidate, cancellationToken);
             if (!exists)
             {
                 return candidate;
             }
         }
 
-        return $"WRK-{time.GetBusinessToday():yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+        return $"WRK-{today:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
     }
 
     private static WorkPriority ParsePriority(string? priority)

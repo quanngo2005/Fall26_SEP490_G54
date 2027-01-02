@@ -158,11 +158,11 @@ public sealed partial class CampaignCustomerImportService(
         var departments = scope.DepartmentIds ?? [];
         var manageable = scope.Filter(db.BusinessCampaigns);
         var names = await db.Customers.AsNoTracking()
-            .Where(c => cifs.Contains(c.Cif) && c.FullName != null
+            .Where(c => c.Cif != null && cifs.Contains(c.Cif) && c.FullName != null
                 && (everything
                     || (c.CreditedEmployeeId != null && departments.Contains(c.CreditedEmployee!.DepartmentId))
                     || db.CampaignCustomers.Any(l => l.CustomerId == c.Id && manageable.Any(m => m.Id == l.BusinessCampaignId))))
-            .ToDictionaryAsync(c => c.Cif, c => c.FullName!, ct);
+            .ToDictionaryAsync(c => c.Cif!, c => c.FullName!, ct);
         foreach (var row in rows)
         {
             if (names.TryGetValue(row.CustomerCif!, out var canonical) && ComparableName(canonical) != ComparableName(row.CustomerName!))

@@ -36,6 +36,8 @@ public static class ErrorCodes
     // Work lifecycle (docs/api/WORK_CONTRACT.md)
     public const string WorkInvalidState = "WORK_INVALID_STATE";
     public const string ContactUndoUnavailable = "CONTACT_UNDO_UNAVAILABLE";
+    public const string ContactStepNotAllowed = "CONTACT_STEP_NOT_ALLOWED";
+    public const string CustomerServiceInvited = "CUSTOMER_SERVICE_INVITED";
     public const string WorkSubmissionPending = "WORK_SUBMISSION_PENDING";
 
     // Campaign (docs/api/CAMPAIGN_CONTRACT.md)
@@ -218,6 +220,8 @@ public static class ErrorCodes
         [EvidenceLocked] = ("Truy cập bị từ chối: Tệp tài liệu minh chứng đã bị khóa vĩnh viễn sau khi phê duyệt.", "Access Denied: Evidence attachments are permanently locked post-approval."),
         [MediaTimestampRequired] = ("Lỗi kiểm tra: Bắt buộc phải cung cấp Dấu thời gian (Timestamp) minh chứng.", "Validation Error: Media Timestamp proof is required."),
         [ContactUndoUnavailable] = ("Lần liên hệ này không còn hoàn tác được.", "This contact can no longer be undone."),
+        [ContactStepNotAllowed] = ("Khách chưa tới bước này, cần ghi bước trước đó trước.", "The customer has not reached this step yet. Record the earlier step first."),
+        [CustomerServiceInvited] = ("Dịch vụ này đang có lời mời. Hãy ghi kết quả \"Đồng ý\" cho lời mời đó.", "This service already has an open invitation. Record \"Agreed\" on that invitation."),
         [WorkSubmissionPending] = ("Hồ sơ đang chờ duyệt. Hãy thu hồi hồ sơ trước khi đóng công việc.", "A submission is waiting for verification. Withdraw it before closing the work."),
         [WorkInvalidState] = ("Trạng thái hiện tại của công việc không cho phép chuyển sang trạng thái yêu cầu.", "The current work status does not allow the requested transition."),
         [CampaignDeadlineExpired] = ("Từ chối nộp: Thời hạn chiến dịch đã kết thúc.", "Submission Rejected: Campaign deadline expired."),

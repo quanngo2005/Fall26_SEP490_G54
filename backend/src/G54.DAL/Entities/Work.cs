@@ -70,6 +70,9 @@ public partial class Work : IBaseEntity
 
     public DateTimeOffset? NextStepAt { get; set; }
 
+    /// <summary>The <see cref="CustomerContact"/> this work was created from; taking that contact back closes the work.</summary>
+    public Guid? SourceContactId { get; set; }
+
     public WorkPriority Priority { get; set; }
     public WorkStatus Status { get; set; }
 

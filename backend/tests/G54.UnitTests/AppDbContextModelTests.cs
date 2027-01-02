@@ -18,8 +18,8 @@ public sealed class AppDbContextModelTests
 
         // KPI-CALC AD-01: Phase 2 adds employee department history and KPI balance snapshots to the model.
         // KPI-CALC Phase 3 adds customers, their KPI credits, credit approvals, ledger adjustments and the transaction ledger.
-        Assert.Equal(75, entityTypes.Count());
-        Assert.Equal(71, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
+        Assert.Equal(77, entityTypes.Count());
+        Assert.Equal(73, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
         Assert.Equal("employee_department_history", context.Model.FindEntityType(typeof(EmployeeDepartmentHistory))?.GetTableName());
         Assert.Equal("kpi_balance_snapshot", context.Model.FindEntityType(typeof(KpiBalanceSnapshot))?.GetTableName());
         Assert.Equal("customer", context.Model.FindEntityType(typeof(Customer))?.GetTableName());

@@ -624,6 +624,15 @@ namespace G54.DAL.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("missed_call_count");
 
+                    b.Property<DateTimeOffset?>("NextStepAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_step_at");
+
+                    b.Property<string>("NextStepType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("next_step_type");
+
                     b.Property<string>("Note")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -679,6 +688,8 @@ namespace G54.DAL.Migrations
                             t.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
 
                             t.HasCheckConstraint("ck_campaign_customer_lost_reason", "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+
+                            t.HasCheckConstraint("ck_campaign_customer_next_step", "(next_step_type IS NULL) = (next_step_at IS NULL) AND (next_step_type IS NULL OR next_step_type IN ('CALL_BACK', 'APPOINTMENT', 'SEND_DOCUMENTS'))");
                         });
                 });
 
@@ -807,7 +818,6 @@ namespace G54.DAL.Migrations
                         .HasDefaultValueSql("gen_random_uuid()");
 
                     b.Property<string>("Cif")
-                        .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("cif");
@@ -849,6 +859,24 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
 
+                    b.Property<DateTimeOffset?>("NextStepAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_step_at");
+
+                    b.Property<string>("NextStepType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("next_step_type");
+
+                    b.Property<Guid?>("OwnerEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_employee_id");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -858,6 +886,8 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex("CreditedEmployeeId");
 
+                    b.HasIndex(new[] { "OwnerEmployeeId" }, "ix_customer_owner");
+
                     b.HasIndex(new[] { "Cif" }, "uq_customer_cif")
                         .IsUnique();
 
@@ -865,13 +895,130 @@ namespace G54.DAL.Migrations
                         .IsUnique()
                         .HasFilter("creation_event_reference IS NOT NULL");
 
+                    b.HasIndex(new[] { "Phone" }, "uq_customer_phone_without_cif")
+                        .IsUnique()
+                        .HasFilter("cif IS NULL");
+
                     b.ToTable("customer", null, t =>
                         {
                             t.HasCheckConstraint("ck_customer_cif", "cif = upper(btrim(cif)) AND cif <> ''");
 
+                            t.HasCheckConstraint("ck_customer_cif_or_phone", "cif IS NOT NULL OR phone IS NOT NULL");
+
                             t.HasCheckConstraint("ck_customer_event_status", "event_status IN ('PENDING','VERIFIED','INVALID')");
 
+                            t.HasCheckConstraint("ck_customer_next_step", "(next_step_type IS NULL) = (next_step_at IS NULL) AND (next_step_type IS NULL OR next_step_type IN ('CALL_BACK', 'APPOINTMENT', 'SEND_DOCUMENTS'))");
+
                             t.HasCheckConstraint("ck_customer_verified_evidence", "event_status <> 'VERIFIED' OR (cif_opened_on IS NOT NULL AND credited_employee_id IS NOT NULL AND creation_event_source IS NOT NULL AND creation_event_reference IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("ContactedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("contacted_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateTimeOffset?>("NextStepAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_step_at");
+
+                    b.Property<string>("NextStepType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("next_step_type");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("UndoState")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("undo_state");
+
+                    b.Property<DateTimeOffset?>("UndoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("undone_at");
+
+                    b.HasKey("Id")
+                        .HasName("customer_contact_pkey");
+
+                    b.HasIndex(new[] { "CustomerId", "ContactedAt" }, "ix_customer_contact_customer");
+
+                    b.HasIndex(new[] { "EmployeeId" }, "ix_customer_contact_employee");
+
+                    b.ToTable("customer_contact", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_contact_channel", "channel IN ('CALL', 'MESSAGE', 'MEETING')");
+
+                            t.HasCheckConstraint("ck_customer_contact_next_step", "(next_step_type IS NULL) = (next_step_at IS NULL) AND (next_step_type IS NULL OR next_step_type IN ('CALL_BACK', 'APPOINTMENT', 'SEND_DOCUMENTS'))");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerContactResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid?>("CampaignCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_customer_id");
+
+                    b.Property<Guid>("ContactId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contact_id");
+
+                    b.Property<string>("LostReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("lost_reason");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("result");
+
+                    b.HasKey("Id")
+                        .HasName("customer_contact_result_pkey");
+
+                    b.HasIndex(new[] { "CampaignCustomerId" }, "ix_customer_contact_result_campaign_customer");
+
+                    b.HasIndex(new[] { "ContactId", "CampaignCustomerId" }, "uq_customer_contact_result_invitation")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "ContactId", "CampaignCustomerId" }, "uq_customer_contact_result_invitation"), false);
+
+                    b.ToTable("customer_contact_result", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_contact_result_lost_reason", "lost_reason IS NULL OR (result = 'LOST' AND lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER'))");
+
+                            t.HasCheckConstraint("ck_customer_contact_result_result", "result IN ('NO_ANSWER', 'TALKED', 'AGREED', 'LOST') OR (campaign_customer_id IS NULL AND result IN ('WANTS_MORE', 'NEEDS_SUPPORT', 'COMPLAINT'))");
                         });
                 });
 
@@ -4835,6 +4982,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("work_priority")
                         .HasColumnName("priority");
 
+                    b.Property<Guid?>("SourceContactId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_contact_id");
+
                     b.Property<int>("Status")
                         .HasColumnType("work_status")
                         .HasColumnName("status");
@@ -4874,6 +5025,8 @@ namespace G54.DAL.Migrations
                     b.HasIndex(new[] { "CustomerId" }, "ix_work_customer");
 
                     b.HasIndex(new[] { "ParentWorkId" }, "ix_work_parent");
+
+                    b.HasIndex(new[] { "SourceContactId" }, "ix_work_source_contact");
 
                     b.HasIndex(new[] { "WorkTypeId" }, "ix_work_work_type");
 
@@ -5586,7 +5739,56 @@ namespace G54.DAL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_customer_credited_employee");
 
+                    b.HasOne("G54.DAL.Entities.Employee", "OwnerEmployee")
+                        .WithMany()
+                        .HasForeignKey("OwnerEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_owner");
+
                     b.Navigation("CreditedEmployee");
+
+                    b.Navigation("OwnerEmployee");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerContact", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_contact_customer");
+
+                    b.HasOne("G54.DAL.Entities.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_contact_employee");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerContactResult", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.CampaignCustomer", "CampaignCustomer")
+                        .WithMany()
+                        .HasForeignKey("CampaignCustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_contact_result_campaign_customer");
+
+                    b.HasOne("G54.DAL.Entities.CustomerContact", "Contact")
+                        .WithMany("Results")
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_contact_result_contact");
+
+                    b.Navigation("CampaignCustomer");
+
+                    b.Navigation("Contact");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.CustomerKpiCredit", b =>
@@ -6742,6 +6944,12 @@ namespace G54.DAL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_work_parent");
 
+                    b.HasOne("G54.DAL.Entities.CustomerContact", null)
+                        .WithMany()
+                        .HasForeignKey("SourceContactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_work_source_contact");
+
                     b.HasOne("G54.DAL.Entities.WorkType", "WorkType")
                         .WithMany("Works")
                         .HasForeignKey("WorkTypeId")
@@ -6954,6 +7162,11 @@ namespace G54.DAL.Migrations
                     b.Navigation("ObjectiveKpis");
 
                     b.Navigation("TargetAssignments");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerContact", b =>
+                {
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.Department", b =>

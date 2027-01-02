@@ -328,7 +328,9 @@ INSERT INTO permission (id, code, name, resource, action) VALUES
  ('5eed0000-0000-0000-0009-000000000031', 'ROLE_UPDATE', 'Quản lý tài khoản và vai trò', 'role', 'update'),
  ('5eed0000-0000-0000-0009-000000000032', 'WORK_TYPE_MANAGE', 'Quản lý loại công việc', 'work-type', 'manage'),
  ('5eed0000-0000-0000-0009-000000000036', 'SERVICE_RATING_IMPORT_MANAGE', 'Import đánh giá dịch vụ', 'service_rating_import', 'manage'),
- ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update')
+ ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update'),
+ ('5eed0000-0000-0000-0009-00000000003a', 'CUSTOMER_READ',       'Xem khách hàng và lịch sử liên hệ', 'customer', 'read'),
+ ('5eed0000-0000-0000-0009-00000000003b', 'CUSTOMER_CONTACT',    'Ghi liên hệ khách hàng', 'customer', 'contact')
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -349,6 +351,7 @@ FROM (VALUES
     ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'), ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'),
     ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
     ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'),
+    ('EMPLOYEE', 'CUSTOMER_READ', 'Own'), ('EMPLOYEE', 'CUSTOMER_CONTACT', 'Own'),
 
     -- Department head (Trưởng bộ phận Kinh doanh / Giám đốc PGD): manages the department and runs a personal KPI (own work
     -- and results; a result they submit is verified by someone else, VerificationService rejects self-verification).
@@ -359,6 +362,7 @@ FROM (VALUES
     ('DEPT_MANAGER', 'EVALUATION_CALIBRATE', 'Dept'), ('DEPT_MANAGER', 'EVALUATION_CALCULATE', 'Dept'),
     ('DEPT_MANAGER', 'EMPLOYEE_READ', 'Dept'), ('DEPT_MANAGER', 'ORGANIZATION_READ', 'Dept'), ('DEPT_MANAGER', 'JOB_POSITION_MANAGE', 'Dept'),
     ('DEPT_MANAGER', 'CAMPAIGN_READ', 'Dept'), ('DEPT_MANAGER', 'CAMPAIGN_MANAGE', 'Dept'), ('DEPT_MANAGER', 'CAMPAIGN_CONTACT', 'Own'),
+    ('DEPT_MANAGER', 'CUSTOMER_READ', 'Dept'), ('DEPT_MANAGER', 'CUSTOMER_CONTACT', 'Own'),
     ('DEPT_MANAGER', 'HANDOVER_CREATE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_SET_SHARE', 'Own'),
     ('DEPT_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('DEPT_MANAGER', 'HANDOVER_MANAGE', 'Own'),
     ('DEPT_MANAGER', 'NOTIFICATION_READ', 'Own'), ('DEPT_MANAGER', 'NOTIFICATION_SEND', 'Dept'),
@@ -375,6 +379,7 @@ FROM (VALUES
     ('BRANCH_MANAGER', 'EVALUATION_CALIBRATE', 'Branch'), ('BRANCH_MANAGER', 'EVALUATION_CALCULATE', 'Branch'),
     ('BRANCH_MANAGER', 'EMPLOYEE_READ', 'Branch'), ('BRANCH_MANAGER', 'ORGANIZATION_READ', 'Branch'), ('BRANCH_MANAGER', 'JOB_POSITION_MANAGE', 'Branch'),
     ('BRANCH_MANAGER', 'CAMPAIGN_READ', 'Branch'), ('BRANCH_MANAGER', 'CAMPAIGN_MANAGE', 'Branch'), ('BRANCH_MANAGER', 'CAMPAIGN_CONTACT', 'Own'),
+    ('BRANCH_MANAGER', 'CUSTOMER_READ', 'Branch'), ('BRANCH_MANAGER', 'CUSTOMER_CONTACT', 'Own'),
     ('BRANCH_MANAGER', 'HANDOVER_CREATE', 'Own'), ('BRANCH_MANAGER', 'HANDOVER_SET_SHARE', 'Own'),
     ('BRANCH_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('BRANCH_MANAGER', 'HANDOVER_MANAGE', 'Own'),
     ('BRANCH_MANAGER', 'NOTIFICATION_READ', 'Own'), ('BRANCH_MANAGER', 'NOTIFICATION_SEND', 'Branch'),
@@ -448,7 +453,10 @@ INSERT INTO work_type (id, code, name, description, product_code) VALUES
  ('5eed0000-0000-0000-000c-000000000014', 'WT_INSURANCE',        'Hợp đồng bảo hiểm liên kết ngân hàng',        NULL, 'INSURANCE'),
  ('5eed0000-0000-0000-000c-000000000015', 'WT_AUTO_SAVING',      'Đăng ký dịch vụ sinh lời tự động',           NULL, 'AUTO_SAVING'),
  ('5eed0000-0000-0000-000c-000000000016', 'WT_FX',               'Giao dịch mua bán ngoại tệ',                 NULL, 'FX'),
- ('5eed0000-0000-0000-000c-000000000017', 'WT_NEW_CUSTOMER',     'Mở mã CIF cho khách hàng mới',               NULL, 'NEW_CUSTOMER')
+ ('5eed0000-0000-0000-000c-000000000017', 'WT_NEW_CUSTOMER',     'Mở mã CIF cho khách hàng mới',               NULL, 'NEW_CUSTOMER'),
+ -- Created when a customer asks for help or complains (CUSTOMER_CARE_CONTRACT.md §2.3): no KPI, no product code.
+ ('5eed0000-0000-0000-000c-000000000021', 'WT_SUPPORT',          'Hỗ trợ khách hàng',                          NULL, NULL),
+ ('5eed0000-0000-0000-000c-000000000022', 'WT_COMPLAINT',        'Xử lý khiếu nại',                            NULL, NULL)
 ON CONFLICT DO NOTHING;
 
 UPDATE work_type SET product_code = 'LOAN_REFERRAL'
@@ -493,7 +501,8 @@ FROM (VALUES
     ('SALES', 'WT_QR_MERCHANT'), ('SALES', 'WT_DEPOSIT'), ('SALES', 'WT_TERM_DEPOSIT'),
     ('SALES', 'WT_ACCOUNT_OPEN'), ('SALES', 'WT_AUTO_SAVING'), ('SALES', 'WT_CARD_DEBIT_STD'),
     ('SALES', 'WT_CARD_DEBIT_GOLD'), ('SALES', 'WT_EBANKING'), ('SALES', 'WT_INSURANCE'),
-    ('SALES', 'WT_FX'), ('SALES', 'WT_NEW_CUSTOMER')
+    ('SALES', 'WT_FX'), ('SALES', 'WT_NEW_CUSTOMER'),
+    ('SALES', 'WT_SUPPORT'), ('SALES', 'WT_COMPLAINT')
 ) AS m(position_code, work_type_code)
 JOIN job_position jp ON jp.code IN (m.position_code, 'SALES_MANAGER', 'PGD_DIRECTOR')
 JOIN work_type wt ON wt.code = m.work_type_code

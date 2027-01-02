@@ -350,9 +350,10 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         }
     }
 
-    // WORK_CONTRACT §3.7 · old works get their customer, phone and appointment; a CIF nobody has on record creates no customer.
+    // WORK_CONTRACT §3.7 · old works get their customer, phone and appointment; a CIF nobody has on record
+    // gets its customer from the later AddCustomerCare migration.
     [PostgresFact]
-    public async Task CustomerContactMigration_LinksKnownCustomersOnly_AndRollsBack()
+    public async Task CustomerContactMigration_LinksCustomers_AndRollsBack()
     {
         await using var scope = _provider!.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -382,8 +383,9 @@ public sealed class WorkLifecyclePostgresTests : IAsyncLifetime
         Assert.Equal((known.Id, "0901234567", ContactNextStep.Appointment), (linked.CustomerId, linked.CustomerPhone, linked.NextStepType));
         Assert.Equal((appointment, updatedAt), (linked.NextStepAt, linked.UpdatedAt));
         var unlinked = await db.Works.AsNoTracking().SingleAsync(w => w.Id == other.Id);
-        Assert.Equal((null, null, null), (unlinked.CustomerId, unlinked.CustomerPhone, unlinked.NextStepType));
-        Assert.Equal(customers, await db.Customers.CountAsync());
+        Assert.Equal((null, null), (unlinked.CustomerPhone, unlinked.NextStepType));
+        Assert.Equal("CIF-UNKNOWN", await db.Customers.Where(c => c.Id == unlinked.CustomerId).Select(c => c.Cif).SingleAsync());
+        Assert.Equal(customers + 1, await db.Customers.CountAsync());
 
         var noTime = await Assert.ThrowsAsync<PostgresException>(
             () => db.Database.ExecuteSqlAsync($"UPDATE work SET next_step_type = 'APPOINTMENT', next_step_at = NULL WHERE id = {work.Id}"));

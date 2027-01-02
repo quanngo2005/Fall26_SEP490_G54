@@ -2664,6 +2664,7 @@ public partial class AppDbContext : DbContext
 
         ConfigureNotifications(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
+        ConfigureCustomerCare(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
         ConfigureKpiCalculationHistory(modelBuilder);
         ConfigureKpiCalculationPhase3(modelBuilder);

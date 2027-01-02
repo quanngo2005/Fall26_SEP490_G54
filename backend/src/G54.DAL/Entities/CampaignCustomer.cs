@@ -31,6 +31,11 @@ public partial class CampaignCustomer : IBaseEntity
 
     public DateTimeOffset? MetAt { get; set; }
 
+    /// <summary>The plan for this invitation, one of <see cref="ContactNextStep"/>; set together with <see cref="NextStepAt"/>.</summary>
+    public string? NextStepType { get; set; }
+
+    public DateTimeOffset? NextStepAt { get; set; }
+
     public Guid? ClosedWorkTypeId { get; set; }
 
     public string? LostReason { get; set; }

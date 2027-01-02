@@ -147,7 +147,7 @@ public sealed class KpiCalcPhase3CustomerTests
         var (first, _) = await CampaignsAsync(db);
         await CommitAsync(db, first, "00123");
         await CommitAsync(db, first, "123");
-        Assert.Equal(["00123", "123"], await db.Customers.OrderBy(c => c.Cif).Select(c => c.Cif).ToArrayAsync());
+        Assert.Equal(["00123", "123"], await db.Customers.OrderBy(c => c.Cif).Select(c => c.Cif!).ToArrayAsync());
     }
 
     [Fact]

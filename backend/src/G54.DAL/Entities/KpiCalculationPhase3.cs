@@ -81,15 +81,27 @@ public static class CustomerEventStatus
 }
 
 /// <summary>
-/// KPI-CALC F6 (P3D-06/07, Customer architecture B): one Customer per normalized CIF, bank-wide. Identity plus the minimal
+/// KPI-CALC F6 (P3D-06/07, Customer architecture B): one Customer per normalized CIF, bank-wide; a customer without a CIF yet
+/// is known by phone number (CUSTOMER_CARE_CONTRACT.md §2.1). Identity plus the minimal
 /// evidence of the CIF opening. Campaign import creates PENDING customers without evidence; only VERIFIED evidence earns
 /// NEW_CUST, once, through <see cref="CustomerKpiCredit"/>.
 /// </summary>
 public sealed class Customer
 {
     public Guid Id { get; set; }
-    public string Cif { get; set; } = null!;
+    public string? Cif { get; set; }
     public string? FullName { get; set; }
+
+    /// <summary>Unique among the customers without a CIF.</summary>
+    public string? Phone { get; set; }
+
+    /// <summary>Who looks after the customer; allocating or handing over a Work does not change it.</summary>
+    public Guid? OwnerEmployeeId { get; set; }
+
+    /// <summary>The plan outside any campaign, one of <see cref="ContactNextStep"/>; set together with <see cref="NextStepAt"/>.</summary>
+    public string? NextStepType { get; set; }
+
+    public DateTimeOffset? NextStepAt { get; set; }
     public DateOnly? CifOpenedOn { get; set; }
     public Guid? CreditedEmployeeId { get; set; }
     public string? CreationEventSource { get; set; }
@@ -98,6 +110,7 @@ public sealed class Customer
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
     public Employee? CreditedEmployee { get; set; }
+    public Employee? OwnerEmployee { get; set; }
 }
 
 public static class CustomerKpiCreditStatus

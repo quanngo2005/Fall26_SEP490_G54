@@ -26,7 +26,7 @@ public sealed class CustomerKpiCreditService(AppDbContext db, TimeProvider time,
         AppDbContext context, Dictionary<string, string?> names, CancellationToken ct)
     {
         var cifs = names.Keys.ToArray();
-        var found = await context.Customers.Where(c => cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif, ct);
+        var found = await context.Customers.Where(c => c.Cif != null && cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif!, ct);
         while (found.Count < names.Count)
         {
             var missing = names.Where(p => !found.ContainsKey(p.Key)).Select(p => new Customer
@@ -43,7 +43,7 @@ public sealed class CustomerKpiCreditService(AppDbContext db, TimeProvider time,
                 await context.SaveChangesAsync(ct);
                 foreach (var customer in missing)
                 {
-                    found.Add(customer.Cif, customer);
+                    found.Add(customer.Cif!, customer);
                 }
             }
             catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex)
@@ -54,7 +54,7 @@ public sealed class CustomerKpiCreditService(AppDbContext db, TimeProvider time,
                     context.Entry(customer).State = EntityState.Detached;
                 }
 
-                var reloaded = await context.Customers.Where(c => cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif, ct);
+                var reloaded = await context.Customers.Where(c => c.Cif != null && cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif!, ct);
                 if (reloaded.Count <= found.Count)
                 {
                     throw;

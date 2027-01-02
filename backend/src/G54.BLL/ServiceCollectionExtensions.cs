@@ -84,6 +84,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICampaignCustomerService, CampaignCustomerService>();
         services.AddScoped<IMyCampaignService, MyCampaignService>();
         services.AddScoped<IWorkContactService, WorkContactService>();
+        services.AddScoped<ICustomerContactService, CustomerContactService>();
         services.AddScoped<ITransactionImportService, TransactionImportService>();
         services.AddScoped<ITransactionImportTemplateProvider, TransactionImportTemplateProvider>();
         services.AddScoped<IServiceRatingImportService, ServiceRatingImportService>();
