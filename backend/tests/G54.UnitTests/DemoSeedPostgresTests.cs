@@ -188,6 +188,7 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         ALTER TABLE work DISABLE TRIGGER trg_work_updated_at;
         UPDATE work SET customer_id = NULL WHERE customer_id IS NOT NULL;
         ALTER TABLE work ENABLE TRIGGER trg_work_updated_at;
+        DELETE FROM customer_contact;
         DELETE FROM customer;
         UPDATE campaign_customer SET contact_status = 'CALLED', lost_reason = NULL, lost_note = NULL WHERE contact_status = 'LOST';
         UPDATE result_submission SET transaction_code = NULL, transaction_amount = NULL
