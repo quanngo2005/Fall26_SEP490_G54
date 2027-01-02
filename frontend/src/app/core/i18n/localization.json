@@ -2910,6 +2910,8 @@
           "WORK_TYPE_APPROVE": "Duyệt loại công việc",
           "SERVICE_RATING_IMPORT_MANAGE": "Import đánh giá dịch vụ",
           "CAMPAIGN_CONTACT": "Cập nhật liên hệ khách hàng chiến dịch",
+          "CUSTOMER_READ": "Xem khách hàng và lịch sử liên hệ",
+          "CUSTOMER_CONTACT": "Ghi liên hệ khách hàng",
           "DEPARTMENT_MANAGE": "Quản lý phòng ban",
           "EMPLOYEE_MANAGE": "Quản lý nhân viên"
         }
@@ -9910,6 +9912,8 @@
           "WORK_TYPE_APPROVE": "Approve work types",
           "SERVICE_RATING_IMPORT_MANAGE": "Import service ratings",
           "CAMPAIGN_CONTACT": "Update campaign customer contact",
+          "CUSTOMER_READ": "View customers and contact history",
+          "CUSTOMER_CONTACT": "Record customer contacts",
           "DEPARTMENT_MANAGE": "Manage departments",
           "EMPLOYEE_MANAGE": "Manage employees"
         }

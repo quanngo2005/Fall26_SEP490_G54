@@ -147,6 +147,8 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | WORK_TYPE_APPROVE | | | All | | | |
 | CAMPAIGN_READ, CAMPAIGN_MANAGE | | Dept | Branch | | | All |
 | CAMPAIGN_CONTACT | Own | Own | Own | | | All |
+| CUSTOMER_READ | Own | Dept | Branch | | | All |
+| CUSTOMER_CONTACT | Own | Own | Own | | | |
 | HANDOVER_CREATE, HANDOVER_RESPOND | Own | Own | Own | | | All |
 | HANDOVER_SET_SHARE, HANDOVER_MANAGE | | Own | Own | | | All |
 | NOTIFICATION_READ | Own | Own | Own | Own | Own | All |

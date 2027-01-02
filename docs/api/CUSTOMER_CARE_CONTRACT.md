@@ -30,7 +30,7 @@ Theo quyết định ngày 10/12/2026: CIF không bắt buộc, chặn trùng th
 
 - Ràng buộc mới: phải có CIF hoặc số điện thoại.
 - Khách bổ sung từ dữ liệu cũ có `event_status = PENDING`, không có ngày mở CIF, nên không phát sinh KPI "Khách hàng mới".
-- Nhập CIF cho khách đang chỉ có số điện thoại: nếu CIF đó đã có bản ghi khách thì chuyển liên hệ, lời mời và công việc sang bản ghi đó, rồi bỏ bản ghi tạm.
+- Nhập CIF cho khách đang chỉ có số điện thoại: nếu CIF đó đã có bản ghi khách thì chuyển liên hệ, lời mời và công việc sang bản ghi đó. Bản ghi cũ giữ lại, không còn người phụ trách, để Hoàn tác được. `customerId` trong kết quả là bản ghi mới.
 
 ### 2.2 `customer_contact` và `customer_contact_result`: bảng mới
 
@@ -44,7 +44,7 @@ Nhờ tách hai bảng, khách có hai lời mời chỉ có một lần gọi t
 
 | Bảng | Đổi |
 |---|---|
-| `campaign_customer` | Thêm `next_step_type`, `next_step_at`. `customer_id` thành bắt buộc. `work_id` giữ nguyên nhưng đổi nghĩa: công việc cho sản phẩm của chiến dịch, **trống tới khi khách đồng ý** |
+| `campaign_customer` | Thêm `next_step_type`, `next_step_at`. `customer_id` được điền cho mọi dòng; cột vẫn cho null vì seed ghi khách chiến dịch trước khi nối. `work_id` giữ nguyên nhưng đổi nghĩa: công việc cho sản phẩm của chiến dịch, **trống tới khi khách đồng ý** |
 | `work` | Thêm `source_contact_id` (null): việc sinh từ lần liên hệ nào, dùng cho Hoàn tác. Ngừng ghi `next_step_*`, chưa xóa cột |
 | `work_activity` | Liên hệ mới không ghi vào đây nữa. Dòng cũ giữ nguyên |
 | `work_type` | Seed thêm `WT_SUPPORT` "Hỗ trợ khách hàng" và `WT_COMPLAINT` "Xử lý khiếu nại", không gắn KPI |

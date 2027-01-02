@@ -88,6 +88,8 @@ describe('authInterceptor', () => {
 
   for (const path of [
     '/customer-cif-events',
+    '/my-customers',
+    '/customers/c1/contacts',
     '/customer-cif-events/credits/c1/reversal',
     '/verified-results',
     '/transaction-reviews',
