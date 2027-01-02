@@ -140,6 +140,16 @@ SELECT md5('accept-transaction:W-ACCEPT-SO-08')::uuid, w.id, 'ACC-TX-8001', 'NOT
 FROM work w WHERE w.id = md5('accept-work:W-ACCEPT-SO-08')::uuid
 ON CONFLICT DO NOTHING;
 
+-- From January 2027 the evaluation below is an official 2027 result, and the PostSeed approval of Profile B (v2) refuses a
+-- range that has one. So the fixture leaves both versions as that approval does (PostSeedRunner.ApproveProfileBAsync).
+UPDATE evaluation_profile a SET status = 'INACTIVE', updated_at = now()
+FROM evaluation_profile b, accept_month m
+WHERE a.id = '5eed0000-0000-0000-0002-000000000001' AND a.status = 'ACTIVE'
+  AND b.id = '5eed0000-0000-0000-0002-000000000006' AND b.status = 'DRAFT' AND m.start_date >= b.effective_from;
+UPDATE evaluation_profile b SET status = 'ACTIVE', approved_at = TIMESTAMPTZ '2026-12-20 09:00:00+07', updated_at = now()
+FROM accept_month m
+WHERE b.id = '5eed0000-0000-0000-0002-000000000006' AND b.status = 'DRAFT' AND m.start_date >= b.effective_from;
+
 -- SO02: one open work appeal under the current performance evaluation.
 INSERT INTO performance_evaluation (id, employee_id, evaluation_period_id, evaluation_profile_id, total_score,
     status, pre_dispute_status, calculated_at, numbers_published_at, disputed_at, department_id, updated_at)
@@ -148,8 +158,9 @@ SELECT md5('accept-evaluation:' || s.submitter_employee_id || ':' || m.id)::uuid
        e.department_id, s.submitted_at + interval '2 hours'
 FROM result_submission s
 JOIN employee e ON e.id = s.submitter_employee_id
-JOIN evaluation_profile p ON p.job_position_id = e.job_position_id AND p.code = 'EP-SALES'
 CROSS JOIN accept_month m
+JOIN evaluation_profile p ON p.job_position_id = e.job_position_id AND p.code = 'EP-SALES'
+    AND p.effective_from <= m.start_date AND (p.effective_to IS NULL OR p.effective_to >= m.end_date)
 WHERE s.id = md5('accept-submission:W-ACCEPT-SO-07')::uuid
 ON CONFLICT (employee_id, evaluation_period_id) DO NOTHING;
 
