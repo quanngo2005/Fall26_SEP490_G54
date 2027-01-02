@@ -14,7 +14,7 @@ public sealed class RevokeSystemAdminDecisionPostgresTests(OrganizationAccessDat
 {
     private const string PreviousMigration = "20261223114226_ImportBatchDataCoverage";
     private static readonly string[] Decisions =
-        [.. DatabaseSeeder.SystemAdminExcludedPermissions.Except(["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE"])];
+        [.. DatabaseSeeder.SystemAdminExcludedPermissions.Except(["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE", "CUSTOMER_CONTACT"])];
 
     [PostgresFact]
     public async Task AnUpgradeTakesOnlyTheDecisionsFromTheAdministrator()
