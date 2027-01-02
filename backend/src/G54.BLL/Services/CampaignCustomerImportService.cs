@@ -317,12 +317,16 @@ public sealed partial class CampaignCustomerImportService(
 
         // KPI-CALC P3D-07: resolve shared identities only inside commit, never during preview.
         var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, rows
-            .Where(r => r.CustomerCif is not null && (r.Existing is null || !CampaignCustomerService.IsFinal(r.Existing.ContactStatus)))
+            .Where(r => r.CustomerCif is not null && (r.Existing is null
+                || (r.Existing.CustomerCif is not null && !CampaignCustomerService.IsFinal(r.Existing.ContactStatus))))
             .ToDictionary(r => r.CustomerCif!, r => (string?)r.CustomerName), ct);
+        var byPhone = await CustomerKpiCreditService.ResolvePhonesAsync(db, rows
+            .Where(r => r.CustomerCif is null && (r.Existing is null || !CampaignCustomerService.IsFinal(r.Existing.ContactStatus)))
+            .ToDictionary(r => r.Phone!, r => (string?)r.CustomerName), ct);
 
         foreach (var row in rows)
         {
-            var customerId = row.CustomerCif is null ? (Guid?)null : identities.GetValueOrDefault(row.CustomerCif)?.Id;
+            var identity = row.CustomerCif is null ? byPhone.GetValueOrDefault(row.Phone!) : identities.GetValueOrDefault(row.CustomerCif);
             if (row.Existing is { } customer)
             {
                 // CLOSED and LOST are terminal: the row and its Work are never touched by a re-import.
@@ -331,8 +335,12 @@ public sealed partial class CampaignCustomerImportService(
                     continue;
                 }
 
+                // Known by phone so far: the contacts already recorded go with the customer.
+                identity ??= await CustomerIdentity.AssignCifAsync(db, customer.CustomerId, row.CustomerCif!, row.CustomerName, ct);
+                identity.Phone ??= row.Phone;
+
                 // Update only: assignee and contact status are kept.
-                customer.CustomerId = customerId;
+                customer.CustomerId = identity.Id;
                 customer.CustomerCif = row.CustomerCif;
                 customer.CustomerName = row.CustomerName!;
                 customer.Phone = row.Phone;
@@ -358,11 +366,12 @@ public sealed partial class CampaignCustomerImportService(
                 continue;
             }
 
+            identity!.Phone ??= row.Phone;
             customer = new G54.DAL.Entities.CampaignCustomer
             {
                 Id = Guid.NewGuid(),
                 BusinessCampaignId = campaignId,
-                CustomerId = customerId,
+                CustomerId = identity.Id,
                 CustomerCif = row.CustomerCif,
                 CustomerName = row.CustomerName!,
                 Phone = row.Phone,

@@ -688,7 +688,7 @@ public sealed class WorkTransactionServiceTests
     }
 
     [Fact]
-    public async Task CorrectCustomerCif_WorkOutsideACampaign_CreatesNoCustomer()
+    public async Task CorrectCustomerCif_WorkOutsideACampaign_LinksTheCustomerOfTheNewCif()
     {
         var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
         rig.Work.CustomerCif = "WRONG";
@@ -698,6 +698,6 @@ public sealed class WorkTransactionServiceTests
         var result = await CorrectAsync(rig);
 
         Assert.Equal("DONE", result.WorkStatus);
-        Assert.Empty(rig.Db.Customers);
+        Assert.Equal(("CIF-RIGHT", rig.Work.CustomerId), (Assert.Single(rig.Db.Customers).Cif, rig.Db.Customers.Single().Id));
     }
 }

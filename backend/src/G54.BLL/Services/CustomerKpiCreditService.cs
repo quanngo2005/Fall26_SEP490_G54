@@ -22,17 +22,31 @@ public sealed class CustomerKpiCreditService(AppDbContext db, TimeProvider time,
     : ICustomerKpiCreditService
 {
     // KPI-CALC P3D-07: save identities before linking Leads. EF rolls a conflicting batch back to its savepoint.
-    internal static async Task<Dictionary<string, Customer>> ResolveCustomersAsync(
-        AppDbContext context, Dictionary<string, string?> names, CancellationToken ct)
+    internal static Task<Dictionary<string, Customer>> ResolveCustomersAsync(
+        AppDbContext context, Dictionary<string, string?> names, CancellationToken ct) =>
+        ResolveAsync(context, names, isPhone: false, ct);
+
+    /// <summary>The customers known only by phone.</summary>
+    internal static Task<Dictionary<string, Customer>> ResolvePhonesAsync(
+        AppDbContext context, Dictionary<string, string?> names, CancellationToken ct) =>
+        ResolveAsync(context, names, isPhone: true, ct);
+
+    private static async Task<Dictionary<string, Customer>> ResolveAsync(
+        AppDbContext context, Dictionary<string, string?> names, bool isPhone, CancellationToken ct)
     {
-        var cifs = names.Keys.ToArray();
-        var found = await context.Customers.Where(c => c.Cif != null && cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif!, ct);
+        var keys = names.Keys.ToArray();
+        var query = isPhone
+            ? context.Customers.Where(c => c.Cif == null && keys.Contains(c.Phone!))
+            : context.Customers.Where(c => c.Cif != null && keys.Contains(c.Cif));
+        string KeyOf(Customer customer) => isPhone ? customer.Phone! : customer.Cif!;
+        var found = await query.ToDictionaryAsync(KeyOf, ct);
         while (found.Count < names.Count)
         {
             var missing = names.Where(p => !found.ContainsKey(p.Key)).Select(p => new Customer
             {
                 Id = Guid.NewGuid(),
-                Cif = p.Key,
+                Cif = isPhone ? null : p.Key,
+                Phone = isPhone ? p.Key : null,
                 FullName = p.Value,
                 CreatedAt = DateTimeOffset.UtcNow,
                 EventStatus = CustomerEventStatus.Pending,
@@ -43,18 +57,18 @@ public sealed class CustomerKpiCreditService(AppDbContext db, TimeProvider time,
                 await context.SaveChangesAsync(ct);
                 foreach (var customer in missing)
                 {
-                    found.Add(customer.Cif!, customer);
+                    found.Add(KeyOf(customer), customer);
                 }
             }
             catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex)
-                && ex.InnerException is PostgresException { ConstraintName: "uq_customer_cif" })
+                && ex.InnerException is PostgresException { ConstraintName: "uq_customer_cif" or "uq_customer_phone_without_cif" })
             {
                 foreach (var customer in missing)
                 {
                     context.Entry(customer).State = EntityState.Detached;
                 }
 
-                var reloaded = await context.Customers.Where(c => c.Cif != null && cifs.Contains(c.Cif)).ToDictionaryAsync(c => c.Cif!, ct);
+                var reloaded = await query.ToDictionaryAsync(KeyOf, ct);
                 if (reloaded.Count <= found.Count)
                 {
                     throw;

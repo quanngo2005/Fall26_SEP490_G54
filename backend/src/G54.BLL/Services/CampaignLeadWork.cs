@@ -87,8 +87,7 @@ internal static class CampaignLeadWork
             throw CifTaken();
         }
 
-        var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, new() { [cif] = customer.CustomerName }, cancellationToken);
-        customer.CustomerId = identities[cif].Id;
+        customer.CustomerId = (await CustomerIdentity.AssignCifAsync(db, customer.CustomerId, cif, customer.CustomerName, cancellationToken)).Id;
         customer.CustomerCif = cif;
         work.CustomerId = customer.CustomerId;
         work.CustomerCif = cif;

@@ -426,8 +426,8 @@ public sealed class CampaignCustomerImportServiceTests
 
         Assert.Equal((0, 1), (result.Created, result.Updated));
         var customer = await db.CampaignCustomers.SingleAsync();
-        Assert.Equal((null, "0936552018", "Khách A mới", null), (customer.CustomerCif, customer.Phone, customer.CustomerName, customer.CustomerId));
-        Assert.Empty(db.Customers); // no shared identity without a CIF
+        Assert.Equal((null, "0936552018", "Khách A mới"), (customer.CustomerCif, customer.Phone, customer.CustomerName));
+        Assert.Equal((customer.CustomerId!.Value, (string?)null, "0936552018"), (Assert.Single(db.Customers).Id, db.Customers.Single().Cif, db.Customers.Single().Phone));
     }
 
     [Fact]

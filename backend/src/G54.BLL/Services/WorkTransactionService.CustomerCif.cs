@@ -61,8 +61,7 @@ public sealed partial class WorkTransactionService
                 throw CifOfAnotherCustomer();
             }
 
-            var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, new() { [cif] = customer.CustomerName }, ct);
-            customer.CustomerId = identities[cif].Id;
+            customer.CustomerId = (await CustomerIdentity.ResolveAsync(db, cif, customer.Phone, customer.CustomerName, ct))!.Id;
             customer.CustomerCif = cif;
             customer.UpdatedAt = now;
             customer.UpdatedBy = userId;
@@ -72,7 +71,7 @@ public sealed partial class WorkTransactionService
 
         work.CustomerCif = cif;
         work.CustomerId = customer?.CustomerId
-            ?? await db.Customers.Where(c => c.Cif == cif).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+            ?? (await CustomerIdentity.ResolveAsync(db, cif, work.CustomerPhone, work.CustomerName, ct))!.Id;
         work.UpdatedAt = now;
         db.WorkActivities.Add(new WorkActivity
         {

@@ -151,6 +151,11 @@ public sealed partial class WorkService(
 
         var code = await GenerateUniqueWorkCodeAsync(cancellationToken);
         var priority = ParsePriority(request.Priority);
+        var customer = await CustomerIdentity.ResolveAsync(db, customerCif, customerPhone, customerName, cancellationToken);
+        if (customer is not null)
+        {
+            await CustomerIdentity.EnsureOwnerAsync(db, new Dictionary<Guid, Guid> { [customer.Id] = assignee.Id }, cancellationToken);
+        }
 
         var work = new Work
         {
@@ -174,7 +179,7 @@ public sealed partial class WorkService(
                 : WorkCreationSource.Assigned,
             CustomerName = customerName,
             CustomerCif = customerCif,
-            CustomerId = customerCif is null ? null : await FindCustomerIdAsync(customerCif, cancellationToken),
+            CustomerId = customer?.Id,
             CustomerPhone = customerPhone,
         };
 
@@ -502,13 +507,6 @@ public sealed partial class WorkService(
         }
 
         return result;
-    }
-
-    // The work only points to a customer already on record; a new CIF is registered when a transaction or a CIF opening proves it.
-    private Task<Guid?> FindCustomerIdAsync(string cif, CancellationToken cancellationToken)
-    {
-        var normalized = cif.ToUpperInvariant();
-        return db.Customers.Where(c => c.Cif == normalized).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken);
     }
 
     private static string? NormalizeOptional(string? value, int maxLength, string field)
