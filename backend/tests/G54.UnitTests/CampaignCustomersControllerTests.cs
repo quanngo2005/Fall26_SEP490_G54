@@ -167,6 +167,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
 
         Assert.Equal("campaign.read", Permission(nameof(CampaignCustomersController.GetCustomers)));
         Assert.Equal("campaign.read", Permission(nameof(CampaignCustomersController.GetTemplate)));
+        Assert.Equal("campaign.manage", Permission(nameof(CampaignCustomersController.GetReceivers)));
         Assert.Equal("campaign.manage", Permission(nameof(CampaignCustomersController.Allocate)));
         Assert.Equal("campaign.manage", Permission(nameof(CampaignCustomersController.Reassign)));
         Assert.Equal("campaign.manage", Permission(nameof(CampaignCustomersController.Preview)));
@@ -184,7 +185,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
 
         public Task<CampaignCustomerListResultDto> ListAsync(
             Guid campaignId, string? search, string? status, Guid? assigneeId, bool unassignedOnly, int page, int pageSize, Guid currentUserId,
-            string? group = null, CancellationToken cancellationToken = default)
+            string? group = null, Guid? departmentId = null, string? lostReason = null, CancellationToken cancellationToken = default)
         {
             LastGroup = group;
             LastList = (campaignId, search, status, assigneeId, unassignedOnly, page, pageSize);
@@ -195,11 +196,16 @@ public sealed class CampaignCustomersControllerTests : IDisposable
 
         public Task<AllocateCampaignCustomersResultDto> AllocateAsync(
             Guid campaignId, string? rule, IReadOnlyList<Guid>? employeeIds, Guid currentUserId,
+            IReadOnlyList<Guid>? customerIds = null, IReadOnlyList<CampaignCustomerAssignmentDto>? assignments = null,
             CancellationToken cancellationToken = default)
         {
             (LastRule, LastEmployeeIds, LastUserId) = (rule, employeeIds, currentUserId);
             return Task.FromResult(new AllocateCampaignCustomersResultDto(0, []));
         }
+
+        public Task<IReadOnlyList<CampaignReceiverDto>> ListReceiversAsync(
+            Guid campaignId, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CampaignReceiverDto>>([]);
 
         public Task<CampaignCustomerDto> ReassignAsync(
             Guid campaignId, Guid customerId, Guid employeeId, Guid currentUserId, CancellationToken cancellationToken = default)

@@ -88,7 +88,7 @@ public sealed class CampaignTargetPostgresTests
                 var detail = await Service(db).GetCampaignByIdAsync(Campaign, Account);
                 Assert.Equal((40m, 2, 0), (detail.Metrics.ProgressPercent, detail.Metrics.CustomerHandled, detail.Metrics.CustomerVerified));
 
-                var customers = await new CampaignCustomerService(db, CampaignTestAccess.All(db))
+                var customers = await new CampaignCustomerService(db, CampaignTestAccess.All(db), TimeProvider.System, Options.Create(new SystemParametersOptions()))
                     .ListAsync(Campaign, null, null, null, false, 1, 10, Account);
                 var assignee = Assert.Single(customers.Summary.ByAssignee);
                 Assert.Equal((4, 2, 1), (assignee.Assigned, assignee.Handled, assignee.Closed));
@@ -152,7 +152,7 @@ public sealed class CampaignTargetPostgresTests
                 Assert.Equal((5, 3, 1, 60m), (row.CustomerTotal, row.CustomerHandled, row.CustomerClosed, row.ProgressPercent));
                 Assert.Equal("LOST", (await new MyCampaignService(db, null!).GetMyCustomersAsync(Campaign, Account, null, null, 1, 10)).Items[^1].ContactStatus);
 
-                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db));
+                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db), TimeProvider.System, Options.Create(new SystemParametersOptions()));
                 Assert.Equal(1, (await manager.AllocateAsync(Campaign, "LOAD_BALANCING", null, Account)).AssignedCount);
                 var list = await manager.ListAsync(Campaign, null, "LOST", null, false, 1, 10, Account);
                 Assert.Equal("UNREACHABLE", Assert.Single(list.Page.Items).LostReason);
@@ -213,7 +213,7 @@ public sealed class CampaignTargetPostgresTests
                 var imported = await import.CommitAsync(Campaign, file, Account, default);
                 Assert.Equal((0, 1), (imported.Created, imported.Updated)); // C1 is closed, so its row is left alone
 
-                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db));
+                var manager = new CampaignCustomerService(db, CampaignTestAccess.All(db), TimeProvider.System, Options.Create(new SystemParametersOptions()));
                 Assert.Equal(4, (await manager.AllocateAsync(Campaign, "ROUND_ROBIN", null, Account)).AssignedCount);
                 var list = await manager.ListAsync(Campaign, "0900000001", null, null, false, 1, 10, Account);
                 Assert.Equal(["C6", null], list.Page.Items.Select(c => c.CustomerCif));
@@ -368,7 +368,7 @@ public sealed class CampaignTargetPostgresTests
 
             // Two managers allocate at once: the customer goes to one employee, once.
             var allocated = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => InScopeAsync(db =>
-                new CampaignCustomerService(db, CampaignTestAccess.All(db)).AllocateAsync(Campaign, null, null, Account))));
+                new CampaignCustomerService(db, CampaignTestAccess.All(db), TimeProvider.System, Options.Create(new SystemParametersOptions())).AllocateAsync(Campaign, null, null, Account))));
             Assert.Equal([0, 1], allocated.Select(a => a.AssignedCount).Order());
 
             var rows = await InScopeAsync(db => db.CampaignCustomers.AsNoTracking().ToDictionaryAsync(c => c.CustomerCif!));

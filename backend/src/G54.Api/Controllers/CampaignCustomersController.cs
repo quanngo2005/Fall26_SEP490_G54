@@ -44,11 +44,24 @@ public sealed class CampaignCustomersController(
         [FromQuery] bool unassignedOnly = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? departmentId = null,
+        [FromQuery] string? lostReason = null,
         CancellationToken cancellationToken = default)
     {
         var result = await customerService.ListAsync(
-            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, User.GetRequiredUserId(), group, cancellationToken);
+            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, User.GetRequiredUserId(),
+            group, departmentId, lostReason, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách khách hàng chiến dịch thành công.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("receivers")]
+    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<CampaignReceiverDto>>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetReceivers(Guid campaignId, CancellationToken cancellationToken)
+    {
+        var result = await customerService.ListReceiversAsync(campaignId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Lấy danh sách người nhận thành công.", HttpContext.TraceIdentifier));
     }
 
     [HttpPost("allocate")]
@@ -61,7 +74,7 @@ public sealed class CampaignCustomersController(
         Guid campaignId, [FromBody] AllocateCampaignCustomersRequestDto request, CancellationToken cancellationToken)
     {
         var result = await customerService.AllocateAsync(
-            campaignId, request.Rule, request.EmployeeIds, User.GetRequiredUserId(), cancellationToken);
+            campaignId, request.Rule, request.EmployeeIds, User.GetRequiredUserId(), request.CustomerIds, request.Assignments, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Phân bổ khách hàng thành công.", HttpContext.TraceIdentifier));
     }
 

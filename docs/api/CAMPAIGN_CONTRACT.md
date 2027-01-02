@@ -711,7 +711,7 @@ A customer whose CIF is also in another `RUNNING` campaign of the same branch wi
 | Agreement rate | `closed / assigned` |
 | Conversion rate | `confirmed / assigned`, `confirmed` being `customerVerified` (§3.2) |
 
-**`GET /campaigns/{id}`** adds to `metrics`: `customerAssigned`, `customerReached`, `customerWaitingCore`; and to the campaign: `canManage` (may edit, import, allocate, complete or cancel it), `endedAt` and `endReason` (when it was completed or cancelled and the reason typed; null before).
+**`GET /campaigns/{id}`** adds to `metrics`: `customerAssigned`, `customerReached`, `customerWaitingCore`; and to the campaign: `canManage` (may edit, import, allocate, complete or cancel it), `endedAt` and `endReason` (when it was completed or cancelled and the reason typed; null before), and `byDepartment[]`: `departmentId`, `departmentName`, `assigned`, `reached`, `closed`, `confirmed`, `actualValue` (the part of the campaign's `actualValue` credited to employees of the department). `byDepartment` is null unless the caller reads campaigns at branch scope or wider: a department manager never receives it.
 
 **`GET /campaigns/{id}/customers`** also accepts `departmentId` (department of the assignee) and `lostReason` (§5.3); an unknown reason returns `400`. Each customer adds:
 
@@ -727,7 +727,6 @@ A customer whose CIF is also in another `RUNNING` campaign of the same branch wi
 
 - `filtered`: `{ "total": 40, "byGroup": [...] }`, counted with every filter of the list except `status` and `group`, for the strip above the list.
 - `byAssignee[]`: `departmentId`, `departmentName`, `reached`, `confirmed`, `appointmentLate` (still invited, next step before today), `unattended` (still invited, nothing planned, more than `customerUnattendedDays` since the last contact, or since the assignment when never contacted).
-- `byDepartment[]`: `departmentId`, `departmentName`, `assigned`, `reached`, `closed`, `confirmed`, `actualValue` (the part of the campaign's `actualValue` credited to employees of the department). Null unless the caller reads campaigns at branch scope or wider: a department manager never receives it.
 
 **`GET /campaigns/{id}/customers/receivers`** (`campaign:manage`, Dept) lists the participants for the allocate and change-owner dialogs: `[{ "employeeId", "employeeCode", "employeeName", "inviting": 34, "canReceive": true }]`. `inviting` counts customers neither agreed nor lost in every `RUNNING` campaign. `canReceive` is false for an employee who is no longer active.
 

@@ -8,6 +8,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
@@ -16,12 +17,19 @@ namespace G54.BLL.Services;
 /// Contract: docs/api/CAMPAIGN_CONTRACT.md §5. The allocation rule logic is shared with
 /// <see cref="CampaignService.BatchGenerateWorkAsync"/> via <see cref="CampaignAllocation"/>.
 /// </summary>
-public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess access, INotifier? notifier = null) : ICampaignCustomerService
+public sealed partial class CampaignCustomerService(
+    AppDbContext db,
+    CampaignAccess access,
+    TimeProvider time,
+    IOptions<SystemParametersOptions> parameters,
+    INotifier? notifier = null) : ICampaignCustomerService
 {
     private const int MaxAllocatePerRequest = 2000;
 
+    internal const string LostUnreachable = "UNREACHABLE";
+
     /// <summary>The wire values of <c>lostReason</c> (CAMPAIGN_CONTRACT.md §5.3), in display order.</summary>
-    internal static readonly IReadOnlyList<string> LostReasons = ["REFUSED", "UNREACHABLE", "NOT_ELIGIBLE", "ALREADY_HAS_PRODUCT", "OTHER"];
+    internal static readonly IReadOnlyList<string> LostReasons = ["REFUSED", LostUnreachable, "NOT_ELIGIBLE", "ALREADY_HAS_PRODUCT", "OTHER"];
 
     public async Task<CampaignCustomerListResultDto> ListAsync(
         Guid campaignId,
@@ -33,6 +41,8 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
         int pageSize,
         Guid currentUserId,
         string? group = null,
+        Guid? departmentId = null,
+        string? lostReason = null,
         CancellationToken cancellationToken = default)
     {
         await access.RequireCampaignAsync(campaignId, currentUserId, "read", cancellationToken);
@@ -52,15 +62,14 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
                 (c.Phone != null && EF.Functions.ILike(c.Phone, pattern, LikePattern.Escape)));
         }
 
-        var parsedStatus = TryParseStatus(status);
-        if (parsedStatus.HasValue)
+        if (ParseLostReason(lostReason) is { } reason)
         {
-            query = query.Where(c => c.ContactStatus == parsedStatus.Value);
+            query = query.Where(c => c.ContactStatus == CampaignContactStatus.Lost && c.LostReason == reason);
         }
 
-        if (CustomerGroups.Parse(group) is { } customerGroup)
+        if (departmentId.HasValue)
         {
-            query = query.Where(CustomerGroups.IsIn(customerGroup));
+            query = query.Where(c => c.AssigneeEmployee!.DepartmentId == departmentId.Value);
         }
 
         if (assigneeId.HasValue)
@@ -71,6 +80,21 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
         if (unassignedOnly)
         {
             query = query.Where(c => c.AssigneeEmployeeId == null);
+        }
+
+        var filtered = new CampaignCustomerFilteredDto(
+            await query.CountAsync(cancellationToken), await CountGroupsAsync(query, cancellationToken));
+
+        var parsedStatus = TryParseStatus(status);
+        if (parsedStatus.HasValue)
+        {
+            query = query.Where(c => c.ContactStatus == parsedStatus.Value);
+        }
+
+        if (CustomerGroups.Parse(group) is { } customerGroup)
+        {
+            // A customer nobody is assigned to yet belongs to no group.
+            query = query.Where(c => c.AssigneeEmployeeId != null).Where(CustomerGroups.IsIn(customerGroup));
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -87,7 +111,8 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
 
         var overlaps = await CampaignOverlap.LoadAsync(db, campaignId, items.Select(c => c.CustomerCif), cancellationToken);
         var dtos = items.Select(c => ToDto(c, c.AssigneeEmployee, c.ClosedWorkType) with { OtherCampaigns = OtherCampaignsOf(c, overlaps) }).ToList();
-        var summary = await BuildSummaryAsync(campaignId, cancellationToken);
+        dtos = await AddScreenFieldsAsync(campaignId, items, dtos, currentUserId, cancellationToken);
+        var summary = await BuildSummaryAsync(campaignId, cancellationToken) with { Filtered = filtered };
 
         return new CampaignCustomerListResultDto(
             new PagedResult<CampaignCustomerDto>(dtos, total, safePage, safePageSize),
@@ -99,8 +124,11 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
         string? rule,
         IReadOnlyList<Guid>? employeeIds,
         Guid currentUserId,
+        IReadOnlyList<Guid>? customerIds = null,
+        IReadOnlyList<CampaignCustomerAssignmentDto>? assignments = null,
         CancellationToken cancellationToken = default)
     {
+        var picked = PickedByHand(customerIds, assignments);
         var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
         var campaign = await manageable.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
@@ -111,21 +139,22 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
 
         EnsureCampaignRunning(campaign);
 
-        var participantQuery = db.Participants
+        var activeParticipants = await db.Participants
             .Where(p => p.BusinessCampaignId == campaignId)
             .Include(p => p.Employee)
-            .Where(p => p.Employee.Status == EmployeeStatus.Active);
-
-        if (employeeIds is { Count: > 0 })
-        {
-            participantQuery = participantQuery.Where(p => employeeIds.Contains(p.EmployeeId));
-        }
-
-        var activeParticipants = await participantQuery
+            .Where(p => p.Employee.Status == EmployeeStatus.Active)
             .OrderBy(p => p.Employee.EmployeeCode)
             .ToListAsync(cancellationToken);
+        if (picked.Values.Any(employeeId => !activeParticipants.Exists(p => p.EmployeeId == employeeId)))
+        {
+            throw new BusinessRuleException(ErrorCodes.EmployeeNotParticipant, null, 400);
+        }
 
-        if (activeParticipants.Count == 0)
+        var participantIds = activeParticipants
+            .Select(p => p.EmployeeId)
+            .Where(id => employeeIds is not { Count: > 0 } || employeeIds.Contains(id))
+            .ToList();
+        if (participantIds.Count == 0)
         {
             throw new BusinessRuleException(
                 ErrorCodes.ValidationError,
@@ -137,8 +166,14 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
             db,
             $"SELECT 1 FROM campaign_customer WHERE business_campaign_id = {campaignId} AND assignee_employee_id IS NULL ORDER BY id FOR UPDATE",
             cancellationToken);
+        if (customerIds is not null || picked.Count > 0)
+        {
+            await EnsureUnassignedAsync(campaignId, [.. (customerIds ?? []).Union(picked.Keys)], cancellationToken);
+        }
+
         var unassigned = await db.CampaignCustomers
-            .Where(c => c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == null)
+            .Where(c => c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == null
+                && (customerIds == null || customerIds.Contains(c.Id)))
             .OrderBy(c => c.CustomerCif)
             .ThenBy(c => c.Phone)
             .ToListAsync(cancellationToken);
@@ -159,31 +194,24 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
         var actor = await ResolveEmployeeAsync(db, currentUserId, cancellationToken)
             ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
 
-        var participantIds = activeParticipants.Select(p => p.EmployeeId).ToList();
         var normalizedRule = (rule ?? "ROUND_ROBIN").Trim().ToUpperInvariant();
 
         IReadOnlyDictionary<Guid, int>? loads = null;
         if (normalizedRule == "LOAD_BALANCING")
         {
-            loads = await db.CampaignCustomers
-                .Where(c => c.BusinessCampaignId == campaignId
-                    && c.AssigneeEmployeeId != null
-                    && participantIds.Contains(c.AssigneeEmployeeId.Value)
-                    && c.ContactStatus != CampaignContactStatus.Closed
-                    && c.ContactStatus != CampaignContactStatus.Lost)
-                .GroupBy(c => c.AssigneeEmployeeId!.Value)
-                .Select(g => new { EmployeeId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.EmployeeId, x => x.Count, cancellationToken);
+            var inviting = await CountInvitingAsync(participantIds, cancellationToken);
+            loads = participantIds.ToDictionary(
+                id => id, id => inviting.GetValueOrDefault(id) + picked.Values.Count(employeeId => employeeId == id));
         }
 
-        var assigneeIds = CampaignAllocation.PickAssignees(normalizedRule, participantIds, unassigned.Count, loads);
+        var byRule = new Queue<Guid>(CampaignAllocation.PickAssignees(
+            normalizedRule, participantIds, unassigned.Count - picked.Count, loads));
 
         var now = DateTimeOffset.UtcNow;
         var countsByEmployee = new Dictionary<Guid, int>();
-        for (var i = 0; i < unassigned.Count; i++)
+        foreach (var customer in unassigned)
         {
-            var customer = unassigned[i];
-            var assigneeId = assigneeIds[i];
+            var assigneeId = picked.TryGetValue(customer.Id, out var chosen) ? chosen : byRule.Dequeue();
             customer.AssigneeEmployeeId = assigneeId;
             customer.AssignedAt = now;
             customer.UpdatedAt = now;
@@ -253,7 +281,9 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
             throw new NotFoundException("Khách hàng chiến dịch", customerId);
         }
 
-        if (IsFinal(customer.ContactStatus))
+        // The codes already matched stay credited to the previous employee; only the customer and the open Work move.
+        if (customer.ContactStatus == CampaignContactStatus.Lost
+            || (customer.ContactStatus == CampaignContactStatus.Closed && await BlockOfAgreedAsync(customer.WorkId, cancellationToken) is not null))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
@@ -418,15 +448,8 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
     internal static async Task<CampaignCustomerFigures> LoadFiguresAsync(
         AppDbContext db, IQueryable<CampaignCustomer> customers, CancellationToken cancellationToken)
     {
-        var statuses = await customers
-            .GroupBy(c => new { c.ContactStatus, c.CallAnswered })
-            .Select(g => new { g.Key.ContactStatus, g.Key.CallAnswered, Count = g.Count() })
-            .ToListAsync(cancellationToken);
         return new CampaignCustomerFigures(
-            CustomerGroups.All
-                .Select(g => new CampaignCustomerStatusCountDto(
-                    g, statuses.Where(s => CustomerGroups.Of(s.ContactStatus, s.CallAnswered) == g).Sum(s => s.Count)))
-                .ToList(),
+            await CountGroupsAsync(customers, cancellationToken),
             await customers.CountAsync(CampaignService.IsWaitingCore(db), cancellationToken),
             await customers.CountAsync(CampaignService.IsVerified(db), cancellationToken));
     }
@@ -464,8 +487,8 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
                 reasonCounts.FirstOrDefault(x => x.Reason == r)?.Count ?? 0))
             .ToList();
 
-        var byEmployeeRaw = await all
-            .Where(c => c.AssigneeEmployeeId != null)
+        var assigned = all.Where(c => c.AssigneeEmployeeId != null);
+        var byEmployeeRaw = await assigned
             .GroupBy(c => c.AssigneeEmployeeId!.Value)
             .Select(g => new
             {
@@ -478,8 +501,14 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
 
         var employeeIds = byEmployeeRaw.Select(x => x.EmployeeId).ToList();
         var employees = await db.Employees.AsNoTracking()
+            .Include(e => e.Department)
             .Where(e => employeeIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, ct);
+
+        var reached = await CountByAssigneeAsync(assigned, CampaignService.IsReached(db), ct);
+        var confirmed = await CountByAssigneeAsync(assigned, CampaignService.IsVerified(db), ct);
+        var late = await CountByAssigneeAsync(assigned, IsAppointmentLate(), ct);
+        var unattended = await CountByAssigneeAsync(assigned, IsUnattended(), ct);
 
         var byAssignee = byEmployeeRaw
             .Select(x => new CampaignCustomerAssigneeSummaryDto(
@@ -488,7 +517,13 @@ public sealed class CampaignCustomerService(AppDbContext db, CampaignAccess acce
                 employees.TryGetValue(x.EmployeeId, out var emp2) ? emp2.FullName : string.Empty,
                 x.Assigned,
                 x.Handled,
-                x.Closed))
+                x.Closed,
+                employees.GetValueOrDefault(x.EmployeeId)?.DepartmentId,
+                employees.GetValueOrDefault(x.EmployeeId)?.Department?.Name,
+                reached.GetValueOrDefault(x.EmployeeId),
+                confirmed.GetValueOrDefault(x.EmployeeId),
+                late.GetValueOrDefault(x.EmployeeId),
+                unattended.GetValueOrDefault(x.EmployeeId)))
             .OrderBy(x => x.EmployeeCode, StringComparer.Ordinal)
             .ToList();
 

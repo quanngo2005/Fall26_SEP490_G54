@@ -70,6 +70,9 @@ public sealed class WorkFilterDto
     /// </summary>
     public string? CustomerStage { get; set; }
 
+    /// <summary>Only works of agreed customers whose codes are sent and none is matched yet.</summary>
+    public bool WaitingCore { get; set; }
+
     /// <summary><c>URGENCY</c>: late, waiting for review, to correct, the rest, ended. Ignored with a tab or a column.</summary>
     public string? Sort { get; set; }
 

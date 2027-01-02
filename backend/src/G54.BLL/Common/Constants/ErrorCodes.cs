@@ -182,6 +182,7 @@ public static class ErrorCodes
 
     // Campaign customers (docs/api/CAMPAIGN_CONTRACT.md §5)
     public const string CampaignCustomerClosed = "CAMPAIGN_CUSTOMER_CLOSED";
+    public const string CampaignCustomerAlreadyAssigned = "CAMPAIGN_CUSTOMER_ALREADY_ASSIGNED";
     public const string CampaignCustomerNotLost = "CAMPAIGN_CUSTOMER_NOT_LOST";
     public const string CampaignCustomerCifTaken = "CAMPAIGN_CUSTOMER_CIF_TAKEN";
     public const string CampaignNotRunning = "CAMPAIGN_NOT_RUNNING";
@@ -317,6 +318,7 @@ public static class ErrorCodes
         [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
         [CustomerInOtherCampaign] = ("Khách hàng này đang có trong chiến dịch khác cùng sản phẩm. Dòng vẫn được nhập.", "This customer is already in another campaign with the same product. The row is still imported."),
         [CampaignCustomerClosed] = ("Khách hàng này đã có kết quả cuối và không thể cập nhật thêm.", "This customer already has a final result and cannot be updated further."),
+        [CampaignCustomerAlreadyAssigned] = ("Có khách hàng vừa được người khác phân bổ. Tải lại danh sách rồi thử lại.", "Someone else has just allocated some of these customers. Reload the list and try again."),
         [CampaignCustomerNotLost] = ("Chỉ mở lại được khách hàng đã ghi nhận không thành công.", "Only a lost customer can be reopened."),
         [CampaignCustomerCifTaken] = ("CIF này đã có trong chiến dịch. Kiểm tra lại số CIF.", "This CIF is already in the campaign. Check the number."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),

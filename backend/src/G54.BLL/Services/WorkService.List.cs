@@ -252,6 +252,12 @@ public sealed partial class WorkService
             query = query.Where(w => inGroup.Contains(w.Id));
         }
 
+        if (filter.WaitingCore)
+        {
+            var waiting = db.CampaignCustomers.Where(CampaignService.IsWaitingCore(db)).Select(c => c.WorkId);
+            query = query.Where(w => waiting.Contains(w.Id));
+        }
+
         if (priority.HasValue)
         {
             query = query.Where(w => w.Priority == priority.Value);

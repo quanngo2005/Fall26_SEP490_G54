@@ -33,6 +33,22 @@ public sealed partial class CampaignService
             ? db.WorkTransactions.Any(t => t.WorkId == c.WorkId && t.Status == WorkTransactionStatus.Matched)
             : WorkStatusGroups.Completed.Contains(c.Work.Status));
 
+    /// <summary>
+    /// The one definition of a reached customer (CAMPAIGN_CONTRACT.md §5.10): talked to at least once. A later missed call
+    /// never takes it away, and giving up on a customer nobody could reach does not count.
+    /// </summary>
+    internal static Expression<Func<CampaignCustomer, bool>> IsReached(AppDbContext db) => c =>
+        c.MetAt != null
+        || c.ContactStatus == CampaignContactStatus.AppointmentSet
+        || c.ContactStatus == CampaignContactStatus.Met
+        || c.ContactStatus == CampaignContactStatus.Closed
+        || (c.ContactStatus == CampaignContactStatus.Called && c.CallAnswered == true)
+        || (c.ContactStatus == CampaignContactStatus.Lost && c.LostReason != CampaignCustomerService.LostUnreachable)
+        || db.CustomerContactResults.Any(r => r.CampaignCustomerId == c.Id && r.Contact.UndoneAt == null
+            && r.Result != ContactResult.NoAnswer && r.LostReason != CampaignCustomerService.LostUnreachable)
+        || db.WorkActivities.Any(a => a.WorkId == c.WorkId && a.UndoneAt == null
+            && (a.ContactResult == ContactResult.Talked || a.ContactResult == ContactResult.Agreed));
+
     /// <summary>An agreed customer whose codes are sent and none is matched yet.</summary>
     internal static Expression<Func<CampaignCustomer, bool>> IsWaitingCore(AppDbContext db) => c =>
         c.ContactStatus == CampaignContactStatus.Closed
@@ -151,6 +167,7 @@ public sealed partial class CampaignService
                         : null,
                 i.ActualProgress.TargetAssignment.KpiDefinitionId,
                 i.ActualProgress.ProgressDate,
+                i.ActualProgress.TargetAssignment.EmployeeId,
                 i.RawValue,
             })
             .Where(x => x.CampaignId != null && ids.Contains(x.CampaignId.Value))
@@ -169,21 +186,26 @@ public sealed partial class CampaignService
         return campaigns.ToDictionary(c => c.Id, c =>
         {
             var kpi = kpiOf.GetValueOrDefault(c.Id);
+            var results = kpi is null
+                ? []
+                : actualItems
+                    .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id
+                        && x.ProgressDate >= c.StartDate && x.ProgressDate <= c.EndDate)
+                    .Select(x => new CampaignResult(x.EmployeeId, x.RawValue))
+                    .Concat(cifCredits
+                        .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id)
+                        .Select(x => new CampaignResult(x.EmployeeId, x.Value)))
+                    .ToList();
             return new CampaignFigures(
                 kpi,
                 c.TargetValue ?? (kpi is not null && workTargets.TryGetValue(c.Id, out var target) ? target : null),
-                kpi is null
-                    ? null
-                    : actualItems
-                        .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id
-                            && x.ProgressDate >= c.StartDate && x.ProgressDate <= c.EndDate)
-                        .Sum(x => x.RawValue)
-                        + cifCredits.Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id).Sum(x => x.Value),
+                kpi is null ? null : results.Sum(r => r.Value),
                 c.Total,
                 c.Handled,
                 c.Closed,
                 c.Verified,
-                c.Lost);
+                c.Lost,
+                results);
         });
     }
 
@@ -232,8 +254,11 @@ public sealed partial class CampaignService
 
     private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit, bool CreditedFromCifEvent);
 
+    private sealed record CampaignResult(Guid? EmployeeId, decimal Value);
+
     private sealed record CampaignFigures(
-        CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified, int Lost)
+        CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified, int Lost,
+        IReadOnlyList<CampaignResult> Results)
     {
         /// <summary>Handled customers over all customers; a campaign without customers is measured by its works.</summary>
         public decimal ProgressPercent(int totalWorks, int completedWorks) => CustomerTotal > 0

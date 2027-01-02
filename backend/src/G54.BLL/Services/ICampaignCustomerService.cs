@@ -18,6 +18,8 @@ public interface ICampaignCustomerService
         int pageSize,
         Guid currentUserId,
         string? group = null,
+        Guid? departmentId = null,
+        string? lostReason = null,
         CancellationToken cancellationToken = default);
 
     Task<AllocateCampaignCustomersResultDto> AllocateAsync(
@@ -25,7 +27,12 @@ public interface ICampaignCustomerService
         string? rule,
         IReadOnlyList<Guid>? employeeIds,
         Guid currentUserId,
+        IReadOnlyList<Guid>? customerIds = null,
+        IReadOnlyList<CampaignCustomerAssignmentDto>? assignments = null,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<CampaignReceiverDto>> ListReceiversAsync(
+        Guid campaignId, Guid currentUserId, CancellationToken cancellationToken = default);
 
     Task<CampaignCustomerDto> ReassignAsync(
         Guid campaignId,

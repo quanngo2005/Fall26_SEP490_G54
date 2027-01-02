@@ -74,10 +74,10 @@ public sealed record CampaignParticipantItemDto(
 /// Cumulative progress at the end of each week. <c>CustomersWithoutHistory</c> were handled before contacts were kept, so
 /// no week counts them.
 /// </summary>
-public sealed record CampaignWeeklyProgressDto(int CustomerTotal, int CustomersWithoutHistory, IReadOnlyList<CampaignWeekDto> Weeks);
+public sealed record CampaignWeeklyProgressDto(int CustomerTotal, int CustomersWithoutHistory, IReadOnlyList<CampaignWeekDto> Weeks, int CustomerAssigned = 0);
 
 /// <summary><c>Contacts</c> is the number made in the week; <c>Handled</c> and <c>Agreed</c> add up since the start.</summary>
-public sealed record CampaignWeekDto(DateOnly From, DateOnly To, int Contacts, int Handled, int Agreed, decimal TimeElapsedPercent);
+public sealed record CampaignWeekDto(DateOnly From, DateOnly To, int Contacts, int Handled, int Agreed, decimal TimeElapsedPercent, int Reached = 0);
 
 public sealed record CampaignMetricsDto(
     int TotalWorksCount,
@@ -92,7 +92,14 @@ public sealed record CampaignMetricsDto(
     int CustomerVerified = 0,
     int CustomerLost = 0,
     decimal TimeElapsedPercent = 0m,
-    int DaysLeft = 0);
+    int DaysLeft = 0,
+    int CustomerAssigned = 0,
+    int CustomerReached = 0,
+    int CustomerWaitingCore = 0);
+
+/// <param name="ActualValue">The part of the campaign's actual value credited to employees of the department.</param>
+public sealed record CampaignDepartmentDto(
+    Guid DepartmentId, string DepartmentName, int Assigned, int Reached, int Closed, int Confirmed, decimal? ActualValue);
 
 /// <summary>One thing a plan needs before approval; the employee fields are null for an issue of the whole plan.</summary>
 public sealed record CampaignApprovalIssueDto(
@@ -124,7 +131,11 @@ public sealed record CampaignDetailDto(
     IReadOnlyList<CampaignApprovalIssueDto>? ApprovalIssues = null,
     string? OwnerDepartmentName = null,
     string? OwnerDepartmentLevel = null,
-    string? CreatedByName = null);
+    string? CreatedByName = null,
+    bool CanManage = false,
+    DateTimeOffset? EndedAt = null,
+    string? EndReason = null,
+    IReadOnlyList<CampaignDepartmentDto>? ByDepartment = null);
 
 public sealed record CampaignOverviewMetricsDto(
     int TotalCampaigns,

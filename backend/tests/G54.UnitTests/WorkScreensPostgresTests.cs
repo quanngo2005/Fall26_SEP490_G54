@@ -295,7 +295,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await AddCodeAsync(waiting.WorkId!.Value, "W-1", WorkTransactionStatus.InReview);
         await AddCodeAsync(matched.WorkId!.Value, "M-1", WorkTransactionStatus.InReview);
         await AddCodeAsync(matched.WorkId!.Value, "M-2", WorkTransactionStatus.Matched);
-        var manager = new CampaignCustomerService(_db, CampaignTestAccess.All(_db));
+        var manager = new CampaignCustomerService(_db, CampaignTestAccess.All(_db), Clock, Options.Create(new SystemParametersOptions()));
         var employee = new MyCampaignService(_db, null!);
 
         var list = await manager.ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount, "UNREACHED");
@@ -333,6 +333,60 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await Assert.ThrowsAsync<NotFoundException>(() => service.GetWeeklyProgressAsync(Guid.NewGuid(), _checkerAccount));
     }
 
+    // Campaign §3.6, §5.10 · a customer without a Work: weeks, reached, late and unattended; only branch scope compares departments.
+    [PostgresFact]
+    public async Task CampaignDetail_CountsCustomersByTheirContacts()
+    {
+        var talked = await AddInvitedAsync("CIF-A", CampaignContactStatus.Called, answered: false);
+        await AddCustomerContactAsync(talked, ContactResult.Talked, new(2026, 12, 28));
+        var unreachable = await AddInvitedAsync("CIF-B", CampaignContactStatus.Lost, lostReason: "UNREACHABLE");
+        await AddCustomerContactAsync(unreachable, ContactResult.Lost, Today);
+        var planned = await AddInvitedAsync("CIF-C", CampaignContactStatus.NotContacted);
+        (planned.NextStepType, planned.NextStepAt) = (ContactNextStep.CallBack, Clock.GetUtcNow().AddDays(-2));
+        var waiting = await AddInvitedAsync("CIF-D", CampaignContactStatus.NotContacted);
+        waiting.AssigneeEmployeeId = null;
+        var agreed = await AddLeadAsync("CIF-E", CampaignContactStatus.Closed, WorkStatus.InProgress);
+        await _db.SaveChangesAsync();
+        await AddSubmissionAsync(await _db.Works.SingleAsync(w => w.Id == agreed.WorkId), 1, SubmissionStatus.Submitted);
+        var campaigns = new CampaignService(_db, NullLogger<CampaignService>.Instance, Clock, CampaignTestAccess.All(_db));
+
+        var weeks = await campaigns.GetWeeklyProgressAsync(_campaign.Id, _checkerAccount);
+        Assert.Equal((5, 4, 1), (weeks.CustomerTotal, weeks.CustomerAssigned, weeks.CustomersWithoutHistory));
+        Assert.Equal([(1, 1), (1, 1)], weeks.Weeks.Select(w => (w.Contacts, w.Reached)));
+
+        var detail = await campaigns.GetCampaignByIdAsync(_campaign.Id, _checkerAccount);
+        Assert.Equal(
+            (5, 4, 2, 2),
+            (detail.Metrics.CustomerTotal, detail.Metrics.CustomerAssigned, detail.Metrics.CustomerReached, detail.Metrics.CustomerHandled));
+        Assert.True(detail.CanManage);
+        var department = Assert.Single(detail.ByDepartment!);
+        Assert.Equal((_department, 4, 2, 1), (department.DepartmentId, department.Assigned, department.Reached, department.Closed));
+        var asManager = await new CampaignService(
+                _db, NullLogger<CampaignService>.Instance, Clock, CampaignTestAccess.Dept(_db))
+            .GetCampaignByIdAsync(_campaign.Id, _makerAccount);
+        Assert.Null(asManager.ByDepartment);
+        Assert.Equal(4, asManager.Metrics.CustomerAssigned);
+
+        var service = new CampaignCustomerService(_db, CampaignTestAccess.All(_db), Clock, Options.Create(new SystemParametersOptions()));
+        var list = await service.ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount, CustomerGroups.NotContacted);
+        Assert.Equal("CIF-C", Assert.Single(list.Page.Items).CustomerCif);
+        Assert.Equal((5, 4), (list.Summary.Filtered!.Total, list.Summary.Filtered.ByGroup.Sum(g => g.Count)));
+        var person = Assert.Single(list.Summary.ByAssignee);
+        Assert.Equal((_department, 2, 1, 1), (person.DepartmentId, person.Reached, person.AppointmentLate, person.Unattended));
+
+        var all = (await service.ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount)).Page.Items.ToDictionary(c => c.CustomerCif!);
+        Assert.Equal(new DateOnly(2026, 12, 28), DateOnly.FromDateTime(all["CIF-A"].LastContactAt!.Value.UtcDateTime));
+        Assert.Equal((true, false, false), (all["CIF-A"].CanReassign, all["CIF-B"].CanReassign, all["CIF-D"].CanReassign));
+        Assert.Equal((false, "SUBMISSION_PENDING"), (all["CIF-E"].CanReassign, all["CIF-E"].ReassignBlock));
+        Assert.NotNull(all["CIF-E"].PendingSubmissionId);
+        Assert.NotNull(all["CIF-E"].WorkCode);
+
+        var lost = await service.ListAsync(
+            _campaign.Id, null, null, null, false, 1, 20, _checkerAccount, departmentId: _department, lostReason: "UNREACHABLE");
+        Assert.Equal("CIF-B", Assert.Single(lost.Page.Items).CustomerCif);
+        Assert.Empty((await service.ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount, departmentId: _far.DepartmentId)).Page.Items);
+    }
+
     // Campaign §5.9 · same product, running, same branch: warned on the list and in the import; another branch is never named.
     [PostgresFact]
     public async Task OtherCampaigns_AreNamedOnlyWithinTheBranch()
@@ -347,7 +401,7 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         await AddLeadAsync("CIF-B", CampaignContactStatus.Called, WorkStatus.New, campaign: ended);
         await AddLeadAsync("CIF-NEW", CampaignContactStatus.Called, WorkStatus.New, campaign: near);
 
-        var list = await new CampaignCustomerService(_db, CampaignTestAccess.All(_db))
+        var list = await new CampaignCustomerService(_db, CampaignTestAccess.All(_db), Clock, Options.Create(new SystemParametersOptions()))
             .ListAsync(_campaign.Id, null, null, null, false, 1, 20, _checkerAccount);
         Assert.Equal(["Near"], list.Page.Items.Single(c => c.CustomerCif == "CIF-A").OtherCampaigns!);
         Assert.Empty(list.Page.Items.Single(c => c.CustomerCif == "CIF-B").OtherCampaigns ?? []);
@@ -610,6 +664,44 @@ public sealed class WorkScreensPostgresTests : IAsyncLifetime
         _db.CampaignCustomers.Add(lead);
         await _db.SaveChangesAsync();
         return lead;
+    }
+
+    /// <summary>A customer still without a Work, held by "maker".</summary>
+    private async Task<CampaignCustomer> AddInvitedAsync(
+        string cif, CampaignContactStatus contact, bool? answered = null, string? lostReason = null)
+    {
+        var customer = new Customer { Id = Guid.NewGuid(), Cif = cif, FullName = $"Khách {cif}", CreatedAt = Clock.GetUtcNow(), UpdatedAt = Clock.GetUtcNow() };
+        var lead = new CampaignCustomer
+        {
+            Id = Guid.NewGuid(),
+            BusinessCampaignId = _campaign.Id,
+            CustomerId = customer.Id,
+            CustomerCif = cif,
+            CustomerName = customer.FullName,
+            AssigneeEmployeeId = _maker.Id,
+            AssignedAt = Clock.GetUtcNow(),
+            ContactStatus = contact,
+            CallAnswered = answered,
+            LostReason = lostReason,
+            UpdatedAt = Clock.GetUtcNow(),
+        };
+        _db.AddRange(customer, lead);
+        await _db.SaveChangesAsync();
+        return lead;
+    }
+
+    private async Task AddCustomerContactAsync(CampaignCustomer lead, string result, DateOnly day)
+    {
+        _db.CustomerContacts.Add(new CustomerContact
+        {
+            Id = Guid.NewGuid(),
+            CustomerId = lead.CustomerId!.Value,
+            EmployeeId = _maker.Id,
+            Channel = ContactChannel.Call,
+            ContactedAt = new DateTimeOffset(day.ToDateTime(new(9, 0)), TimeSpan.FromHours(7)).ToUniversalTime(),
+            Results = [new CustomerContactResult { Id = Guid.NewGuid(), CampaignCustomerId = lead.Id, Result = result, LostReason = lead.LostReason }],
+        });
+        await _db.SaveChangesAsync();
     }
 
     private async Task AddContactAsync(Guid workId, string result, DateOnly day, bool undone = false)

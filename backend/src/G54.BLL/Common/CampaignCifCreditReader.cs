@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace G54.BLL.Common;
 
-internal sealed record CampaignCifCredit(Guid CampaignId, Guid KpiDefinitionId, decimal Value);
+internal sealed record CampaignCifCredit(Guid CampaignId, Guid KpiDefinitionId, Guid EmployeeId, decimal Value);
 
 /// <summary>
 /// The campaign a new-customer credit belongs to (CAMPAIGN_CONTRACT.md §3.2). The credit comes from a CIF event, not from
@@ -26,14 +26,14 @@ internal static class CampaignCifCreditReader
             where credit.Status == CustomerKpiCreditStatus.Recorded
                 && lead.AssigneeEmployeeId == credit.EmployeeId && lead.AssignedAt != null
                 && lead.BusinessCampaign.StartDate <= credit.ProgressDate && lead.BusinessCampaign.EndDate >= credit.ProgressDate
-            select new { credit.Id, credit.ProgressDate, credit.Value, target.KpiDefinitionId, lead.BusinessCampaignId, AssignedAt = lead.AssignedAt!.Value })
+            select new { credit.Id, credit.EmployeeId, credit.ProgressDate, credit.Value, target.KpiDefinitionId, lead.BusinessCampaignId, AssignedAt = lead.AssignedAt!.Value })
             .ToListAsync(ct);
 
         return matches
             .Where(m => DateOnly.FromDateTime(m.AssignedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime) <= m.ProgressDate)
             .GroupBy(m => m.Id)
             .Select(g => g.OrderByDescending(m => m.AssignedAt).ThenBy(m => m.BusinessCampaignId).First())
-            .Select(m => new CampaignCifCredit(m.BusinessCampaignId, m.KpiDefinitionId, m.Value))
+            .Select(m => new CampaignCifCredit(m.BusinessCampaignId, m.KpiDefinitionId, m.EmployeeId, m.Value))
             .ToList();
     }
 }

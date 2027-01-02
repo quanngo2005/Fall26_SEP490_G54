@@ -215,8 +215,8 @@ public sealed partial class CampaignService(
         var pendingWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && w.Status == WorkStatus.New, cancellationToken);
 
         var figures = (await LoadFiguresAsync([id], time.GetBusinessToday(), cancellationToken))[id];
-        var customerUnassigned = await db.CampaignCustomers.AsNoTracking()
-            .CountAsync(c => c.BusinessCampaignId == id && c.AssigneeEmployeeId == null, cancellationToken);
+        var customers = db.CampaignCustomers.AsNoTracking().Where(c => c.BusinessCampaignId == id);
+        var customerUnassigned = await customers.CountAsync(c => c.AssigneeEmployeeId == null, cancellationToken);
 
         var metrics = new CampaignMetricsDto(
             totalWorks,
@@ -231,7 +231,10 @@ public sealed partial class CampaignService(
             figures.Verified,
             figures.Lost,
             TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()),
-            campaign.EndDate.DayNumber - time.GetBusinessToday().DayNumber);
+            campaign.EndDate.DayNumber - time.GetBusinessToday().DayNumber,
+            figures.CustomerTotal - customerUnassigned,
+            await customers.Where(c => c.AssigneeEmployeeId != null).CountAsync(IsReached(db), cancellationToken),
+            await customers.CountAsync(IsWaitingCore(db), cancellationToken));
 
         var canGenerateBatchWork = campaign.Status == BusinessCampaignStatus.Running;
         var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
@@ -245,6 +248,8 @@ public sealed partial class CampaignService(
 
         var issuesOf = await GetApprovalIssuesAsync(
             campaign.Status == BusinessCampaignStatus.Planned ? [id] : [], cancellationToken);
+
+        var ending = await LoadEndingAsync(campaign, cancellationToken);
 
         return new CampaignDetailDto(
             campaign.Id,
@@ -272,7 +277,11 @@ public sealed partial class CampaignService(
             issuesOf.GetValueOrDefault(id, []),
             campaign.OwnerDepartment?.Name,
             campaign.OwnerDepartment?.LevelType.ToString().ToUpperInvariant(),
-            campaign.CreatedByEmployee?.FullName);
+            campaign.CreatedByEmployee?.FullName,
+            manageScope.Level >= AccessScope.DeptLevel && manageScope.Contains(campaign.OwnerDepartmentId),
+            ending?.At,
+            ending?.Reason,
+            await LoadDepartmentsAsync(id, figures, currentUserId, cancellationToken));
     }
 
     public async Task<CampaignDetailDto> CreateCampaignAsync(

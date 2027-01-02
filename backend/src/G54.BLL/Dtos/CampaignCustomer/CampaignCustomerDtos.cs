@@ -1,4 +1,5 @@
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.WorkTransaction;
 
 namespace G54.BLL.Dtos.CampaignCustomer;
 
@@ -30,7 +31,13 @@ public sealed record CampaignCustomerDto(
     string? NextStepType = null,
     DateTimeOffset? NextStepAt = null,
     string? Group = null,
-    IReadOnlyList<string>? OtherCampaigns = null);
+    IReadOnlyList<string>? OtherCampaigns = null,
+    DateTimeOffset? LastContactAt = null,
+    string? WorkCode = null,
+    WorkKpiStatusDto? WorkKpi = null,
+    Guid? PendingSubmissionId = null,
+    bool CanReassign = false,
+    string? ReassignBlock = null);
 
 public sealed record CampaignCustomerStatusCountDto(string Status, int Count);
 
@@ -40,7 +47,16 @@ public sealed record CampaignCustomerAssigneeSummaryDto(
     string EmployeeName,
     int Assigned,
     int Handled,
-    int Closed);
+    int Closed,
+    Guid? DepartmentId = null,
+    string? DepartmentName = null,
+    int Reached = 0,
+    int Confirmed = 0,
+    int AppointmentLate = 0,
+    int Unattended = 0);
+
+/// <summary>Counted with every filter of the list except the status and the group.</summary>
+public sealed record CampaignCustomerFilteredDto(int Total, IReadOnlyList<CampaignCustomerStatusCountDto> ByGroup);
 
 public sealed record CampaignCustomerSummaryDto(
     int Total,
@@ -50,7 +66,8 @@ public sealed record CampaignCustomerSummaryDto(
     IReadOnlyList<CampaignCustomerAssigneeSummaryDto> ByAssignee,
     IReadOnlyList<CampaignCustomerStatusCountDto>? ByGroup = null,
     int WaitingCore = 0,
-    int CoreConfirmed = 0);
+    int CoreConfirmed = 0,
+    CampaignCustomerFilteredDto? Filtered = null);
 
 public sealed record CampaignCustomerListResultDto(
     PagedResult<CampaignCustomerDto> Page,
@@ -70,7 +87,15 @@ public sealed record AllocateCampaignCustomersResultDto(
 
 public sealed record AllocateCampaignCustomersRequestDto(
     string? Rule,
-    IReadOnlyList<Guid>? EmployeeIds);
+    IReadOnlyList<Guid>? EmployeeIds,
+    IReadOnlyList<Guid>? CustomerIds = null,
+    IReadOnlyList<CampaignCustomerAssignmentDto>? Assignments = null);
+
+/// <summary>A customer given to a chosen person instead of by the rule.</summary>
+public sealed record CampaignCustomerAssignmentDto(Guid CustomerId, Guid EmployeeId);
+
+/// <param name="Inviting">Customers neither agreed nor lost, in every running campaign.</param>
+public sealed record CampaignReceiverDto(Guid EmployeeId, string EmployeeCode, string EmployeeName, int Inviting, bool CanReceive);
 
 public sealed record ReassignCampaignCustomerRequestDto(Guid EmployeeId);
 

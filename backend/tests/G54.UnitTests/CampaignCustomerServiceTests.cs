@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.CampaignCustomer;
@@ -5,6 +6,7 @@ using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace G54.UnitTests;
@@ -142,7 +144,7 @@ public sealed class CampaignCustomerServiceTests
 
         await db.SaveChangesAsync();
 
-        return new Fixture(db, new CampaignCustomerService(db, CampaignTestAccess.All(db)), campaign, emp1, emp2, workType, managerAccount.Id);
+        return new Fixture(db, new CampaignCustomerService(db, CampaignTestAccess.All(db), TimeProvider.System, Options.Create(new SystemParametersOptions())), campaign, emp1, emp2, workType, managerAccount.Id);
     }
 
     private static CampaignCustomer NewCustomer(Guid campaignId, string cif, string name = "Khách hàng", Guid? assigneeId = null) => new()
@@ -284,6 +286,72 @@ public sealed class CampaignCustomerServiceTests
     }
 
     [Fact]
+    public async Task AllocateAsync_LoadBalancing_CountsEveryRunningCampaignAndCustomersPickedByHand()
+    {
+        var f = await CreateAsync();
+        BusinessCampaign Other(string code, BusinessCampaignStatus status) => new()
+        {
+            Id = Guid.NewGuid(),
+            BusinessObjectiveId = f.Campaign.BusinessObjectiveId,
+            Code = code,
+            Name = code,
+            StartDate = f.Campaign.StartDate,
+            EndDate = f.Campaign.EndDate,
+            Status = status,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var running = Other("CMP-RUN", BusinessCampaignStatus.Running);
+        var ended = Other("CMP-END", BusinessCampaignStatus.Completed);
+        f.Db.BusinessCampaigns.AddRange(running, ended);
+        f.Db.CampaignCustomers.AddRange(
+            NewCustomer(running.Id, "CUST-R1", assigneeId: f.Emp1.Id),
+            NewCustomer(running.Id, "CUST-R2", assigneeId: f.Emp1.Id),
+            NewCustomer(running.Id, "CUST-R3", assigneeId: f.Emp1.Id),
+            NewCustomer(ended.Id, "CUST-E1", assigneeId: f.Emp2.Id));
+        var customers = Enumerable.Range(1, 4).Select(n => NewCustomer(f.Campaign.Id, $"CUST-{n}")).ToList();
+        f.Db.CampaignCustomers.AddRange(customers);
+        await f.Db.SaveChangesAsync();
+
+        var receivers = await f.Service.ListReceiversAsync(f.Campaign.Id, f.ManagerAccountId);
+        Assert.Equal([(f.Emp1.Id, 3, true), (f.Emp2.Id, 0, true)], receivers.Where(r => r.CanReceive).Select(r => (r.EmployeeId, r.Inviting, r.CanReceive)));
+        Assert.Single(receivers, r => !r.CanReceive);
+
+        // 3 and 0 held; one picked by hand for emp2, so the two others also go to emp2; the fourth is left out.
+        var result = await f.Service.AllocateAsync(
+            f.Campaign.Id,
+            "LOAD_BALANCING",
+            null,
+            f.ManagerAccountId,
+            customers.Take(3).Select(c => c.Id).ToList(),
+            [new CampaignCustomerAssignmentDto(customers[2].Id, f.Emp2.Id)]);
+
+        Assert.Equal((f.Emp2.Id, 3), (Assert.Single(result.ByEmployee).EmployeeId, result.AssignedCount));
+        Assert.Null((await f.Db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.Id == customers[3].Id)).AssigneeEmployeeId);
+    }
+
+    [Fact]
+    public async Task AllocateAsync_ChosenCustomers_AreCheckedBeforeAnythingIsSaved()
+    {
+        var f = await CreateAsync();
+        var free = NewCustomer(f.Campaign.Id, "CUST-1");
+        var taken = NewCustomer(f.Campaign.Id, "CUST-2", assigneeId: f.Emp1.Id);
+        f.Db.CampaignCustomers.AddRange(free, taken);
+        await f.Db.SaveChangesAsync();
+        Task<AllocateCampaignCustomersResultDto> AllocateAsync(Guid[]? ids, params CampaignCustomerAssignmentDto[] picks) =>
+            f.Service.AllocateAsync(f.Campaign.Id, null, null, f.ManagerAccountId, ids, picks);
+
+        var conflict = await Assert.ThrowsAsync<BusinessRuleException>(() => AllocateAsync([free.Id, taken.Id]));
+        Assert.Equal((ErrorCodes.CampaignCustomerAlreadyAssigned, 409), (conflict.ErrorCode, conflict.StatusCode));
+        await Assert.ThrowsAsync<NotFoundException>(() => AllocateAsync([free.Id, Guid.NewGuid()]));
+        var stranger = await Assert.ThrowsAsync<BusinessRuleException>(() => AllocateAsync(null, new CampaignCustomerAssignmentDto(free.Id, Guid.NewGuid())));
+        Assert.Equal(ErrorCodes.EmployeeNotParticipant, stranger.ErrorCode);
+        await Assert.ThrowsAsync<ValidationException>(() => AllocateAsync([taken.Id], new CampaignCustomerAssignmentDto(free.Id, f.Emp1.Id)));
+        await Assert.ThrowsAsync<ValidationException>(
+            () => AllocateAsync(null, new CampaignCustomerAssignmentDto(free.Id, f.Emp1.Id), new CampaignCustomerAssignmentDto(free.Id, f.Emp2.Id)));
+        Assert.Null((await f.Db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.Id == free.Id)).AssigneeEmployeeId);
+    }
+
+    [Fact]
     public async Task AllocateAsync_EmployeeIdsSubset_RestrictsParticipants()
     {
         var f = await CreateAsync();
@@ -399,7 +467,7 @@ public sealed class CampaignCustomerServiceTests
     {
         var notifier = new RecordingNotifier();
         var f = await CreateAsync();
-        var service = new CampaignCustomerService(f.Db, CampaignTestAccess.All(f.Db), notifier);
+        var service = new CampaignCustomerService(f.Db, CampaignTestAccess.All(f.Db), TimeProvider.System, Options.Create(new SystemParametersOptions()), notifier);
         f.Db.CampaignCustomers.AddRange(
             NewCustomer(f.Campaign.Id, "CUST-001"),
             NewCustomer(f.Campaign.Id, "CUST-002"));
@@ -462,6 +530,53 @@ public sealed class CampaignCustomerServiceTests
         var reloaded = await f.Db.CampaignCustomers.FirstAsync(c => c.Id == customer.Id);
         Assert.Equal(f.Emp2.Id, reloaded.AssigneeEmployeeId);
         Assert.NotNull(reloaded.AssignedAt);
+    }
+
+    [Theory]
+    [InlineData(WorkStatus.InProgress, null, true)]
+    [InlineData(WorkStatus.InProgress, SubmissionStatus.Rejected, true)]
+    [InlineData(WorkStatus.Submitted, SubmissionStatus.Submitted, false)]
+    [InlineData(WorkStatus.Done, null, false)]
+    public async Task ReassignAsync_AgreedCustomer_MovesWhileTheWorkIsOpenAndNothingWaits(
+        WorkStatus workStatus, SubmissionStatus? submitted, bool moves)
+    {
+        var f = await CreateAsync();
+        var work = new Work
+        {
+            Id = Guid.NewGuid(),
+            Code = "W-AGREED",
+            Title = "Việc",
+            WorkTypeId = f.WorkType.Id,
+            BusinessCampaignId = f.Campaign.Id,
+            AssigneeEmployeeId = f.Emp1.Id,
+            Status = workStatus,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001", assigneeId: f.Emp1.Id);
+        (customer.ContactStatus, customer.WorkId) = (CampaignContactStatus.Closed, work.Id);
+        f.Db.AddRange(work, customer);
+        if (submitted is { } status)
+        {
+            f.Db.ResultSubmissions.Add(new ResultSubmission { Id = Guid.NewGuid(), WorkId = work.Id, SubmitterEmployeeId = f.Emp1.Id, SubmissionNo = 1, Status = status });
+        }
+
+        await f.Db.SaveChangesAsync();
+
+        if (moves)
+        {
+            await f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId);
+        }
+        else
+        {
+            var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+                () => f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId));
+            Assert.Equal(ErrorCodes.CampaignCustomerClosed, ex.ErrorCode);
+        }
+
+        f.Db.ChangeTracker.Clear();
+        var expected = moves ? f.Emp2.Id : f.Emp1.Id;
+        Assert.Equal(expected, (await f.Db.CampaignCustomers.SingleAsync(c => c.Id == customer.Id)).AssigneeEmployeeId);
+        Assert.Equal(expected, (await f.Db.Works.SingleAsync(w => w.Id == work.Id)).AssigneeEmployeeId);
     }
 
     [Theory]
